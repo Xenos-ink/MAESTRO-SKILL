@@ -1,0 +1,482 @@
+'use strict';
+
+// P10 — project-level hook installer (master mission §6.7 "Installer").
+// One config file per host, merged idempotently:
+//   claude-code  .claude/settings.json   hooks.<Event>[] groups {matcher?, hooks:[{type,command,timeout}]}
+//   codex        .codex/hooks.json       <Event>[] flat entries at the JSON root
+//   kimi-code    .kimi-code/local.toml   [[hooks]] blocks of event/matcher/command/timeout only
+//   zcode        .zcode/config.json      hooks.enabled=true, hooks.events.<Event>[] type:"process"
+//   opencode     .opencode/plugins/maestro.js  generated plugin (experimental)
+// Ownership: an entry is ours when its command (process entries: args joined
+// by spaces) contains `maestro-hook.js` and `--host <id>`; every other entry
+// is foreign and is never changed by install or remove.
+// Backup: the first install copies the pre-existing config once to
+// .maestro/host/backups/<host>.<file>. The record .maestro/host/<host>.json
+// keeps the foreign fingerprint (sha256 of the config with our entries
+// stripped) taken at that first install; `restore` refuses with FOREIGN_DRIFT
+// when the current foreign fingerprint differs from it.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { sha256, writeAtomic, writeJson } = require('../lib/core/fsx.js');
+const { gateError } = require('../lib/core/history.js');
+const paths = require('../lib/core/paths.js');
+
+const HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'opencode'];
+const DEFAULT_HOST = 'claude-code';
+const CORE = path.join(__dirname, 'core', 'maestro-hook.js').replace(/\\/g, '/');
+const MARKER = 'maestro-hook.js';
+const TIMEOUT_S = 60;
+
+const NORMALIZED = {
+  SessionStart: 'session_start',
+  PreToolUse: 'pre_tool_use',
+  PostToolUse: 'post_tool_use',
+  PostToolUseFailure: 'post_tool_use_failure',
+  Stop: 'stop',
+  PreCompact: 'pre_compact',
+  SessionEnd: 'session_end',
+};
+
+const SPEC = {
+  'claude-code': {
+    file: ['.claude', 'settings.json'],
+    kind: 'json',
+    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
+    matchers: { PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*' },
+  },
+  codex: {
+    file: ['.codex', 'hooks.json'],
+    kind: 'json',
+    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
+    matchers: {},
+  },
+  'kimi-code': {
+    file: ['.kimi-code', 'local.toml'],
+    kind: 'toml',
+    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
+    matchers: {},
+  },
+  zcode: {
+    file: ['.zcode', 'config.json'],
+    kind: 'json',
+    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop'],
+    matchers: { PreToolUse: '^(Write|Edit|ApplyPatch|Bash)$' },
+  },
+  opencode: {
+    file: ['.opencode', 'plugins', 'maestro.js'],
+    kind: 'plugin',
+    events: [],
+    matchers: {},
+  },
+};
+
+const CODEX_STEPS = [
+  'codex: two manual steps are required before these hooks run:',
+  '  1. enable the hooks feature flag features.hooks = true (the [features] table, key hooks, in your Codex config.toml)',
+  '  2. in a Codex session in this project, run /hooks and trust the project hooks',
+];
+
+function usageError(message) {
+  const err = new Error(message);
+  err.code = 'USAGE';
+  return err;
+}
+
+// --host value, else env MAESTRO_HOST, else claude-code; anything outside the
+// five supported hosts is a usage error carrying UNSUPPORTED_ENGINE.
+function resolveHost(host) {
+  const id = host || process.env.MAESTRO_HOST || DEFAULT_HOST;
+  if (!HOSTS.includes(id)) {
+    throw usageError(`maestro: UNSUPPORTED_ENGINE: "${id}" is not a supported host (supported: ${HOSTS.join(', ')})`);
+  }
+  return id;
+}
+
+// Writing commands refuse the home directory and a filesystem root (exit 2).
+function assertLocation(root) {
+  const resolved = path.resolve(root);
+  if (path.parse(resolved).root === resolved) {
+    throw usageError(`maestro: refusing to install hooks at the filesystem root (${resolved}); run it inside a project`);
+  }
+  if (paths.isHomeOrRoot(resolved)) {
+    throw usageError(`maestro: refusing to install hooks in the home directory (${resolved}); run it inside a project`);
+  }
+}
+
+const targetFile = (root, host) => path.join(root, ...SPEC[host].file);
+const recordFile = (root, host) => path.join(root, '.maestro', 'host', `${host}.json`);
+const backupFile = (root, host) => path.join(root, '.maestro', 'host', 'backups', `${host}.${SPEC[host].file.at(-1)}`);
+const rel = (root, file) => path.relative(root, file).replace(/\\/g, '/');
+
+function hookArgs(host, event) {
+  return [CORE, '--host', host, '--event', NORMALIZED[event]];
+}
+
+function hookCommand(host, event) {
+  const core = /\s/.test(CORE) ? `"${CORE}"` : CORE;
+  return ['node', core, ...hookArgs(host, event).slice(1)].join(' ');
+}
+
+function commandOf(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  if (Array.isArray(entry.args) && entry.args.length > 0) return entry.args.map(String).join(' ');
+  return typeof entry.command === 'string' ? entry.command : '';
+}
+
+function isOurs(text, host) {
+  return text.includes(MARKER) && text.includes(`--host ${host}`);
+}
+
+// ---------------------------------------------------------------------------
+// JSON hosts (claude-code, codex, zcode)
+// ---------------------------------------------------------------------------
+
+function parseJson(text, file) {
+  if (text.trim() === '') return {};
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`cannot parse ${file}: ${err.message}`);
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error(`${file} is not a JSON object`);
+  return doc;
+}
+
+function container(doc, host, create) {
+  if (host === 'codex') return doc;
+  if (host === 'claude-code') {
+    if (!doc.hooks && create) doc.hooks = {};
+    return doc.hooks;
+  }
+  if (!doc.hooks && create) doc.hooks = {};
+  if (create) doc.hooks.enabled = true;
+  if (doc.hooks && !doc.hooks.events && create) doc.hooks.events = {};
+  return doc.hooks && doc.hooks.events;
+}
+
+// Grouped items (claude-code) lose only our inner entries; an item left
+// without entries is dropped. Flat items are dropped when ours.
+function stripList(list, host) {
+  const out = [];
+  for (const item of list) {
+    if (item && Array.isArray(item.hooks)) {
+      const kept = item.hooks.filter((h) => !isOurs(commandOf(h), host));
+      if (kept.length === item.hooks.length) out.push(item);
+      else if (kept.length > 0) out.push({ ...item, hooks: kept });
+    } else if (!isOurs(commandOf(item), host)) {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function stripJson(doc, host) {
+  const c = container(doc, host, false);
+  if (!c || typeof c !== 'object') return doc;
+  for (const event of Object.keys(c)) {
+    if (!Array.isArray(c[event])) continue;
+    const kept = stripList(c[event], host);
+    if (kept.length === c[event].length) continue;
+    if (kept.length === 0) delete c[event];
+    else c[event] = kept;
+  }
+  return doc;
+}
+
+function ourJsonItem(host, event) {
+  const matcher = SPEC[host].matchers[event];
+  if (host === 'claude-code') {
+    const group = matcher ? { matcher } : {};
+    group.hooks = [{ type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S }];
+    return group;
+  }
+  if (host === 'codex') return { type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S };
+  const entry = { type: 'process', command: 'node', args: hookArgs(host, event), timeoutMs: TIMEOUT_S * 1000 };
+  if (matcher) entry.matcher = matcher;
+  return entry;
+}
+
+function installJson(text, host, file) {
+  const doc = stripJson(parseJson(text, file), host);
+  const c = container(doc, host, true);
+  for (const event of SPEC[host].events) {
+    if (c[event] !== undefined && !Array.isArray(c[event])) throw new Error(`${file}: "${event}" is not a list`);
+    c[event] = [...(c[event] || []), ourJsonItem(host, event)];
+  }
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function removeJson(text, host, file) {
+  return `${JSON.stringify(stripJson(parseJson(text, file), host), null, 2)}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// kimi-code TOML ([[hooks]] array of tables, text-level)
+// ---------------------------------------------------------------------------
+
+// Removes our [[hooks]] blocks (header up to the next table header) and
+// normalizes trailing blank lines, so strip(install(x)) === strip(x).
+function stripToml(text, host) {
+  const lines = text.split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (/^\s*\[\[hooks\]\]/.test(lines[i])) {
+      let j = i + 1;
+      while (j < lines.length && !/^\s*\[/.test(lines[j])) j += 1;
+      const block = lines.slice(i, j);
+      if (!isOurs(block.join('\n'), host)) out.push(...block);
+      i = j;
+    } else {
+      out.push(lines[i]);
+      i += 1;
+    }
+  }
+  const joined = out.join('\n').replace(/\n+$/, '');
+  return joined === '' ? '' : `${joined}\n`;
+}
+
+function tomlBlock(host, event) {
+  const lines = ['[[hooks]]', `event = ${JSON.stringify(event)}`];
+  const matcher = SPEC[host].matchers[event];
+  if (matcher) lines.push(`matcher = ${JSON.stringify(matcher)}`);
+  lines.push(`command = ${JSON.stringify(hookCommand(host, event))}`, `timeout = ${TIMEOUT_S}`);
+  return `${lines.join('\n')}\n`;
+}
+
+function installToml(text, host) {
+  const base = stripToml(text, host);
+  const blocks = SPEC[host].events.map((event) => tomlBlock(host, event)).join('\n');
+  return base === '' ? blocks : `${base}\n${blocks}`;
+}
+
+// ---------------------------------------------------------------------------
+// opencode generated plugin (experimental)
+// ---------------------------------------------------------------------------
+
+function pluginSource() {
+  const host = 'opencode';
+  return [
+    '// MAESTRO hook plugin for OpenCode — EXPERIMENTAL (generated by `maestro hooks install --host opencode`).',
+    `// Calls: node ${CORE} --host ${host} --event pre_tool_use|post_tool_use`,
+    '// Wires tool.execute.before (product-code guard; a deny throws to block the tool)',
+    '// and tool.execute.after (audit). OpenCode has no compaction hook: restore is manual (`maestro restore`).',
+    '// Remove with `maestro hooks remove --host opencode`; do not edit by hand.',
+    "import { spawnSync } from 'node:child_process';",
+    '',
+    `const CORE = ${JSON.stringify(CORE)};`,
+    '',
+    'function runHook(event, directory, input, output) {',
+    '  const payload = {',
+    "    hook_event_name: event === 'pre_tool_use' ? 'PreToolUse' : 'PostToolUse',",
+    '    session_id: input && input.sessionID,',
+    '    cwd: directory,',
+    '    tool_name: input && input.tool,',
+    '    tool_input: output && output.args,',
+    '  };',
+    `  return spawnSync('node', [CORE, '--host', '${host}', '--event', event], {`,
+    '    input: JSON.stringify(payload),',
+    "    encoding: 'utf8',",
+    '  });',
+    '}',
+    '',
+    'export const MaestroPlugin = async ({ directory }) => ({',
+    "  'tool.execute.before': async (input, output) => {",
+    "    const res = runHook('pre_tool_use', directory, input, output);",
+    '    if (res.status === 2) throw new Error((res.stderr || \'maestro: denied\').trim());',
+    '  },',
+    "  'tool.execute.after': async (input, output) => {",
+    "    runHook('post_tool_use', directory, input, output);",
+    '  },',
+    '});',
+    '',
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// shared per-host operations on config text ('' when the file is absent)
+// ---------------------------------------------------------------------------
+
+function render(host, text, file) {
+  const kind = SPEC[host].kind;
+  if (kind === 'json') return installJson(text, host, file);
+  if (kind === 'toml') return installToml(text, host);
+  return pluginSource();
+}
+
+// Config text without our entries; null means "delete the file" (opencode).
+function strip(host, text, file) {
+  const kind = SPEC[host].kind;
+  if (kind === 'json') return removeJson(text, host, file);
+  if (kind === 'toml') return stripToml(text, host);
+  return isOurs(text, host) ? null : text;
+}
+
+// sha256 of the foreign part of a config (our entries stripped).
+function foreignFingerprint(host, text, file) {
+  const kind = SPEC[host].kind;
+  if (kind === 'json') {
+    try {
+      return sha256(JSON.stringify(stripJson(parseJson(text, file), host)));
+    } catch {
+      return sha256(text);
+    }
+  }
+  if (kind === 'toml') return sha256(stripToml(text, host));
+  return sha256(isOurs(text, host) ? '' : text);
+}
+
+// Normalized events our entries cover in a config text, and their commands.
+function ourEntries(host, text, file) {
+  const kind = SPEC[host].kind;
+  const out = [];
+  const add = (command) => {
+    const m = command.match(/--event ([a-z_]+)/);
+    out.push({ event: m ? m[1] : null, command });
+  };
+  if (kind === 'plugin') {
+    if (isOurs(text, host)) ['pre_tool_use', 'post_tool_use'].forEach((e) => out.push({ event: e, command: text }));
+    return out;
+  }
+  if (kind === 'toml') {
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!/^\s*\[\[hooks\]\]/.test(lines[i])) continue;
+      let j = i + 1;
+      while (j < lines.length && !/^\s*\[/.test(lines[j])) j += 1;
+      const block = lines.slice(i, j).join('\n');
+      const m = block.match(/^\s*command\s*=\s*(".*"|'.*')\s*$/m);
+      const command = m ? (m[1].startsWith('"') ? JSON.parse(m[1]) : m[1].slice(1, -1)) : '';
+      if (isOurs(command, host)) add(command);
+    }
+    return out;
+  }
+  const c = container(parseJson(text, file), host, false);
+  if (!c || typeof c !== 'object') return out;
+  for (const list of Object.values(c)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const entries = item && Array.isArray(item.hooks) ? item.hooks : [item];
+      for (const e of entries) if (isOurs(commandOf(e), host)) add(commandOf(e));
+    }
+  }
+  return out;
+}
+
+function expectedEvents(host) {
+  return SPEC[host].kind === 'plugin' ? ['pre_tool_use', 'post_tool_use'] : SPEC[host].events.map((e) => NORMALIZED[e]);
+}
+
+function readBuffer(file) {
+  try {
+    return fs.readFileSync(file);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function readRecord(root, host) {
+  const buf = readBuffer(recordFile(root, host));
+  if (!buf) return null;
+  try {
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// commands
+// ---------------------------------------------------------------------------
+
+function install(root, host, { dryRun = false, advisory = false } = {}) {
+  assertLocation(root);
+  const target = targetFile(root, host);
+  const beforeBuf = readBuffer(target);
+  const before = beforeBuf ? beforeBuf.toString('utf8') : '';
+  const next = render(host, before, rel(root, target));
+  const record = readRecord(root, host);
+  const backup = backupFile(root, host);
+  const willBackup = !record && beforeBuf !== null && !fs.existsSync(backup);
+  const result = {
+    host,
+    config: rel(root, target),
+    changed: beforeBuf === null || next !== before,
+    backup: willBackup || (record && record.backup) ? rel(root, backup) : null,
+    backedUp: willBackup,
+    content: next,
+  };
+  if (dryRun) return result;
+  if (willBackup) {
+    fs.mkdirSync(path.dirname(backup), { recursive: true });
+    fs.writeFileSync(backup, beforeBuf);
+  }
+  if (result.changed) writeAtomic(target, next);
+  writeJson(recordFile(root, host), {
+    host,
+    config: result.config,
+    backup: result.backup,
+    advisory: Boolean(advisory),
+    foreign_sha256: record ? record.foreign_sha256 : foreignFingerprint(host, next, result.config),
+  });
+  return result;
+}
+
+function remove(root, host) {
+  assertLocation(root);
+  const target = targetFile(root, host);
+  const buf = readBuffer(target);
+  if (!buf) return { host, config: rel(root, target), changed: false };
+  const text = buf.toString('utf8');
+  const next = strip(host, text, rel(root, target));
+  if (next === null) fs.rmSync(target);
+  else if (next !== text) writeAtomic(target, next);
+  return { host, config: rel(root, target), changed: next !== text };
+}
+
+function restore(root, host) {
+  assertLocation(root);
+  const record = readRecord(root, host);
+  const backup = backupFile(root, host);
+  const original = readBuffer(backup);
+  if (!record || !original) {
+    throw new Error(`no backup to restore for ${host} (expected ${rel(root, backup)})`);
+  }
+  const target = targetFile(root, host);
+  const current = readBuffer(target);
+  const fp = foreignFingerprint(host, current ? current.toString('utf8') : '', rel(root, target));
+  if (fp !== record.foreign_sha256) {
+    throw gateError(
+      'FOREIGN_DRIFT',
+      `${rel(root, target)} was changed by another hand since the backup; restore refused (backup kept at ${rel(root, backup)})`,
+    );
+  }
+  writeAtomic(target, original);
+  fs.rmSync(backup);
+  fs.rmSync(recordFile(root, host));
+  return { host, config: rel(root, target), backup: rel(root, backup) };
+}
+
+module.exports = {
+  HOSTS,
+  CORE,
+  CODEX_STEPS,
+  resolveHost,
+  assertLocation,
+  targetFile,
+  recordFile,
+  backupFile,
+  rel,
+  readBuffer,
+  readRecord,
+  foreignFingerprint,
+  ourEntries,
+  expectedEvents,
+  install,
+  remove,
+  restore,
+};
