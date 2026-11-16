@@ -1,0 +1,97 @@
+# Prevention layers
+
+Three layers keep the main agent out of the product code. Together they make a write by you
+unlikely and visible. They do not make it impossible: there is no sandbox and no OS
+permission boundary. Never claim complete prevention.
+
+## Layer 1: behavioral policy
+
+This doctrine (the governing rule in SKILL.md), the status that SessionStart injects at the
+start of every session, and the Karpathy rules inside every contract and brief. It is the
+only layer on a host without hooks.
+
+## Layer 2: tool policy (the PreToolUse guard)
+
+`hooks/core/guard.js`, run by the pre_tool_use hook.
+
+- Main context (no subagent id in the payload): Write, Edit, MultiEdit, NotebookEdit,
+  ApplyPatch, an `mcp__*` tool whose name carries a write verb, or a shell write, whose
+  target lies outside `.maestro/`, is denied with `MAIN_AGENT_PRODUCT_WRITE`. Read tools are
+  never blocked.
+- Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
+  (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
+  `project/memory.json`, `session/current.json`, `archive/`, `audit/`): `CLI_ONLY_FILE`.
+- Shell heuristics deny `>` and `>>` redirects, `tee`, `sed -i`, `Set-Content`, `Out-File`,
+  `Add-Content`, `cp`, `mv`, `rm`, `Copy-Item`, `Move-Item`, `Remove-Item` with a
+  non-`.maestro` target, `git apply`, `git restore`, `git checkout --`, and
+  `maestro hooks remove` (`HOOK_SELF_REMOVE`). An unrecognized shell command is allowed.
+- Subagent context (the payload carries a subagent id): product writes are allowed only
+  while the mission is `executing` and a phase is `in_progress`; otherwise
+  `PLAN_NOT_APPROVED`.
+- A guard error on a write or shell tool denies the call (`GUARD_ERROR`, fail-closed).
+- Owner controls, never yours to use: `MAESTRO_ALLOW_MAIN_WRITE=1` lifts
+  `MAIN_AGENT_PRODUCT_WRITE` (each use allowed and logged); `MAESTRO_HOOK_DISABLE=1` turns
+  every hook off (logged). `maestro hooks install --advisory` records an advisory flag in
+  `.maestro/host/<host>.json`, but the guard does not read it: it still enforces.
+
+Every deny and every escape is a line in `.maestro/audit/guard.log`. When the guard denies
+you, the answer is a delegation, never a workaround.
+
+## Layer 3: audit policy
+
+Every change is attributed to its executor.
+
+- PostToolUse and PostToolUseFailure write `{ts, tool, paths, actor, ok}` to
+  `.maestro/audit/changes.jsonl`, with actor `main` or `subagent:<id>`.
+- A CLI delegation appends its `touchedFiles` with actor `cli:<key>:<run-id>`, and
+  `run/dispatch.json` records git HEAD before and after.
+- `maestro audit` shows the last 20 lines; `maestro audit verify` compares
+  `git status --porcelain` (outside `.maestro/`) with the attributed paths and prints
+  `UNATTRIBUTED <path>` for each change no line explains, exiting 1. That catches a shell
+  or MCP bypass after the fact. Run it before accepting work.
+
+## Honest limits
+
+These are the known ways around the layers. Each one is real; none is fixed by wording.
+
+The shell scan is a heuristic. It recognizes common write forms only; renamed binaries,
+interpreters (`node -e`, `python -c`), `touch`, scripts that write files, and other
+unusual commands get through and are caught, if at all, by `maestro audit verify` later.
+
+MCP write verbs outside the guard regex get through. An `mcp__*` tool is treated as a write
+only when its name contains a known verb (write, edit, create, update, delete, remove, move,
+rename, patch, insert, replace, append, upload, apply, save); any other name is allowed.
+
+Hosts without PreToolUse have no tool policy at all. A host with no hooks installed, or with
+no PreToolUse event, gets the behavioral and the after-the-fact audit layers only.
+
+OpenCode is experimental: its plugin guard and audit go through `tool.execute.before` and
+`tool.execute.after`, the payload mapping is an assumption, and it is contract-tested only.
+
+A deleted or renamed hook config defeats the guard. If `.claude/settings.json` (or another
+host's config) loses our entries, nothing is guarded; `maestro doctor` reports it as
+`not-installed` or `broken`, but only when someone runs it.
+
+The markdown files under `.maestro/` can be edited from the shell. The history hash chain
+detects any change to the state (`TAMPER_DETECTED`) and stored evidence is hash-checked,
+but prose files such as PLAN.md before the freeze, QUESTIONS.md or GOAL.md are not
+hash-protected against a shell edit.
+
+The plan-approval gate cannot prove a human approved. `maestro plan approve --by owner
+--note "..."` records the owner's words, but any agent able to run the command could run
+it. The doctrine forbids running it without the owner's explicit yes.
+
+Hosts that do not mark subagents cannot tell the main agent from a subagent. Claude Code
+and Codex are known to put a subagent id (`agent_id`) in the hook payload; for the other
+hosts it is not verified. Where the id is missing the guard falls back to guarding
+everyone as the main agent, so native subagents there are denied product writes too, and
+the deny says `MAIN_AGENT_PRODUCT_WRITE`. If you see that, tell the owner: heavy work then
+needs CLI delegation (`-d`) or the owner's decision on the hooks.
+
+A CLI implementer runs its own session in the project. If hooks for its own host are
+installed there, the guard may treat that session as a main agent and deny its writes
+(assumption until checked live).
+
+Hook prevention is not a sandbox. Hooks cannot stop every write: shell, MCP and
+unmonitored tools can still change files. Real prevention needs a sandbox or OS
+permissions, which MAESTRO does not provide.

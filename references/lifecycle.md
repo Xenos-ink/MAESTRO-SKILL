@@ -1,0 +1,183 @@
+# Lifecycle
+
+The owner's lifecycle, step by step, with the gate that guards each step and the exact
+command. You never skip a gate and never run "understand, plan, execute".
+
+```
+User Request -> Initialize/Restore Session -> Define Goal & Constraints -> Analyze Repository
+-> Create Implementation Plan -> Create QUESTIONS.md -> Discuss with User -> Plan Approved?
+   (No -> back to the plan) -> Freeze Final Plan -> Split into Independent Phases
+-> Select Phase Objective -> Create Atomic Tasks -> Delegate to Subagents / CLIs
+-> Collect Results & Artifacts -> Main Agent Review -> Evidence Passed?
+   (No -> return for fix / re-delegate) -> Record Phase Completion -> All Phases Done?
+   (No -> next phase) -> Final Independent Audit -> Final Report -> Archive Session
+```
+
+## Mission states
+
+The CLI keeps one mission state in `.maestro/project/state.json`. In order:
+
+| # | State | Lifecycle step | How you get there |
+|---|---|---|---|
+| 1 | initialized | Initialize session | `maestro init` |
+| 2 | goal_defined | Goal and constraints written | `maestro state transition goal_defined --reason "..."` (gate: `.maestro/project/GOAL.md` exists and is non-empty) |
+| 3 | analyzing | Analyze repository | `maestro state transition analyzing --reason "..."` |
+| 4 | planning | Create the plan and the phases | `maestro state transition planning --reason "..."` |
+| 5 | questions_open | QUESTIONS.md ready for the owner | `maestro state transition questions_open --reason "..."` (gate: PLAN.md exists and QUESTIONS.md passes `maestro questions check`) |
+| 6 | discussing | Discuss with the user | `maestro state transition discussing --reason "..."` |
+| 7 | plan_approved | Owner approved | `maestro plan approve --by owner --note "<owner words>"` (gate: zero open questions; only this command performs the move) |
+| 8 | plan_frozen | Final plan frozen | `maestro plan freeze` (records sha256 of PLAN.md and every PHASE-NN.md; only this command performs the move) |
+| 9 | executing | Phases run | `maestro state transition executing --reason "..."` (gate: a registered PHASE-NN.md declares acceptance tests, else `NO_PHASES`) |
+| 10 | final_audit | All phases done | `maestro state transition final_audit --reason "..."` (gate: every registered phase is `accepted`, else `PHASES_NOT_ACCEPTED`) |
+| 11 | reporting | Final report | `maestro state transition reporting --reason "..."` |
+| 12 | archived | Session archived (terminal) | `maestro state transition archived --reason "..."` then `maestro archive --reason final` |
+
+`suspended` can be entered from any non-terminal state with
+`maestro state transition suspended --reason "..."`. The only way out is back to the
+recorded previous state (`maestro status` prints it as "suspended (from X)").
+
+Backward moves the table allows: questions_open -> planning, discussing -> questions_open,
+plan_approved -> planning, final_audit -> executing. Everything else is refused with
+`ILLEGAL_TRANSITION` and nothing is appended to the history. Full table:
+[state-machine.md](state-machine.md).
+
+## The steps
+
+### 1. Initialize or restore
+
+- New project: `maestro init`, then `maestro` with the user's flags.
+- Existing mission: hooks inject the status or the restore; without them run
+  `maestro restore` and `maestro status`. Continue from the recorded step.
+- Every command first verifies the history hash chain; `TAMPER_DETECTED` (exit 3) means
+  `state.json` or `history.jsonl` was edited by hand. Stop and tell the owner.
+
+### 2. Define goal and constraints, before anything
+
+Write `.maestro/project/GOAL.md` with these sections:
+
+- the end result the user wants;
+- the problem being solved;
+- what exists in the project now;
+- non-negotiable constraints;
+- what must not be touched;
+- testable success criteria (each one a check a command can run).
+
+No execution before every ambiguity that affects the design is resolved. Ask the user in
+the conversation, or plan a QUESTIONS.md entry if it needs options. Then
+`maestro state transition goal_defined --reason "goal written"`.
+
+### 3. Analyze the repository
+
+`maestro state transition analyzing --reason "..."`. Send reading and summarizing to light
+native subagents with a read-only brief; their reports go to `.maestro/session/analysis/`.
+You read the summaries, not the code. No task is registered yet, so these subagents are
+launched directly, not through `maestro delegate`.
+
+### 4. Create the implementation plan and split into phases
+
+`maestro state transition planning --reason "..."`.
+
+1. Write `.maestro/project/PLAN.md` from `templates/PLAN.md` (Objective, Assumptions,
+   Non-goals, Architecture, Phases index, Risks, Verification strategy).
+2. Write one PHASE draft per phase from `templates/PHASE.md`, e.g. in
+   `.maestro/session/drafts/PHASE-01.md`, and register it:
+   `maestro phase new 01 --file .maestro/session/drafts/PHASE-01.md`. The CLI copies it to
+   `.maestro/project/phases/PHASE-01.md`.
+3. Register every phase now. After `maestro plan freeze`, `maestro phase new` is refused
+   with `PLAN_FROZEN`. To revise a registered phase before the freeze, edit
+   `.maestro/project/phases/PHASE-NN.md` directly.
+4. Check: `maestro plan submit` (validation only: PLAN.md present, QUESTIONS.md valid if it
+   exists).
+
+### 5. Create QUESTIONS.md
+
+Rules: [questions.md](questions.md). Write the question blocks to a draft and run
+`maestro questions add --file <draft>`; never paste questions into
+`.maestro/project/QUESTIONS.md` by hand (that skips the already-resolved check). Then
+`maestro questions check` and `maestro state transition questions_open --reason "..."`.
+If no decision needs the owner, write a QUESTIONS.md with no question block (for example
+the line `# QUESTIONS` and "No open decisions.") so the gate can pass.
+
+### 6. Discuss with the user
+
+`maestro state transition discussing --reason "..."`. Present each open question with its
+reason and the pros and cons of each option. Record each answer the user gives:
+`maestro questions answer Q-01 --choice A|B|C` or
+`maestro questions answer Q-01 --choice custom --text "<their words>"`. Edit PLAN.md (and
+the PHASE files) from each decision. A new question: back to `questions_open`, add it,
+return to `discussing`.
+
+### 7. Plan approved?
+
+Ask the owner to approve the final plan. Only when they say yes:
+`maestro plan approve --by owner --note "<their words, quoted>"`. The CLI cannot prove a
+human approved; you must never run this without the owner's explicit yes in this session.
+Not approved: `maestro state transition questions_open`, then
+`maestro state transition planning`, revise, and come back through steps 5 to 7.
+
+### 8. Freeze the final plan
+
+`maestro plan freeze`. It records the sha256 of PLAN.md and of every PHASE-NN.md. A
+changed plan after this needs a new approval and is out of reach of the CLI once executing
+(see Known gaps).
+
+### 9. Enter execution
+
+`maestro state transition executing --reason "..."`.
+
+### 10 to 16. Per phase
+
+Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
+[contract.md](contract.md) and [review-gate.md](review-gate.md):
+
+1. `maestro phase start NN` (acceptance tests on disk, hashed).
+2. For each atomic task: contract file, `maestro contract check <file> --tier <tier>`,
+   `maestro task add NN <task-id> --contract <file>`.
+3. `maestro delegate --contract <file> --tier <tier>` and launch the executor.
+4. `maestro evidence show <task-id>` (summary and paths only).
+5. `maestro review diff <task-id>`, `maestro review verify <task-id>`, independent reviewer,
+   `maestro review independent <task-id> --reviewer <id> --report <file>`.
+6. `maestro task accept <task-id>`, or `maestro task rework <task-id> --reason "..."` and
+   delegate again.
+7. All tasks accepted: run the phase verification commands yourself, write the verify log
+   and the PHASE-REPORT, `maestro phase evidence NN --verify-log <f> --report <f>`,
+   `maestro phase close NN`.
+
+### 17. All phases done?
+
+No: start the next phase. Yes: `maestro state transition final_audit --reason "..."`.
+
+### 18. Final independent audit
+
+Choose a reviewer that implemented nothing in this mission (a specialized native subagent,
+read-only). Give it the GOAL.md success criteria, the PLAN.md, the phase reports and the
+evidence paths, and have it run the project's full test command itself. It writes
+`.maestro/project/FINAL-AUDIT.md` with findings by severity. The CLI registers no gate on
+`final_audit -> reporting`, so you hold it yourself: no transition while a critical
+finding is open.
+
+### 19. Final report
+
+`maestro state transition reporting --reason "..."`. Write
+`.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`: results, evidence
+references, deviations, known limits. The CLI registers no gate on `reporting -> archived`
+either: check the report exists before moving on.
+
+### 20. Archive the session
+
+`maestro state transition archived --reason "final report written"`, then
+`maestro archive --reason final`. The final archive goes to
+`.maestro/archive/missions/<id>/` and takes the compaction trail with it. If it prints
+`ARCHIVE_FAILED`, run it again and report the failure; never call the mission archived
+without a verified archive line.
+
+## Known gaps (code, not doctrine)
+
+- `final_audit -> reporting` and `reporting -> archived` have no registered gate
+  predicate: the audit and the report are checked by you, not by the CLI.
+- After the freeze no phase can be added (`PLAN_FROZEN`) and an accepted phase takes no
+  new task. A final-audit finding that needs product changes therefore cannot be routed
+  through `maestro task add`. Stop, report it to the owner with the finding, and record the
+  owner's decision.
+- Pre-plan research subagents (steps 3 and 4) are not recorded by `maestro delegate`,
+  because no task exists yet.

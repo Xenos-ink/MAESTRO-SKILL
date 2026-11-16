@@ -1,0 +1,115 @@
+# Delegation tiers
+
+Source: `lib/delegation/tiers.js` (routing and the plan gate), `lib/delegation/dispatch.js`
+(the CLI path), `lib/delegation/capabilities.js` (the engine matrix), `lib/commands/delegate.js`.
+
+## Three tiers
+
+| Tier | Typical work | Executor | Rule the CLI enforces |
+|---|---|---|---|
+| light | search, summarize a document, read a long file | economical native subagent (the cheapest model able to do the task) | contract field 4 `scope` must be `[]`: read and analysis only |
+| specialized | architecture analysis, security review, test design | specialized native subagent | product files in scope only while `executing` with the phase `in_progress` |
+| heavy | coding, refactoring, bug fixing, writing tests | native subagent by default; CLI implementer when delegation is enabled (`-d`) | needs plan `approved` or `frozen`, state `executing`, the task's phase `in_progress` |
+
+Default: the cheapest subagent able to do the job at the required level, not the strongest
+model. The class `maestro delegate` prints for heavy native work says "strongest native
+model for the task"; read that as the ceiling, and pick the cheapest model that can do the
+specific task. A standing user preference (for example a specialized agent for one topic)
+overrides the default: see [memory.md](memory.md).
+
+## Two separate layers
+
+Choosing the tier and choosing the executor kind are separate, independent layers. The tier
+says how much capability and what write rights a task needs. The executor layer says
+whether a native subagent or a CLI implementer runs it, and it is decided only by the `-d`
+flag: without `-d` every tier runs on a native subagent; with `-d` only the heavy tier goes
+to a CLI implementer. Light and specialized never go to a CLI. Never mix the two choices:
+do not pick a CLI because a task is hard, and do not pick a tier because a CLI is available.
+
+Choosing a CLI engine is also separate from its permissions. The wizard records which
+engines are installed and the default one; the read-only class of each engine comes from
+the matrix below and never from the user's choice.
+
+## Engines
+
+Only engines present in the vendored delegate-skills copy are supported (owner
+constraint). Any other name is refused with `UNSUPPORTED_ENGINE` and never listed.
+
+| Engine | Read-only class | Read-only flag passed to the relay |
+|---|---|---|
+| claude | cli-enforced | `--read-only` |
+| codex | cli-enforced | `--read-only` |
+| kimi | none | (none) |
+| opencode | cli-enforced | `--read-only` |
+| zcode | cli-enforced | `--read-only` |
+
+`--mode read-only` on kimi is refused with `READ_ONLY_UNSUPPORTED` unless you pass
+`--accept-limitation`, which is recorded in the run's `dispatch.json` and printed as a
+LIMITATION. Use that only with the owner's agreement.
+
+## Flow
+
+```
+contract -> maestro contract check -> maestro task add -> maestro delegate
+  native: brief.md written, launch the subagent yourself
+  CLI:    relay runs the engine, run/ evidence written
+-> executor's working tree changes + report
+-> maestro review diff / maestro review verify (you run them) -> independent review
+-> failed: maestro task rework + delegate the correction
+-> passed: maestro task accept
+```
+
+`maestro delegate --contract <file> --tier light|specialized|heavy [--mode write|read-only]
+[--cli <key>] [--timeout <t>] [--accept-limitation]` checks, in order: the history chain,
+the contract for the tier (`CONTRACT_INVALID`), that the task is registered and its contract
+unchanged, the plan gate (`PLAN_NOT_APPROVED`), the route, the CLI pre-checks. Only then it
+writes `.maestro/evidence/<NN>/<task>/brief.md` and `contract.json` and moves the task to
+`delegated`.
+
+### Native subagent (default)
+
+The command prints the subagent class, the brief path, the contract path and the report
+path `.maestro/evidence/<NN>/<task>/report.md`. Launch your host's native subagent tool
+(for example the Task or Agent tool) with a short instruction:
+
+> Read `.maestro/evidence/<NN>/<task>/brief.md` and follow it exactly. Write your full
+> report to `.maestro/evidence/<NN>/<task>/report.md` and a summary of at most 20 lines to
+> `.maestro/evidence/<NN>/<task>/summary.md`. Reply with that summary only.
+
+Choose the model by the class and the user's preferences. Do not read the brief back into
+your own context: you wrote the contract, the brief is its rendering plus the Karpathy rules.
+
+### CLI implementer (`-d`)
+
+Enabled per call (`maestro -d delegate ...`) or for the session by a bare `maestro -d`
+(recorded in `.maestro/session/current.json`). Only heavy tasks are dispatched. The engine
+is `--cli <key>` or the wizard's default CLI. The vendored relay is run directly by Node,
+with no shell:
+
+```
+node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run [--timeout <t>] [--read-only]
+```
+
+Evidence in `.maestro/evidence/<NN>/<task>/run/`: `result.json` (the relay's), `stdout.txt`,
+`stderr.txt`, `dispatch.json` (run id, engine, argv, git HEAD before and after, exit code,
+limitation). A previous run is kept as `run-<id>-previous`.
+
+- Success: the task moves to `returned`; an audit line is written with actor
+  `cli:<key>:<run-id>`; the printed summary is at most 20 lines and names the evidence path.
+- Any status other than `completed`, or no `result.json` (`INTERRUPTED`): exit 1, with the
+  status, the exit code, the last 10 stderr lines and the run path. The task stays
+  `delegated`. Report the failure to the user; never swallow it. Fix the brief or the
+  engine, then delegate again. Switch engine only if the user's preference allows it (for
+  example "no other CLI unless the current one fails").
+
+ASSUMPTION, to be checked live: a CLI implementer runs its own host session in the project.
+If MAESTRO hooks for that same host are installed in the project, the guard sees that
+session as a main agent (no subagent id) and may deny its product writes with
+`MAIN_AGENT_PRODUCT_WRITE`. If a dispatch fails that way, report it to the owner. Do not set
+`MAESTRO_ALLOW_MAIN_WRITE` yourself; it is the owner's escape hatch.
+
+## Small units
+
+Delegate small, independent units of work: one objective, one contract, a scope of a few
+files. Never hand the whole project to every agent. Run tasks that touch the working tree
+one at a time, so each `maestro review diff` shows one task's change.
