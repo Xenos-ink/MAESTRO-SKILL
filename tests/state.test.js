@@ -1,17 +1,21 @@
 'use strict';
 
 // P2 acceptance tests — state machine and hash-chained history.
-// Written test-first: the implementation (lib/core/*, lib/commands/*) does not
-// exist yet, so these fail only because of the missing implementation.
+// Written test-first; updated after P3 landed its gates so that every
+// CLI-level walk uses only edges whose gates this test can satisfy with P2
+// means (master mission §6.2–§6.4).
 //
-// Fixed contract under test (master mission §6.2–§6.4):
+// Fixed contract under test:
 //   Commands:   `maestro init`, `maestro status`, `maestro state show`,
 //               `maestro state transition <to> --reason <text>` — reached only
 //               through runCli(), never through internal function names.
-//   State file: <root>/.maestro/project/state.json with exactly the fields
+//   State file: <root>/.maestro/project/state.json must contain the fields
 //               {state, plan, history_head}, plus previous_state while (and
-//               only while) suspended. plan is 'draft' until the plan commands
-//               of a later phase change it.
+//               only while) suspended. Later phases may add further fields
+//               (e.g. the plan hashes recorded by `maestro plan freeze`), so
+//               the tests assert presence of the core fields, not an exact
+//               key set. plan is 'draft' until the plan commands of a later
+//               phase change it.
 //   History:    <root>/.maestro/project/history.jsonl — one JSON line per
 //               transition {seq, ts, from, to, actor, reason, prev_sha, sha},
 //               hash-chained: each line's prev_sha is the previous line's sha,
@@ -24,9 +28,20 @@
 //               ILLEGAL_TRANSITION for a refused transition (an edge that is
 //               not in the table, or a failed gate), TAMPER_DETECTED for a
 //               state/history mismatch.
-//   Gate in P2: initialized→goal_defined requires a non-empty
-//               .maestro/project/GOAL.md (the tests create it). The remaining
-//               §6.3 gates are registered by later phases and count as pass.
+//   Table:      lib/core/state.js must export TRANSITIONS as the plain §6.3
+//               mission-state table {from: [to, ...]}, compared as sets per
+//               key. suspended is reachable from every non-archived state and
+//               is handled separately — asserted with one CLI check, not a
+//               table row.
+//   Gates:      initialized→goal_defined requires a non-empty
+//               .maestro/project/GOAL.md (the tests create it). The other
+//               §6.3 gates belong to later phases (planning→questions_open
+//               needs PLAN.md and a valid QUESTIONS.md; discussing→
+//               plan_approved and plan_approved→plan_frozen are performed by
+//               `maestro plan approve` / `maestro plan freeze`; plan_frozen→
+//               executing needs a phase), so the CLI-level walk tests use
+//               only P2-satisfiable edges and exercise suspend/resume around
+//               planning instead of crossing later-phase gates.
 //
 // Legal transitions (§6.3): initialized→goal_defined→analyzing→planning→
 // questions_open→discussing→plan_approved→plan_frozen→executing→final_audit→
@@ -70,60 +85,66 @@ function transition(proj, env, to, reason) {
   return runCli(['state', 'transition', to, '--reason', reason], { cwd: proj, env });
 }
 
-// The exact field set of state.json (previous_state only while suspended).
+// state.json must carry the core fields — previous_state only while
+// suspended. Later phases may add more fields (e.g. the plan freeze hashes),
+// so presence is asserted, never an exact key set.
 function assertStateShape(proj, expectedState, previousState) {
   const state = readState(proj);
-  const keys = Object.keys(state).sort();
+  for (const field of ['state', 'plan', 'history_head']) {
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(state, field),
+      `state.json must contain the field ${field}`,
+    );
+  }
   if (previousState !== undefined) {
-    assert.deepStrictEqual(keys, ['history_head', 'plan', 'previous_state', 'state']);
+    assert.ok(
+      Object.prototype.hasOwnProperty.call(state, 'previous_state'),
+      'state.json records previous_state while suspended',
+    );
     assert.strictEqual(state.previous_state, previousState);
   } else {
-    assert.deepStrictEqual(keys, ['history_head', 'plan', 'state']);
+    assert.ok(
+      !Object.prototype.hasOwnProperty.call(state, 'previous_state'),
+      'previous_state appears only while suspended',
+    );
   }
   assert.strictEqual(state.state, expectedState);
   assert.strictEqual(state.plan, 'draft');
   return state;
 }
 
-// Every leg of the §6.3 table — the main path plus all four back edges — in
-// one walkable order, so each legal edge gets a history line of its own.
-const FULL_WALK = [
+// Edges whose gates this walk can satisfy with P2 means: only
+// initialized→goal_defined carries a gate the test prepares for (GOAL.md),
+// and suspension/resume works from any non-archived state. The later §6.3
+// edges carry later-phase gates (planning→questions_open needs PLAN.md and a
+// valid QUESTIONS.md; discussing→plan_approved and plan_approved→plan_frozen
+// are performed by `maestro plan approve` / `maestro plan freeze`;
+// plan_frozen→executing needs a phase), so the walk stops at planning.
+const P2_WALK = [
   ['initialized', 'goal_defined'],
   ['goal_defined', 'analyzing'],
   ['analyzing', 'planning'],
-  ['planning', 'questions_open'],
-  ['questions_open', 'planning'],
-  ['planning', 'questions_open'],
-  ['questions_open', 'discussing'],
-  ['discussing', 'questions_open'],
-  ['questions_open', 'discussing'],
-  ['discussing', 'plan_approved'],
-  ['plan_approved', 'planning'],
-  ['planning', 'questions_open'],
-  ['questions_open', 'discussing'],
-  ['discussing', 'plan_approved'],
-  ['plan_approved', 'plan_frozen'],
-  ['plan_frozen', 'executing'],
-  ['executing', 'final_audit'],
-  ['final_audit', 'executing'],
-  ['executing', 'final_audit'],
-  ['final_audit', 'reporting'],
-  ['reporting', 'archived'],
+  ['planning', 'suspended'],
+  ['suspended', 'planning'],
 ];
 
-// The main path from goal_defined onward (used to reach archived).
-const MAIN_PATH = [
-  ['goal_defined', 'analyzing'],
-  ['analyzing', 'planning'],
-  ['planning', 'questions_open'],
-  ['questions_open', 'discussing'],
-  ['discussing', 'plan_approved'],
-  ['plan_approved', 'plan_frozen'],
-  ['plan_frozen', 'executing'],
-  ['executing', 'final_audit'],
-  ['final_audit', 'reporting'],
-  ['reporting', 'archived'],
-];
+// The §6.3 mission-state table, verbatim from the master mission. `suspended`
+// is not a row: it is reachable from every non-archived state and is asserted
+// with one CLI check in the table test.
+const SECTION_63_TABLE = {
+  initialized: ['goal_defined'],
+  goal_defined: ['analyzing'],
+  analyzing: ['planning'],
+  planning: ['questions_open'],
+  questions_open: ['discussing', 'planning'],
+  discussing: ['questions_open', 'plan_approved'],
+  plan_approved: ['plan_frozen', 'planning'],
+  plan_frozen: ['executing'],
+  executing: ['final_audit'],
+  final_audit: ['reporting', 'executing'],
+  reporting: ['archived'],
+  archived: [],
+};
 
 test('each legal transition appends exactly one history line', () => {
   withHome((home, env) => {
@@ -134,7 +155,7 @@ test('each legal transition appends exactly one history line', () => {
     writeGoal(proj);
 
     let count = historyLines(proj).length;
-    for (const [from, to] of FULL_WALK) {
+    for (const [from, to] of P2_WALK) {
       assert.strictEqual(
         readState(proj).state,
         from,
@@ -156,7 +177,7 @@ test('each legal transition appends exactly one history line', () => {
         assert.notStrictEqual(line[field], null, `history line has field ${field}`);
       }
 
-      const state = assertStateShape(proj, to);
+      const state = assertStateShape(proj, to, to === 'suspended' ? from : undefined);
       assert.strictEqual(state.history_head, line.sha, 'history_head equals the appended sha');
       count = lines.length;
     }
@@ -168,7 +189,36 @@ test('each legal transition appends exactly one history line', () => {
       assert.strictEqual(lines[i].seq, lines[i - 1].seq + 1, `seq increments at history line ${i + 1}`);
     }
     assert.strictEqual(readState(proj).history_head, lines[lines.length - 1].sha);
-    assert.strictEqual(readState(proj).state, 'archived');
+    assert.strictEqual(readState(proj).state, 'planning');
+  });
+});
+
+test('transition table equals the section 6.3 table', () => {
+  // Required lazily so a missing module or export fails this test alone.
+  const { TRANSITIONS } = require('../lib/core/state.js');
+
+  assert.ok(TRANSITIONS && typeof TRANSITIONS === 'object', 'lib/core/state.js exports a TRANSITIONS object');
+  assert.deepStrictEqual(
+    Object.keys(TRANSITIONS).sort(),
+    Object.keys(SECTION_63_TABLE).sort(),
+    'TRANSITIONS has exactly the section 6.3 mission states as keys',
+  );
+  for (const [from, expectedTo] of Object.entries(SECTION_63_TABLE)) {
+    assert.deepStrictEqual(
+      [...(TRANSITIONS[from] || [])].sort(),
+      [...expectedTo].sort(),
+      `TRANSITIONS[${from}] equals the section 6.3 targets as a set`,
+    );
+  }
+
+  // suspended is reachable from every non-archived state (§6.3) — handled
+  // outside the table, asserted with one CLI check.
+  withHome((home, env) => {
+    const proj = mkProject();
+    assert.strictEqual(runCli(['init'], { cwd: proj, env }).status, 0);
+    const res = transition(proj, env, 'suspended', 'pause right after init');
+    assert.strictEqual(res.status, 0, `suspended must be reachable from a non-archived state: ${res.stderr}`);
+    assert.strictEqual(readState(proj).state, 'suspended');
   });
 });
 
@@ -197,20 +247,12 @@ test('illegal transition exits 3 and leaves history line count unchanged', () =>
     writeGoal(proj);
     assert.strictEqual(transition(proj, env, 'goal_defined', 'goal written').status, 0);
 
-    // No backwards edge back to initialized.
+    // Only non-edges from here: the remaining §6.3 edges carry later-phase
+    // gates (plan approve/freeze, phases), so refusals there depend on those
+    // phases and are not asserted at the P2 level.
+    refuse('executing', 'skip to executing', 'goal_defined→executing');
     refuse('initialized', 'go back', 'goal_defined→initialized');
     assert.strictEqual(readState(proj).state, 'goal_defined');
-
-    // Walk the main path to the terminal state.
-    for (const [, to] of MAIN_PATH) {
-      assert.strictEqual(transition(proj, env, to, `move to ${to}`).status, 0);
-    }
-    assert.strictEqual(readState(proj).state, 'archived');
-
-    // archived is terminal: no exits at all, not even to suspended.
-    refuse('suspended', 'pause after archive', 'archived→suspended');
-    refuse('reporting', 'reopen the report', 'archived→reporting');
-    assert.strictEqual(readState(proj).state, 'archived');
   });
 });
 
