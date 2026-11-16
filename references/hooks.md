@@ -1,0 +1,92 @@
+# Hooks
+
+Project-level hooks, installed per project by `maestro -h` or `maestro hooks install`. One
+core script, `hooks/core/maestro-hook.js --host <id> --event <normalized>`, reads the host's
+payload on stdin and answers in the host's format. Source: `hooks/install.js`,
+`hooks/core/`, `hooks/adapters/<host>/README.md`.
+
+## Host table
+
+| Host id | Config file | Events wired (native names) | Post-compact restore | Test level |
+|---|---|---|---|---|
+| claude-code | `.claude/settings.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | SessionStart with source compact | contract-tested; live run planned |
+| codex | `.codex/hooks.json` | SessionStart, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd | next session start when a newer archive exists | contract-tested only |
+| kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; live run planned |
+| zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; live run planned |
+| opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
+
+Matchers: claude-code guards `Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*`;
+zcode guards `^(Write|Edit|ApplyPatch|Bash)$`; codex and kimi-code get no matcher, and the
+guard classifies the tool itself.
+
+Limits per host:
+
+- zcode has no PreCompact and no SessionEnd hook. The archive it restores from is the
+  rolling Stop checkpoint, so work done after the last Stop before a compaction is not in it.
+- kimi-code runs PreCompact for its side effect only (its return value is ignored), and its
+  SessionStart has no compact source; hooks run through Git Bash on Windows.
+- codex has no PostToolUseFailure. Its hooks run only after two manual steps the installer
+  prints: set `features.hooks = true` in the Codex config, then run `/hooks` in a Codex
+  session and trust the project hooks.
+- opencode has no session, stop or compaction hook: no automatic archive or restore. The
+  generated plugin is experimental and does guard and audit only.
+- A native PostCompact event is not wired on any host; restore runs at SessionStart.
+- Live runs on Claude Code, Kimi and ZCode belong to the integration phase; until they are
+  recorded every host is contract-tested only.
+
+## What each event does
+
+| Normalized event | Behaviour |
+|---|---|
+| session_start | after a compaction (source compact, or on kimi-code and codex a newer archive than the last restore): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record. |
+| pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
+| pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)) |
+| post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok}` in `.maestro/audit/changes.jsonl` |
+| stop | rolling checkpoint (the same 9-item archive, kind checkpoint); respects `stop_hook_active`; never asks to continue |
+| session_end | close the session record, final checkpoint |
+
+Errors fail open (exit 0, nothing printed), except pre_tool_use on a write or shell tool,
+which fails closed (`GUARD_ERROR`, denied and logged). Kill switch for the owner:
+`MAESTRO_HOOK_DISABLE=1`, logged to `.maestro/audit/guard.log`.
+
+The owner's hook list, and where each item lives:
+
+- SessionStart, load session memory: session_start.
+- PreCompact, archive important context: pre_compact (zcode: Stop checkpoint).
+- PostCompact or SessionStart after compaction, restore and check integrity: session_start
+  with hash-verified restore.
+- PreToolUse, block the main agent from editing project code: pre_tool_use guard.
+- PostToolUse, document important tool results: post_tool_use audit line.
+- Stop, check the session state was saved: stop checkpoint.
+- SessionEnd, close and archive the session: session_end.
+
+## Installer
+
+```
+maestro hooks install [--host <id>] [--dry-run] [--advisory]
+maestro hooks status  [--host <id>]
+maestro hooks remove  [--host <id>]
+maestro hooks restore [--host <id>]
+maestro doctor [--json]
+```
+
+- Host: `--host`, else `MAESTRO_HOST`, else claude-code. Bare `maestro -h` installs for that
+  host; on another host pass `--host`. An unknown host is refused with `UNSUPPORTED_ENGINE`.
+- Our entries are those whose command contains `maestro-hook.js` and `--host <id>`. Install
+  is idempotent; other hooks are never touched.
+- The first install backs the original config up once to `.maestro/host/backups/`.
+  `maestro hooks restore` puts it back and refuses with `FOREIGN_DRIFT` if someone else
+  changed the config since.
+- Install refuses the home directory and a filesystem root.
+- `maestro hooks remove` is denied by the guard inside a session (`HOOK_SELF_REMOVE`): the
+  owner runs it from their own terminal.
+- `maestro doctor` is read-only: per host one of `installed`, `not-installed`, `broken`,
+  `foreign-contaminated`, `backup-pending`, plus the vendored delegate-skills hash status.
+
+## Hosts without hooks
+
+A host that does not run hooks gets the doctrine and the CLI only. Then you do the hook work
+by hand: `maestro restore` at session start and after a compaction,
+`maestro archive --reason compact` before a compaction you can foresee,
+`maestro archive --reason checkpoint` at safe stopping points, and `maestro audit verify`
+before accepting work. The guard does not exist there: the behavioral layer is all there is.

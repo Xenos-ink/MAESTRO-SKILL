@@ -1,0 +1,166 @@
+# CLI reference
+
+`maestro [-d] [-h] [<command> ...]`. Node 18 or later, no dependencies. Without the
+command on PATH, run `node <skill directory>/bin/maestro.js`. The registry loads every
+command from `lib/commands/`.
+
+## Flags
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--delegate` | CLI delegation for heavy tasks (this call; bare `maestro -d` records it for the session) |
+| `-h`, `--hooks` | install the project hooks (bare `maestro -h`) |
+| `--help` | usage; `maestro help` prints the same |
+
+Flags come before the command. Order and repetition do not matter: `-d -h`, `-h -d` and
+`-d -d -h` are the same. An unknown flag exits 2 with
+`maestro: unknown flag "<x>". Known: -d, -h, --help`; a cluster such as `-dh` is refused
+with the hint "use -d -h". `-h` never means help.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | runtime or executor failure (relay failed, verification failed, archive failed, unattributed changes) |
+| 2 | usage error (unknown flag, command or argument; `UNSUPPORTED_ENGINE`; init or install in home or root) |
+| 3 | gate refusal: `<CODE>: <one-line reason>` on stderr |
+
+## Commands
+
+### Session
+
+| Command | Does |
+|---|---|
+| `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
+| `maestro status` | root, state (and "from" when suspended), plan, last transition, next allowed transitions |
+| `maestro session` | prints the session record |
+| `maestro state show` | prints `state.json` |
+| `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |
+
+### Configuration wizard
+
+| Command | Does |
+|---|---|
+| `maestro config wizard --json` | the supported engines discovered on this machine; writes nothing |
+| `maestro config wizard --answer default-cli=<key>` | completes the wizard (`<key>` a discovered engine, or `none`) |
+| `maestro config wizard` | interactive prompt, terminal only |
+| `maestro config show` | prints `config.json`: `wizard_completed`, `default_cli`, `clis` (path and version per discovered engine), `safety` (read-only class per engine, from the matrix, separate from the choice) |
+| `maestro config --reset-wizard` | lets the wizard run again (the only way) |
+
+The wizard runs once. It lists only engines really installed, and only the five supported
+ones. A second run never asks.
+
+### Memory
+
+| Command | Does |
+|---|---|
+| `maestro memory set <key> <value> [--scope global or project or session]` | default scope project; global writes go to `MAESTRO_HOME` only |
+| `maestro memory get <key> [--scope ...]` | prints the value; exit 1 if unset |
+| `maestro memory promote <key> --from <scope> --to <scope>` | moves the key, logs a decision |
+
+### Plan and questions
+
+| Command | Does |
+|---|---|
+| `maestro questions add --file <md>` | validates the blocks and appends the open ones to `.maestro/project/QUESTIONS.md`, renumbered; skips already-open duplicates |
+| `maestro questions check` | validates QUESTIONS.md |
+| `maestro questions answer <Q-NN> --choice A or B or C or custom [--text <t>]` | resolves the question, appends to `decisions.jsonl`; `custom` needs `--text` |
+| `maestro plan submit` | checks PLAN.md exists and QUESTIONS.md (if present) is valid |
+| `maestro plan approve --by owner --note "<owner words>"` | discussing -> plan_approved, plan approved |
+| `maestro plan freeze` | plan_approved -> plan_frozen, plan frozen, records PLAN.md and PHASE-NN.md sha256 |
+
+### Phases, tasks and contracts
+
+| Command | Does |
+|---|---|
+| `maestro phase new <NN> --file <PHASE.md>` | validates the sections, copies to `.maestro/project/phases/PHASE-NN.md`, status pending |
+| `maestro phase start <NN>` | needs state executing and every acceptance test on disk; records their sha256; status in_progress |
+| `maestro phase evidence <NN> --verify-log <f> --report <f>` | stores both; the log must end with `exit 0`; status evidence_collected |
+| `maestro phase close <NN>` | needs every task accepted and the intact evidence record; status accepted |
+| `maestro contract check <file> [--tier light or specialized or heavy]` | validates a contract; reads no state |
+| `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract |
+| `maestro task accept <task-id>` | needs diff, verify and independent records and a passing verify log |
+| `maestro task rework <task-id> --reason <r>` | back to rework; review records cleared |
+
+### Delegation and review
+
+| Command | Does |
+|---|---|
+| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction; CLI (heavy with `-d`): runs the relay |
+| `maestro review diff <task-id>` | stores `git diff` as `diff.patch` with sha256 |
+| `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
+| `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |
+| `maestro evidence record <task-id> --file <f> --as <name>` | copies a file into the task's evidence dir as `<name><ext>` (names contract, brief, run, diff, verify, review are reserved) |
+| `maestro evidence show <task-id> [--full]` | header, file paths and `summary.md`, at most 20 lines; `--full` every file, at most 200 lines |
+
+### Archive, audit and hooks
+
+| Command | Does |
+|---|---|
+| `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` goes under `archive/missions/<id>/` |
+| `maestro restore [--from <file>] [--json]` | restores from the newest valid archive (or the given one); at most 20 lines |
+| `maestro audit` | the last 20 attribution lines |
+| `maestro audit verify` | lists `UNATTRIBUTED <path>` changes; exit 1 if any |
+| `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex |
+| `maestro hooks status [--host <id>]` | read-only install state |
+| `maestro hooks remove [--host <id>]` | removes only our entries (owner's terminal only) |
+| `maestro hooks restore [--host <id>]` | puts back the backed-up original config |
+| `maestro doctor [--json]` | read-only report for every host plus the vendored hash status |
+
+Hosts: claude-code, codex, kimi-code, zcode, opencode.
+
+## Code words
+
+Gate refusals (exit 3):
+
+| Code | Raised by | Meaning |
+|---|---|---|
+| `TAMPER_DETECTED` | every stateful command | state, history, phases.json or a stored contract changed by hand |
+| `ILLEGAL_TRANSITION` | state, phase, task, review | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES` or `PHASES_NOT_ACCEPTED`) |
+| `PLAN_MISSING` | plan submit, plan freeze | PLAN.md missing or empty |
+| `QUESTION_INVALID` | questions | a block misses a required part, or QUESTIONS.md is missing |
+| `QUESTION_ALREADY_RESOLVED` | questions add, questions answer | the question was decided before (cites the decision id) |
+| `QUESTIONS_OPEN` | plan approve | open questions remain |
+| `PLAN_NOT_APPROVED` | plan freeze, delegate, guard | plan not approved or frozen, state not executing, or phase not in_progress |
+| `PLAN_FROZEN` | phase new | no new phase after the freeze |
+| `PHASE_INVALID` | phase new | a PHASE section is missing |
+| `PHASE_EXISTS` | phase new | phase id already registered |
+| `TESTS_MISSING` | phase start | no acceptance tests, or a test path is not on disk |
+| `VERIFY_FAILED` | phase evidence, task accept | the verify log does not end with `exit 0` |
+| `EVIDENCE_MISSING` | phase evidence, phase close | empty report, a task not accepted, or no intact evidence record |
+| `TASK_EXISTS` | task add | task id already registered |
+| `CONTRACT_INVALID` | contract check, task add, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
+| `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
+| `REVIEWER_NOT_INDEPENDENT` | review independent | reviewer equals the implementer |
+| `READ_ONLY_UNSUPPORTED` | delegate | read-only mode on an engine of class none without `--accept-limitation` |
+| `FOREIGN_DRIFT` | hooks restore | the config was changed by someone else since the backup |
+| `NO_ARCHIVE`, `ARCHIVE_CORRUPT` | restore | no valid archive, or the given one does not verify |
+
+Other words:
+
+| Word | Where | Meaning |
+|---|---|---|
+| `UNSUPPORTED_ENGINE` | config, delegate, hooks (exit 2) | an engine or host outside the supported five |
+| `INTERRUPTED` | delegate (exit 1) | the relay left no `result.json` |
+| `VERIFY_FAILED` | review verify (exit 1) | a verification command failed; the log is stored |
+| `ARCHIVE_FAILED` | archive, pre_compact hook (exit 1) | the archive was not written or did not verify |
+| `HOOK_ARCHIVE_FAILED` | history event | an archive failure, reported at the next SessionStart |
+| `ARCHIVED` | `.maestro/audit/audit.jsonl` | a verified archive was written |
+| `UNATTRIBUTED` | audit verify (exit 1) | a changed path no audit line explains |
+| `PHASE_STATUS`, `TASK_STATUS` | history events | every phase and task status change |
+| `MAIN_AGENT_PRODUCT_WRITE`, `CLI_ONLY_FILE`, `HOOK_SELF_REMOVE`, `GUARD_ERROR` | guard denies | see [prevention-layers.md](prevention-layers.md) |
+| `LIMITATION` | delegate output | a run accepted with a known limitation |
+
+## Environment
+
+| Variable | Use |
+|---|---|
+| `MAESTRO_HOME` | global store instead of `~/.maestro` |
+| `MAESTRO_HOST` | host for `maestro -h` and `hooks` without `--host` |
+| `MAESTRO_ALLOW_MAIN_WRITE=1` | owner escape hatch: lifts `MAIN_AGENT_PRODUCT_WRITE` (logged) |
+| `MAESTRO_HOOK_DISABLE=1` | owner kill switch for every hook (logged) |
+| `MAESTRO_RELAY_ROOT` | relay directory override (tests) |
+| `MAESTRO_DISCOVERED_FIXTURE` | discovery fixture instead of probing PATH (tests) |
+| `MAESTRO_FAULT=archive-write` or `archive-verify` | archive fault injection (tests) |

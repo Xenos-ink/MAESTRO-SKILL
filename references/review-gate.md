@@ -1,0 +1,49 @@
+# Review gate
+
+You never accept an executor's claim that it ran the tests, that the build passes or that it
+stayed in scope. You check the real artifacts and run the project gates yourself. Source:
+`lib/core/review.js`, `lib/commands/review.js`, `lib/commands/task.js`.
+
+## The three records
+
+| Step | Command | What the CLI does itself |
+|---|---|---|
+| Actual diff | `maestro review diff <task-id>` | runs `git diff` in the project root; stores `diff.patch` and its sha256 |
+| Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd; stores `verify.log` (one `exit <code> <command>` line each, then `exit <overall>`); exit 1 and `VERIFY_FAILED` lines when any command fails |
+| Independent review | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the reviewer's report as `review.md`; refuses `REVIEWER_NOT_INDEPENDENT` when the reviewer equals the contract's `implementer` |
+
+When all three are recorded the task moves to `reviewed`. Then:
+
+- `maestro task accept <task-id>`: refused with `REVIEW_INCOMPLETE` (naming the missing
+  record) or `VERIFY_FAILED` (the stored log does not end with `exit 0`). A record whose file
+  changed since it was stored counts as missing.
+- `maestro task rework <task-id> --reason "<what failed>"`: clears the review records; the
+  task must be delegated and reviewed again.
+
+## What you check, in order
+
+1. **The diff.** Read the stored `diff.patch` (its size, the touched paths, then the hunks
+   that matter). Every touched path must be inside contract field 4 `scope`; nothing from
+   field 5 may be touched; no unrelated refactoring; the style matches. For a CLI run also
+   compare `run/dispatch.json` HEAD before and after: a new commit by the executor is a
+   change you did not ask for.
+2. **The gates, run by you.** `maestro review verify` runs field 7. Also run the project's
+   build or full test command yourself when the task could affect it, and keep its exit
+   code. Read the real logs (`verify.log`, `run/stderr.txt`), not the executor's summary.
+3. **Attribution.** `maestro audit verify` lists changed paths that no audit line
+   attributes (`UNATTRIBUTED <path>`); an unexplained change blocks acceptance.
+4. **The independent review.** Launch a reviewer that is not the implementer (a specialized
+   native subagent, read-only, or a different CLI engine in read-only mode). Give it the
+   contract, the diff path and the verify log path; it writes its findings to a file, for
+   example `.maestro/session/reviews/<task-id>.md`. Record it with
+   `maestro review independent <task-id> --reviewer <its id> --report <that file>`.
+5. **Decide.** Accept only when the diff is in scope, verification passed, attribution is
+   clean and the reviewer raised no blocking finding. Otherwise rework with a precise
+   reason and delegate the correction.
+
+## Git note
+
+`maestro review diff` stores the whole working-tree diff against the index. Review one
+task before the next task changes the tree; if a task's diff mixes other changes, say so in
+the review. When `git diff` fails (no git, not a repository) `maestro review diff` exits 1
+with the reason, and the task cannot be accepted.
