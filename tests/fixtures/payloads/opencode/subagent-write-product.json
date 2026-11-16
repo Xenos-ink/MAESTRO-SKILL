@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess-maestro-fixture-1",
+  "cwd": "PROJECT_ROOT",
+  "tool_name": "write",
+  "tool_input": {
+    "file_path": "src/a.js",
+    "content": "export const a = 1;\n"
+  },
+  "agent_id": "agent-42"
+}
