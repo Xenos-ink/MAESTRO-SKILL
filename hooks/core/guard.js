@@ -207,11 +207,12 @@ function classify(root, abs) {
 }
 
 // Plan gate for subagent product writes (§6.3 Planning row, §6.9). The
-// lifecycle must be `executing`. TODO(later P9 dispatch): also require a
-// phase in `in_progress`.
+// lifecycle must be `executing` AND a phase must be `in_progress` (P4 status
+// file .maestro/project/phases.json).
 function subagentProductWriteAllowed(root) {
   try {
-    return state.load(root).state.state === 'executing';
+    const { anyInProgress } = require('../../lib/core/phases.js');
+    return state.load(root).state.state === 'executing' && anyInProgress(root);
   } catch {
     return false; // no project, unreadable or tampered state: fail closed
   }

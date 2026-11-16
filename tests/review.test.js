@@ -1,0 +1,282 @@
+'use strict';
+
+// P4 — Review gate (written before the code).
+//
+// CLI contract under test (master mission §6.3 task states, §7/P4):
+//
+//   maestro review diff <task-id>
+//       Runs `git diff` itself in the project root, stores the output as
+//       .maestro/evidence/<phase>/<task>/diff.patch and its sha256. An empty
+//       working tree yields an empty diff.patch — the stored artifact is what
+//       the accept gate checks.
+//   maestro review verify <task-id>
+//       Runs every command of contract field 7 (verification) itself, with the
+//       system shell and cwd = project root, and stores .maestro/evidence/
+//       <phase>/<task>/verify.log. Verify-log format: one line
+//       `exit <code> <command>` per executed command, then a final line
+//       `exit <overall>` (0 only when every command exited 0).
+//       Exit codes: 0 when every command passed; 1 when any command failed
+//       (runtime failure — the log still records the non-zero exits; a
+//       failure is never swallowed).
+//   maestro review independent <task-id> --reviewer <id> --report <file>
+//       Records the independent review. --report must point to an existing
+//       file; its content is stored as review.md. A reviewer equal to the
+//       contract's optional "implementer" metadata is refused: exit 3,
+//       REVIEWER_NOT_INDEPENDENT.
+//   maestro task accept <task-id>
+//       Refuses (exit 3, REVIEW_INCOMPLETE, naming the missing artifact:
+//       diff / verify / independent) unless all three artifacts exist;
+//       refuses (exit 3, VERIFY_FAILED) when verify.log records a non-zero
+//       exit.
+//   maestro task add <NN> <task-id> --contract <file>   (see tests/phases.test.js)
+//
+// Each test walks a fresh temp project to state=executing with phase 01
+// started (same walk as tests/phases.test.js, in the landed P2/P3 order:
+// `plan approve` performs discussing->plan_approved itself, `plan freeze`
+// performs plan_approved->plan_frozen itself, and `maestro phase new` runs
+// BEFORE `plan freeze` so the phase file's sha256 is recorded — every step
+// asserted exit 0 so a missing command fails the walk clearly).
+// The valid contract fixture declares implementer "kimi"; the independent
+// reviewer in the walk is "reviewer-z".
+//
+// RED state: the P4 commands are not implemented yet, so each test fails
+// inside the walk at the P4-owned `maestro phase new 01` ("unknown command
+// \"phase\""); the P2/P3 steps before it already pass.
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { mkProject, withHome, runCli } = require('./helpers.js');
+
+const validContractPath = path.resolve(__dirname, 'fixtures', 'contracts', 'valid.json');
+
+const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
+
+const PLAN_TEXT = [
+  '# PLAN',
+  '',
+  '## Objective',
+  'Ship the maestro CLI per the approved goal.',
+  '',
+  '## Assumptions',
+  '- Node >= 18 is available.',
+  '',
+  '## Non-goals',
+  '- No publishing; no GUI.',
+  '',
+  '## Architecture',
+  '- One CLI (bin/maestro.js) over lib/ modules; state under .maestro/.',
+  '',
+  '## Phases index',
+  '- 01: demo phase (PHASE-01.md)',
+  '',
+  '## Risks',
+  '- Gate ordering may need adjustment.',
+  '',
+  '## Verification strategy',
+  '- node --test tests/',
+  '',
+].join('\n');
+
+const QUESTIONS_TEXT = '# QUESTIONS\n\nNo open questions.\n';
+
+const ACCEPTANCE_TEST_TEXT = [
+  "'use strict';",
+  "const { test } = require('node:test');",
+  "const assert = require('node:assert');",
+  '',
+  "test('phase 01 acceptance: the CLI is alive', () => {",
+  '  assert.ok(true);',
+  '});',
+  '',
+].join('\n');
+
+const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
+
+function phaseFileText(acceptancePath) {
+  return [
+    '# PHASE-01 — Demo phase',
+    '',
+    '## Objective',
+    'Prove the phase lifecycle end to end.',
+    '',
+    '## Scope',
+    '- src/util.js',
+    '',
+    '## Out of scope',
+    '- everything else',
+    '',
+    '## Owned files',
+    '- src/util.js',
+    '',
+    '## Acceptance tests',
+    `- ${acceptancePath}`,
+    '',
+    '## Verification commands',
+    `- node ${acceptancePath}`,
+    '',
+    '## Atomic tasks',
+    '- t1: make the acceptance test pass',
+    '',
+    '## Evidence',
+    '- .maestro/evidence/01/',
+    '',
+  ].join('\n');
+}
+
+function writeFileIfMissing(file, text) {
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
+
+function runOk(root, env, args, what) {
+  const res = runCli(args, { cwd: root, env });
+  assert.strictEqual(res.status, 0, `walk: ${what} must exit 0 (got ${res.status}); stderr: ${res.stderr}`);
+  return res;
+}
+
+function inProject(fn) {
+  const root = mkProject();
+  return withHome((home, env) => fn(root, env));
+}
+
+function walkToPhaseStarted(root, env) {
+  const projectDir = path.join(root, '.maestro', 'project');
+  runOk(root, env, ['init'], 'maestro init');
+  writeFileIfMissing(path.join(projectDir, 'GOAL.md'), GOAL_TEXT);
+  runOk(root, env, ['state', 'transition', 'goal_defined', '--reason', 'walk'], 'state -> goal_defined');
+  runOk(root, env, ['state', 'transition', 'analyzing', '--reason', 'walk'], 'state -> analyzing');
+  runOk(root, env, ['state', 'transition', 'planning', '--reason', 'walk'], 'state -> planning');
+  writeFileIfMissing(path.join(projectDir, 'PLAN.md'), PLAN_TEXT);
+  writeFileIfMissing(path.join(projectDir, 'QUESTIONS.md'), QUESTIONS_TEXT);
+  runOk(root, env, ['plan', 'submit'], 'maestro plan submit');
+  runOk(root, env, ['questions', 'check'], 'maestro questions check');
+  runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'walk'], 'state -> questions_open');
+  runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'walk'], 'state -> discussing');
+  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
+  // P4 command; runs BEFORE plan freeze so freeze hashes the phase file (§6.3).
+  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  // `plan approve` performs discussing -> plan_approved itself; `plan freeze`
+  // performs plan_approved -> plan_frozen itself. Raw `state transition` calls
+  // for those two edges are refused on purpose and never issued here.
+  runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'maestro plan approve');
+  runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
+  runOk(root, env, ['state', 'transition', 'executing', '--reason', 'walk'], 'state -> executing');
+  runOk(root, env, ['phase', 'start', '01'], 'maestro phase start 01');
+}
+
+function addTask(root, env, taskId = 't1') {
+  runOk(root, env, ['task', 'add', '01', taskId, '--contract', validContractPath], `maestro task add ${taskId}`);
+}
+
+function reviewTask(root, env, taskId, { diff = true, verify = true, independent = true } = {}) {
+  const reportFile = path.join(root, `review-${taskId}.md`);
+  writeFileIfMissing(reportFile, REVIEW_REPORT_TEXT);
+  if (diff) runOk(root, env, ['review', 'diff', taskId], `maestro review diff ${taskId}`);
+  if (verify) runOk(root, env, ['review', 'verify', taskId], `maestro review verify ${taskId}`);
+  if (independent) {
+    runOk(
+      root,
+      env,
+      ['review', 'independent', taskId, '--reviewer', 'reviewer-z', '--report', reportFile],
+      `maestro review independent ${taskId}`,
+    );
+  }
+}
+
+function assertGateRefusal(res, code, detail) {
+  assert.strictEqual(res.status, 3, `exit 3 (stderr: ${res.stderr})`);
+  assert.ok(res.stderr.includes(code), `stderr names ${code}: ${res.stderr}`);
+  if (detail) {
+    assert.ok(res.stderr.includes(detail), `stderr names "${detail}": ${res.stderr}`);
+  }
+}
+
+// --- accept requires all three review artifacts ------------------------------
+
+test('task accept without review diff exits 3 REVIEW_INCOMPLETE naming diff', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    reviewTask(root, env, 't1', { diff: false });
+    const res = runCli(['task', 'accept', 't1'], { cwd: root, env });
+    assertGateRefusal(res, 'REVIEW_INCOMPLETE', 'diff');
+  });
+});
+
+test('task accept without review verify exits 3 REVIEW_INCOMPLETE naming verify', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    reviewTask(root, env, 't1', { verify: false });
+    const res = runCli(['task', 'accept', 't1'], { cwd: root, env });
+    assertGateRefusal(res, 'REVIEW_INCOMPLETE', 'verify');
+  });
+});
+
+test('task accept without review independent exits 3 REVIEW_INCOMPLETE naming independent', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    reviewTask(root, env, 't1', { independent: false });
+    const res = runCli(['task', 'accept', 't1'], { cwd: root, env });
+    assertGateRefusal(res, 'REVIEW_INCOMPLETE', 'independent');
+  });
+});
+
+// --- a failing verification command ------------------------------------------
+
+test('verify with a failing command records exit≠0 and blocks accept', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    const failing = JSON.parse(fs.readFileSync(validContractPath, 'utf8'));
+    failing.verification = ['node -e "process.exit(1)"'];
+    const contractFile = path.join(root, 'contract-t1.json');
+    fs.writeFileSync(contractFile, `${JSON.stringify(failing, null, 2)}\n`);
+    runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], 'maestro task add t1');
+
+    const res = runCli(['review', 'verify', 't1'], { cwd: root, env });
+    assert.strictEqual(res.status, 1, `verify exits 1 on a failing command (stderr: ${res.stderr})`);
+    assert.ok(res.stderr.length > 0, 'the failure is reported on stderr, never swallowed');
+
+    const verifyLog = path.join(root, '.maestro', 'evidence', '01', 't1', 'verify.log');
+    assert.ok(fs.existsSync(verifyLog), `verify.log recorded at ${verifyLog}`);
+    const log = fs.readFileSync(verifyLog, 'utf8');
+    assert.ok(log.includes('process.exit(1)'), `verify.log records the failing command: ${log}`);
+    const lastLine = log.trimEnd().split('\n').pop();
+    assert.strictEqual(lastLine, 'exit 1', `verify.log ends with the overall exit code: ${log}`);
+
+    reviewTask(root, env, 't1', { verify: false });
+    const acc = runCli(['task', 'accept', 't1'], { cwd: root, env });
+    assertGateRefusal(acc, 'VERIFY_FAILED');
+  });
+});
+
+// --- reviewer independence -----------------------------------------------------
+
+test('reviewer equal to implementer rejected', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1'); // fixture contract declares implementer "kimi"
+    reviewTask(root, env, 't1', { independent: false });
+    const reportFile = path.join(root, 'review-t1.md');
+
+    const bad = runCli(
+      ['review', 'independent', 't1', '--reviewer', 'kimi', '--report', reportFile],
+      { cwd: root, env },
+    );
+    assertGateRefusal(bad, 'REVIEWER_NOT_INDEPENDENT');
+
+    const good = runCli(
+      ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reportFile],
+      { cwd: root, env },
+    );
+    assert.strictEqual(good.status, 0, `a different reviewer passes (stderr: ${good.stderr})`);
+    runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
+  });
+});
