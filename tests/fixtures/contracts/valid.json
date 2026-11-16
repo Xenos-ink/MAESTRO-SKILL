@@ -1,0 +1,15 @@
+{
+  "task_id": "t1",
+  "objective": "Write src/util.js so the phase 01 acceptance test passes.",
+  "context": "Phase 01 of the demo project; scope and verification live in .maestro/project/phases/PHASE-01.md.",
+  "scope": ["src/util.js"],
+  "constraints": "Karpathy: simplest code that passes the tests; surgical changes only; no new npm dependencies.",
+  "assumptions": "none — the acceptance test file already exists on disk",
+  "verification": ["node -e \"process.exit(0)\""],
+  "expected_output": "A HANDOFF block naming the changed file and the commands that were run.",
+  "completion_criteria": [
+    "node -e \"process.exit(0)\" exits 0",
+    "the phase acceptance test reports 1 passing test"
+  ],
+  "implementer": "kimi"
+}
