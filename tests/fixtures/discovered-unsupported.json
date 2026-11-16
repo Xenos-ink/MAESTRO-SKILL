@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "version": "delegate-discover.v1",
+  "discovered": [
+    { "key": "claude", "binary": "claude", "version": "1.0.88", "path": "/opt/fake-bin/claude" },
+    { "key": "kimi", "binary": "kimi", "version": "2.5.3", "path": "/opt/fake-bin/kimi" },
+    { "key": "zcode", "binary": "zcode", "version": "0.17.1", "path": "/opt/fake-bin/zcode" },
+    { "key": "ghostcli", "binary": "ghostcli", "version": "9.9.9", "path": "/opt/fake-bin/ghostcli" }
+  ],
+  "missing": [
+    { "key": "codex", "binary": "codex" },
+    { "key": "opencode", "binary": "opencode" }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "version": "delegate-discover.v1",
+  "discovered": [
+    {
+      "key": "claude",
+      "skill": "claude-delegate",
+      "binary": "claude",
+      "version": "1.0.88",
+      "path": "/opt/fake-bin/claude",
+      "authenticated": true
+    },
+    {
+      "key": "kimi",
+      "skill": "kimi-delegate",
+      "binary": "kimi",
+      "version": "2.5.3",
+      "path": "/opt/fake-bin/kimi",
+      "authenticated": true
+    },
+    {
+      "key": "zcode",
+      "skill": "zcode-delegate",
+      "binary": "zcode",
+      "version": "0.17.1",
+      "path": "/opt/fake-bin/zcode",
+      "authenticated": null
+    }
+  ],
+  "missing": [
+    { "key": "codex", "binary": "codex", "skill": "codex-delegate" },
+    { "key": "opencode", "binary": "opencode", "skill": "opencode-delegate" }
+  ]
+}
