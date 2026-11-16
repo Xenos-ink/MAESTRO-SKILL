@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess-maestro-fixture-1",
+  "cwd": "PROJECT_ROOT",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": ".maestro/project/state.json",
+    "content": "{}\n"
+  }
+}
