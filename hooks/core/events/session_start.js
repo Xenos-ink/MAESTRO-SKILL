@@ -1,0 +1,153 @@
+'use strict';
+
+// P9 — session_start (§6.7):
+//   source=compact → restore the newest valid archive (§6.8) and inject a
+//     bounded (< 2000 chars) summary of the nine items plus file references.
+//   hosts without a compact source (kimi-code, codex) → the same restore when
+//     the newest archive is newer than the last restored_from in
+//     .maestro/session/current.json; never twice for the same archive.
+//   otherwise (startup/resume) → status, next action, and every
+//     HOOK_ARCHIVE_FAILED recorded since the last restore.
+// The session record is (re)opened: closed: false. Errors fail open.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const archive = require('../../../lib/core/archive.js');
+const { writeJson } = require('../../../lib/core/fsx.js');
+const history = require('../../../lib/core/history.js');
+const paths = require('../../../lib/core/paths.js');
+
+const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex'];
+const MAX_CONTEXT = 1990;
+const MAX_LINE = 300;
+const MAX_NOTE = 200;
+const MAX_FAILURES = 3;
+
+const currentPath = (root) => path.join(paths.maestroDir(root), 'session', 'current.json');
+
+function readCurrent(root) {
+  try {
+    return JSON.parse(fs.readFileSync(currentPath(root), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const list = (arr) => (Array.isArray(arr) && arr.length ? arr.join(', ') : 'none');
+
+// Basename of the newest archive file (compact/ and missions/<id>/, the same
+// set archive.restoreLatest picks from), or null. Names sort by time.
+function newestArchiveName(root) {
+  const dir = path.join(paths.maestroDir(root), 'archive');
+  const jsonIn = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.json')) : []);
+  const names = jsonIn(path.join(dir, 'compact'));
+  const missions = path.join(dir, 'missions');
+  if (fs.existsSync(missions)) {
+    for (const entry of fs.readdirSync(missions, { withFileTypes: true })) {
+      if (entry.isDirectory()) names.push(...jsonIn(path.join(missions, entry.name)));
+    }
+  }
+  return names.sort().pop() || null;
+}
+
+function hasNewerArchive(root, restoredFrom) {
+  const newest = newestArchiveName(root);
+  if (!newest) return false;
+  if (!restoredFrom || typeof restoredFrom.path !== 'string') return true;
+  return newest > path.basename(restoredFrom.path);
+}
+
+// HOOK_ARCHIVE_FAILED history events after the last restore.
+function failuresSince(root, restoredFrom) {
+  const since = restoredFrom && restoredFrom.ts ? restoredFrom.ts : '';
+  const hits = history.readHistory(root).filter((l) => l.type === 'HOOK_ARCHIVE_FAILED' && l.ts > since);
+  if (!hits.length) return [];
+  const shown = hits.slice(-MAX_FAILURES).map((l) => {
+    const d = l.data || {};
+    return clip(`HOOK_ARCHIVE_FAILED ${l.ts} kind=${d.kind || '?'}: ${d.reason || 'no reason'}`, MAX_LINE);
+  });
+  return [`ARCHIVE_FAILED since the last restore: ${hits.length}`, ...shown];
+}
+
+function statusLines(items) {
+  const i2 = items['2'] || {};
+  const i9 = items['9'] || {};
+  return [
+    `state: ${i2.state} (plan: ${i2.plan})`,
+    `next action: ${list(i9.next_transitions)}`,
+    `blockers: ${clip(list(i9.blockers), MAX_LINE)}`,
+  ];
+}
+
+function noteText(note) {
+  if (note && typeof note === 'object' && 'key' in note) {
+    const value = typeof note.value === 'string' ? note.value : JSON.stringify(note.value);
+    return clip(`${note.key}=${value}`, MAX_NOTE);
+  }
+  return clip(JSON.stringify(note), MAX_NOTE);
+}
+
+function restoreLines(res) {
+  const it = res.items;
+  const i1 = it['1'] || {};
+  const i3 = it['3'] || {};
+  const i4 = it['4'] || {};
+  const i5 = Array.isArray(it['5']) ? it['5'] : [];
+  const i6 = it['6'] || {};
+  const i7 = Array.isArray(it['7']) ? it['7'] : [];
+  const i8 = it['8'] || {};
+  const i9 = it['9'] || {};
+  const notes = Array.isArray(i8.notes) ? i8.notes : [];
+  const lastDecision = i5.length ? i5[i5.length - 1] : null;
+  const inFlight = Array.isArray(i6.in_flight) ? i6.in_flight.map((f) => `${f.task}(${f.status})`) : [];
+  const lines = [
+    `MAESTRO restored after compaction from ${res.restored_from} (sha256 ${res.sha256}, ${res.kind}, ${res.ts})`,
+    `1 goal: ${i1.path} (sha256 ${i1.sha256 ? i1.sha256.slice(0, 12) : 'missing'})`,
+    `2 lifecycle: ${statusLines(it)[0]}`,
+    `3 phase/task: phase=${i3.current_phase || 'none'} task=${i3.current_task || 'none'} last completed=${i3.last_completed_task || 'none'}`,
+    `4 questions: open=${list(i4.open)} resolved=${(i4.resolved || []).length} (${i4.path})`,
+    `5 decisions: ${i5.length} recent${lastDecision ? `, last ${lastDecision.id}: ${lastDecision.decision}` : ''}`,
+    `6 in-flight delegations: ${list(inFlight)}`,
+    `7 evidence: ${i7.length} file(s) under .maestro/evidence/`,
+    `8 session memory (${i8.path}): ${notes.length ? notes.slice(-5).map(noteText).join(' | ') : 'none'}`,
+    `9 next action: ${list(i9.next_transitions)}; blockers: ${list(i9.blockers)}`,
+  ].map((l) => clip(String(l), l.startsWith('8 ') ? 4 * MAX_NOTE : MAX_LINE));
+  if (res.skipped && res.skipped.length) lines.push(clip(`skipped invalid archive(s): ${res.skipped.map((s) => s.path).join(', ')}`, MAX_LINE));
+  lines.push(`full details: maestro status; archive file: ${res.restored_from}`);
+  return lines;
+}
+
+function run(ctx) {
+  const root = ctx.root();
+  if (!fs.existsSync(paths.statePath(root))) return { decision: 'allow' };
+  const payload = ctx.payload || {};
+  const before = readCurrent(root);
+  const lastRestore = before.restored_from || null;
+
+  const wantRestore =
+    payload.source === 'compact' || (NO_COMPACT_SOURCE_HOSTS.includes(ctx.host) && hasNewerArchive(root, lastRestore));
+
+  let lines;
+  if (wantRestore) {
+    const res = archive.restoreLatest(root);
+    lines = res.ok
+      ? restoreLines(res)
+      : [`MAESTRO restore failed (${res.code}): ${clip(res.reason, MAX_LINE)}`, ...statusLines(archive.buildItems(root))];
+  } else {
+    lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
+  }
+  lines.push(...failuresSince(root, lastRestore));
+
+  writeJson(currentPath(root), {
+    ...readCurrent(root),
+    session_id: payload.session_id || null,
+    started_at: new Date().toISOString(),
+    closed: false,
+  });
+
+  return { decision: 'context', event: ctx.event, context: clip(lines.join('\n'), MAX_CONTEXT) };
+}
+
+module.exports = { run };
