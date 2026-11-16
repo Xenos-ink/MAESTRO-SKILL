@@ -59,9 +59,12 @@ function context(host, event, text) {
 }
 
 // verdict: {decision: 'allow'} | {decision: 'deny', reason} |
-//          {decision: 'context', event, context}
+//          {decision: 'context', event, context} |
+//          {decision: 'fail', reason}  every host: exit 1 + the reason on
+//            stderr (pre_compact archive failure, §6.7 — never a deny/block)
 function render(host, verdict) {
   if (verdict && verdict.decision === 'deny') return deny(host, verdict.reason);
+  if (verdict && verdict.decision === 'fail') return { code: 1, stdout: '', stderr: `${verdict.reason}\n` };
   if (verdict && verdict.decision === 'context') return context(host, verdict.event, verdict.context);
   return ALLOW;
 }
