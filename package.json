@@ -1,0 +1,14 @@
+{
+  "name": "maestro-skill",
+  "version": "0.1.0",
+  "bin": {
+    "maestro": "bin/maestro.js"
+  },
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node scripts/run-tests.js"
+  }
+}
