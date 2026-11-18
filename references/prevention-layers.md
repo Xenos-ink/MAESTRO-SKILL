@@ -12,28 +12,63 @@ only layer on a host without hooks.
 
 ## Layer 2: tool policy (the PreToolUse guard)
 
-`hooks/core/guard.js`, run by the pre_tool_use hook.
+`hooks/core/guard.js` (with `guard-paths.js` and `guard-shell.js`), run by the
+pre_tool_use hook.
 
-- Main context (no subagent id in the payload): Write, Edit, MultiEdit, NotebookEdit,
-  ApplyPatch, an `mcp__*` tool whose name carries a write verb, or a shell write, whose
-  target lies outside `.maestro/`, is denied with `MAIN_AGENT_PRODUCT_WRITE`. Read tools are
-  never blocked.
+- Guarded tools: Write, Edit, MultiEdit, NotebookEdit, ApplyPatch/apply_patch, an `mcp__*`
+  tool whose name carries a write verb, any other tool whose name contains write, edit,
+  patch, replace, create, delete, remove, move, rename, insert or append AND whose input
+  names a path, and the shell tools. Read tools are never blocked.
+- Targets: every `path`, `file_path`, `source`, `destination`, `target` or `files[]` value
+  at any depth of the tool input (a move or rename checks its source and its destination);
+  for a patch, every `*** Add|Update|Delete File:` and `*** Move to:` line of the Codex
+  envelope, both sides of `diff --git a/x b/y`, and every `--- x` / `+++ y` header pair; a
+  shell command that runs `apply_patch` writes the patch targets in its text.
+- Each path is normalized before it is classified: NTFS stream suffixes (`::$DATA`,
+  `:name`) and trailing dots and spaces are stripped from every segment, and the comparison
+  is case-insensitive on Windows. The raw and the normalized spelling are both classified
+  and the stricter verdict wins.
+- Main context (no subagent id in the payload): a target outside `.maestro/` is denied with
+  `MAIN_AGENT_PRODUCT_WRITE`.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
-  `project/memory.json`, `session/current.json`, `session/active-runs.json`, `archive/`,
-  `audit/`): `CLI_ONLY_FILE`.
-- Shell heuristics deny `>` and `>>` redirects, `tee`, `sed -i`, `Set-Content`, `Out-File`,
-  `Add-Content`, `cp`, `mv`, `rm`, `Copy-Item`, `Move-Item`, `Remove-Item` with a
-  non-`.maestro` target, `git apply`, `git restore`, `git checkout --`, and
-  `maestro hooks remove` (`HOOK_SELF_REMOVE`). An unrecognized shell command is allowed.
+  `project/memory.json`, `project/phases.json`, `session/current.json`,
+  `session/active-runs.json`, everything under `archive/`, `audit/` and `host/`, and the raw
+  relay output `evidence/<phase>/<task>/run/`): `CLI_ONLY_FILE`, for every actor.
+- Shell heuristics. The command is lexed (quotes removed, so `re''move` is `remove`; text
+  inside quotes and heredoc bodies is not read as redirects) and each simple command is
+  checked. Denied with a non-`.maestro` target:
+  - redirects `>`, `>>`, `>|`, `&>`, `<>`, `>&file`, `N>`, `*>`, also glued to a word
+    (`x=>f`, `a->f`); `2>&1`, `/dev/null`, `NUL` and `$null` are not targets;
+  - `tee`, `sed -i`, `truncate`, `dd of=<f>`, `install <src> <dst>` (and `-t <dir>`),
+    `rm`, `cp` (destination, or the `-t <dir>`), `mv` (source and destination);
+  - `Set-Content`, `Add-Content`, `Out-File`, `Set-Item`, `New-Item`, `Remove-Item`,
+    `Copy-Item` (destination), `Move-Item` and `Rename-Item` (source and destination), with
+    parameters matched by prefix (`-Pa`, `-Dest`, `-Path:x`) and comma-separated path lists
+    split; the aliases `sc`, `ac`, `copy`, `cpi`, `del`, `erase`, `ren`, `mi`, `move`,
+    `ni`, `si` behave like their full names;
+  - `git apply`, `git restore`, `git checkout --`, `git checkout <ref>`,
+    `git switch <ref>` (also with `-f`/`--force`), `git reset --hard|--merge|--keep`, and
+    `git stash` except `stash list|show`, also after the global options `-C <dir>`,
+    `-c k=v`, `--git-dir`, `--work-tree`; `git checkout -b <new>` and `git switch -c <new>`
+    without a start point only create a branch and are allowed;
+  - the inner command of `sh -c '...'`, `bash -c '...'` (any `-…c` cluster such as `-lc`),
+    `cmd /c "..."` and `powershell|pwsh -c|-Command "..."` is scanned with these same rules.
+- `maestro hooks remove`, `maestro hooks restore` and `maestro hooks install --advisory`
+  are denied in a session (`HOOK_SELF_REMOVE`), whatever the quoting
+  (`hooks "remove"`, `re''move`) and whether maestro is invoked as `maestro`,
+  `node <path>/bin/maestro.js` or an unresolved variable (`& $m hooks remove` fails
+  closed). `hooks status`, `hooks install` and `hooks install --dry-run` stay allowed.
+- An unrecognized shell command is allowed.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
-- CLI executor context (`MAESTRO_EXECUTOR_TOKEN` matches a run in
-  `.maestro/session/active-runs.json`, set by `maestro delegate` for the relay it runs): the
+- CLI executor context (sha256 of `MAESTRO_EXECUTOR_TOKEN` equals the `token_sha256` of a run
+  in `.maestro/session/active-runs.json`, written by `maestro delegate` for the relay it
+  runs; the file never holds the token itself, and a raw `token` field is never matched): the
   actor is `cli:<engine>:<run_id>`; product writes follow the subagent rule, with the phase
   of that run. A token that matches no run is ignored (judged as the main agent) and logged
-  as `EXECUTOR_TOKEN_UNKNOWN`. See [delegation-tiers.md](delegation-tiers.md).
+  as `EXECUTOR_TOKEN_UNKNOWN` with its sha256 only. See [delegation-tiers.md](delegation-tiers.md).
 - A guard error on a write or shell tool denies the call (`GUARD_ERROR`, fail-closed).
 - Owner controls, never yours to use: `MAESTRO_ALLOW_MAIN_WRITE=1` lifts
   `MAIN_AGENT_PRODUCT_WRITE` (each use allowed and logged); `MAESTRO_HOOK_DISABLE=1` turns
@@ -65,13 +100,23 @@ Every change is attributed to its executor.
 
 These are the known ways around the layers. Each one is real; none is fixed by wording.
 
-The shell scan is a heuristic. It recognizes common write forms only; renamed binaries,
-interpreters (`node -e`, `python -c`), `touch`, scripts that write files, and other
-unusual commands get through and are caught, if at all, by `maestro audit verify` later.
+The shell scan is a heuristic. It recognizes the write forms listed above only; renamed
+binaries or aliases you define, interpreters (`node -e`, `python -c`, `perl -e`), `touch`,
+`mkdir`, scripts that write files, `find -exec`/`xargs`, other wrappers (`zsh -c`,
+`powershell -EncodedCommand`, `powershell` without `-c`/`-Command`), and git commands that
+rewrite files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`, `revert`,
+`clean`, `rm`, `mv`, `am`) get through and are caught, if at all, by `maestro audit verify`
+later. It does not follow `cd` or expand variables: a relative target is resolved against
+the session directory, so such a command is judged by the spelling it carries.
 
 MCP write verbs outside the guard regex get through. An `mcp__*` tool is treated as a write
 only when its name contains a known verb (write, edit, create, update, delete, remove, move,
 rename, patch, insert, replace, append, upload, apply, save); any other name is allowed.
+Another tool is guarded only when its name contains write, edit, patch, replace, create,
+delete, remove, move, rename, insert or append and its input names a path under one of the
+keys above; a tool that names its file under another key (`uri`, `filename`, …) gets
+through. Such non-`mcp__` tools are guarded but leave no PostToolUse audit line, so a
+permitted write through them shows as `UNATTRIBUTED` in `maestro audit verify`.
 
 Hosts without PreToolUse have no tool policy at all. A host with no hooks installed, or with
 no PreToolUse event, gets the behavioral and the after-the-fact audit layers only.

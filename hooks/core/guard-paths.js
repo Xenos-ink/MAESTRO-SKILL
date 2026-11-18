@@ -1,0 +1,107 @@
+'use strict';
+
+// P14g — path side of the product-code guard (hooks/core/guard.js):
+//   - the CLI-only set of master mission §6.4 (*) plus the red-team additions
+//     (project/phases.json, host/**, evidence/<phase>/<task>/run/**);
+//   - normalization of Windows path forms before classification (NTFS
+//     alternate data streams "::$DATA" / ":stream", trailing dots and spaces
+//     on every segment, case-insensitive on win32);
+//   - target collection from structured tool input (nested path keys) and
+//     from patch text (unified-diff headers and the Codex patch envelope).
+
+const { projectRelative } = require('../../lib/core/audit.js');
+
+// .maestro/-relative files and directories only the CLI and the hooks write.
+const CLI_ONLY_FILES = [
+  'project/state.json',
+  'project/history.jsonl',
+  'project/decisions.jsonl',
+  'project/memory.json',
+  'project/phases.json',
+  'session/current.json',
+  'session/active-runs.json',
+];
+const CLI_ONLY_DIRS = ['archive', 'audit', 'host'];
+const RUN_DIR = /^evidence\/[^/]+\/[^/]+\/run(?:\/|$)/; // raw relay output
+
+// Keys whose string values (at any depth of tool_input) name a target path;
+// `files` may also hold an array of path strings.
+const PATH_KEYS = new Set(['file_path', 'filePath', 'notebook_path', 'path', 'source', 'destination', 'target', 'files']);
+
+const DRIVE = /^[A-Za-z]:$/;
+
+// One spelling of `p` with every segment stripped of an NTFS stream suffix
+// (from the first ':') and of trailing dots and spaces ('.' and '..' kept).
+function normalizePathForm(p) {
+  return p
+    .split(/[\\/]/)
+    .map((seg) => {
+      if (seg === '.' || seg === '..' || DRIVE.test(seg)) return seg;
+      const colon = seg.indexOf(':');
+      return (colon >= 0 ? seg.slice(0, colon) : seg).replace(/[. ]+$/, '');
+    })
+    .join('/');
+}
+
+function classifyOne(root, abs) {
+  let rel = projectRelative(root, abs);
+  if (process.platform === 'win32') rel = rel.toLowerCase();
+  if (rel === '.maestro') return 'cli_only';
+  if (!rel.startsWith('.maestro/')) return 'product';
+  const inner = rel.slice('.maestro/'.length);
+  if (CLI_ONLY_FILES.includes(inner)) return 'cli_only';
+  if (CLI_ONLY_DIRS.some((dir) => inner === dir || inner.startsWith(`${dir}/`))) return 'cli_only';
+  return RUN_DIR.test(inner) ? 'cli_only' : 'maestro';
+}
+
+const RANK = { maestro: 0, product: 1, cli_only: 2 };
+
+// 'cli_only' | 'maestro' | 'product'. A null target (a write whose path the
+// guard cannot name) is 'product'. The raw spelling and the normalized one
+// are both classified and the stricter verdict wins, so neither a Windows
+// alias of a CLI-only file nor a POSIX name that merely looks like one
+// (".maestro:x/a.js") gets through.
+function classify(root, abs) {
+  if (abs === null) return 'product';
+  const a = classifyOne(root, abs);
+  const b = classifyOne(root, normalizePathForm(abs));
+  return RANK[b] > RANK[a] ? b : a;
+}
+
+// Every path string under a PATH_KEYS key, at any depth of `value`.
+function inputPaths(value, out = [], depth = 0) {
+  if (depth > 32 || value === null || typeof value !== 'object') return out;
+  for (const [key, v] of Object.entries(value)) {
+    if (PATH_KEYS.has(key) && typeof v === 'string' && v !== '') out.push(v);
+    else if (PATH_KEYS.has(key) && Array.isArray(v)) {
+      for (const item of v) {
+        if (typeof item === 'string' && item !== '') out.push(item);
+        else inputPaths(item, out, depth + 1);
+      }
+    } else inputPaths(v, out, depth + 1);
+  }
+  return out;
+}
+
+const DIFF_SIDE = (p) => p.split('\t')[0].trim().replace(/^[ab]\//, '');
+
+// Target paths named by patch text: the Codex envelope (`*** Add|Update|
+// Delete File: x`, `*** Move to: x`), `diff --git a/x b/y`, and each
+// `--- x` / `+++ y` header pair. /dev/null is not a target.
+function patchPaths(text) {
+  const found = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/.exec(line);
+    if (m) found.push(m[1].trim());
+    else if ((m = /^diff --git (\S+) (\S+)\s*$/.exec(line))) found.push(DIFF_SIDE(m[1]), DIFF_SIDE(m[2]));
+    else if (line.startsWith('--- ') && (lines[i + 1] || '').startsWith('+++ ')) {
+      found.push(DIFF_SIDE(line.slice(4)), DIFF_SIDE(lines[i + 1].slice(4)));
+      i++;
+    }
+  }
+  return found.filter((p) => p !== '' && p !== '/dev/null');
+}
+
+module.exports = { normalizePathForm, classify, inputPaths, patchPaths };
