@@ -99,10 +99,11 @@ ones. A second run never asks.
 
 | Command | Does |
 |---|---|
-| `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` goes under `archive/missions/<id>/` |
+| `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` runs only in state reporting: it checks reporting -> archived (`.maestro/project/FINAL-REPORT.md` must exist and be non-empty, else `REPORT_MISSING`), writes and verifies the archive under `archive/missions/<id>/`, and only then performs the move (on `ARCHIVE_FAILED` the mission stays in reporting) |
 | `maestro restore [--from <file>] [--json]` | restores from the newest valid archive (or the given one); at most 20 lines |
 | `maestro audit` | the last 20 attribution lines |
 | `maestro audit verify` | lists `UNATTRIBUTED <path>` changes; exit 1 if any |
+| `maestro audit final --report <file> --reviewer <id> --open-critical <n>` | Final Independent Audit, state final_audit only: copies the report to `.maestro/project/FINAL-AUDIT.md` and records `{reviewer, open_critical, sha256}` in `state.json`; refused `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented an accepted task |
 | `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex |
 | `maestro hooks status [--host <id>]` | read-only install state |
 | `maestro hooks remove [--host <id>]` | removes only our entries (owner's terminal only) |
@@ -118,7 +119,10 @@ Gate refusals (exit 3):
 | Code | Raised by | Meaning |
 |---|---|---|
 | `TAMPER_DETECTED` | every stateful command | state, history, phases.json or a stored contract changed by hand |
-| `ILLEGAL_TRANSITION` | state, phase, task, review | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES` or `PHASES_NOT_ACCEPTED`) |
+| `ILLEGAL_TRANSITION` | state, phase, task, review, audit final, archive final | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES`, `PHASES_NOT_ACCEPTED`, `AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL` or `REPORT_MISSING`) |
+| `AUDIT_MISSING` | final_audit -> reporting | no intact final audit recorded by `maestro audit final` since entering final_audit |
+| `AUDIT_OPEN_CRITICAL` | final_audit -> reporting | the recorded final audit has open critical findings |
+| `REPORT_MISSING` | reporting -> archived, archive final | `.maestro/project/FINAL-REPORT.md` missing or empty |
 | `PLAN_MISSING` | plan submit, plan freeze | PLAN.md missing or empty |
 | `QUESTION_INVALID` | questions | a block misses a required part, or QUESTIONS.md is missing |
 | `QUESTION_ALREADY_RESOLVED` | questions add, questions answer | the question was decided before (cites the decision id) |
@@ -133,7 +137,7 @@ Gate refusals (exit 3):
 | `TASK_EXISTS` | task add | task id already registered |
 | `CONTRACT_INVALID` | contract check, task add, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
-| `REVIEWER_NOT_INDEPENDENT` | review independent | reviewer equals the implementer |
+| `REVIEWER_NOT_INDEPENDENT` | review independent, audit final | reviewer equals the implementer (of the task, or of any accepted task for the final audit) |
 | `READ_ONLY_UNSUPPORTED` | delegate | read-only mode on an engine of class none without `--accept-limitation` |
 | `FOREIGN_DRIFT` | hooks restore | the config was changed by someone else since the backup |
 | `NO_ARCHIVE`, `ARCHIVE_CORRUPT` | restore | no valid archive, or the given one does not verify |
@@ -150,6 +154,7 @@ Other words:
 | `ARCHIVED` | `.maestro/audit/audit.jsonl` | a verified archive was written |
 | `UNATTRIBUTED` | audit verify (exit 1) | a changed path no audit line explains |
 | `PHASE_STATUS`, `TASK_STATUS` | history events | every phase and task status change |
+| `FINAL_AUDIT_RECORDED` | history event | `maestro audit final` recorded the independent final audit |
 | `MAIN_AGENT_PRODUCT_WRITE`, `CLI_ONLY_FILE`, `HOOK_SELF_REMOVE`, `GUARD_ERROR` | guard denies | see [prevention-layers.md](prevention-layers.md) |
 | `LIMITATION` | delegate output | a run accepted with a known limitation |
 

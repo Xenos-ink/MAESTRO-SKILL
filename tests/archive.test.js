@@ -13,7 +13,13 @@
 //     Exit 0 prints exactly ONE line on stdout naming the archive file path
 //     and its sha256 (64 lowercase hex chars). Archives live under
 //     .maestro/archive/compact/ for --reason compact and checkpoint;
-//     --reason final moves the mission under .maestro/archive/missions/<id>/
+//     --reason final (only from state reporting: it checks the
+//     reporting→archived gate — a non-empty .maestro/project/FINAL-REPORT.md
+//     is required; the gate contract is pinned by tests/final-gates.test.js —
+//     then writes and verifies the archive, and only then transitions to
+//     archived, so item 2 snapshots reporting and the transition's history
+//     line names the archive path and sha256) moves the mission under
+//     .maestro/archive/missions/<id>/
 //     (<id> is the implementer's unique archive-directory name; the design
 //     does not pin its format). An archive file is JSON:
 //       {schema:'maestro-archive.v1', kind, ts,
@@ -60,11 +66,14 @@
 //     {items:{'1'..'9'}, restored_from:'<archive path>'} (extra keys
 //     allowed); without --json the output is human-readable.
 //
-// Lifecycle walk (P2/P3 commands only): maestro init, write
-// .maestro/project/GOAL.md, `maestro state transition <to> --reason x`,
-// PLAN.md + `questions add --file`, `questions answer`, `plan approve`, and
-// `memory set --scope session|project` — so the archived items carry real
-// content instead of empty shells.
+// Lifecycle walks: the compact/checkpoint tests use P2/P3 commands only —
+// maestro init, write .maestro/project/GOAL.md, `maestro state transition
+// <to> --reason x`, PLAN.md + `questions add --file`, `questions answer`,
+// `plan approve`, and `memory set --scope session|project` — so the archived
+// items carry real content instead of empty shells. The final-archive test
+// walks the full lifecycle to state reporting exactly like
+// tests/final-gates.test.js (phase/task/review gates + `audit final`), because
+// `archive --reason final` runs only from reporting.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -79,6 +88,26 @@ const ANSWER_TEXT = 'Archive is the source of truth for restore; verify its hash
 const ARCHIVE_NOTE = 'never edit product code';
 const NEXT_STEP = 'implement archive and restore, then rerun the suite';
 const CHECKPOINT_MARKER = 'snapshot taken after the compact archive';
+
+// Text fixtures of the final-gates walk (the tests/final-gates.test.js set).
+const QUESTIONS_TEXT = '# QUESTIONS\n\nNo open questions.\n';
+const ACCEPTANCE_TEST_TEXT = [
+  "'use strict';",
+  "const { test } = require('node:test');",
+  "const assert = require('node:assert');",
+  '',
+  "test('phase 01 acceptance: the CLI is alive', () => {",
+  '  assert.ok(true);',
+  '});',
+  '',
+].join('\n');
+const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nAll tasks accepted; verification passed.\n';
+const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
+const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
+const FINAL_AUDIT_REPORT_TEXT =
+  '# FINAL AUDIT\n\nIndependent audit of the finished mission; no critical findings are open.\n';
+const FINAL_REPORT_TEXT =
+  '# FINAL REPORT\n\nThe mission is complete; results, evidence references and known limits are recorded.\n';
 
 const GOAL_TEXT = '# GOAL\n\nVerify the P8 archive and restore round-trip.\n';
 const PLAN_TEXT = [
@@ -214,6 +243,91 @@ function walkToDiscussing(root, env) {
   runOk(root, env, ['memory', 'set', 'next_step', NEXT_STEP, '--scope', 'session'], 'memory set next_step');
   runOk(root, env, ['memory', 'set', 'theme', 'dark', '--scope', 'session'], 'memory set theme');
   runOk(root, env, ['memory', 'promote', 'theme', '--from', 'session', '--to', 'project'], 'memory promote theme (records decision D-002)');
+}
+
+// --- the final-gates walk (the tests/final-gates.test.js shortest legal walk) -----
+
+// PHASE-01.md with the eight sections `maestro phase new` requires.
+function phaseFileText(acceptancePath) {
+  return [
+    '# PHASE-01 — Demo phase',
+    '',
+    '## Objective',
+    'Prove the phase lifecycle end to end.',
+    '',
+    '## Scope',
+    '- src/util.js',
+    '',
+    '## Out of scope',
+    '- everything else',
+    '',
+    '## Owned files',
+    '- src/util.js',
+    '',
+    '## Acceptance tests',
+    `- ${acceptancePath}`,
+    '',
+    '## Verification commands',
+    `- node ${acceptancePath}`,
+    '',
+    '## Atomic tasks',
+    '- t1: make the acceptance test pass',
+    '',
+    '## Evidence',
+    '- .maestro/evidence/01/',
+    '',
+  ].join('\n');
+}
+
+// Copies the contract fixture into the project (implementer "kimi").
+function writeContract(root, name) {
+  const doc = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures', 'contracts', 'valid.json'), 'utf8'));
+  const file = path.join(root, `${name}.json`);
+  fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+  return file;
+}
+
+// initialized → … → reporting through the landed CLI gates (the final-gates
+// pattern): phase 01 registered, started, task t1 reviewed and accepted, phase
+// evidence and close, then in final_audit `audit final` with reviewer-z (≠ the
+// accepted task's implementer kimi) and 0 open critical findings, then the
+// gated transition to reporting. No relay, no wizard: nothing delegates.
+function walkToReporting(root, env) {
+  initProject(root, env);
+  for (const to of ['goal_defined', 'analyzing', 'planning']) transitionTo(root, env, to);
+  writePlan(root);
+  fs.writeFileSync(path.join(projectDir(root), 'QUESTIONS.md'), QUESTIONS_TEXT);
+  runOk(root, env, ['plan', 'submit'], 'plan submit');
+  runOk(root, env, ['questions', 'check'], 'questions check');
+  transitionTo(root, env, 'questions_open');
+  transitionTo(root, env, 'discussing');
+  fs.writeFileSync(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  fs.mkdirSync(path.join(root, 'acceptance'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
+  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'phase new 01');
+  runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'plan approve');
+  runOk(root, env, ['plan', 'freeze'], 'plan freeze');
+  transitionTo(root, env, 'executing');
+  runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
+  const contractFile = writeContract(root, 'contract-t1');
+  runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], 'task add 01 t1');
+  const reviewReport = path.join(root, 'review-t1.md');
+  fs.writeFileSync(reviewReport, REVIEW_REPORT_TEXT);
+  runOk(root, env, ['review', 'diff', 't1'], 'review diff t1');
+  runOk(root, env, ['review', 'verify', 't1'], 'review verify t1');
+  runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport], 'review independent t1');
+  runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
+  const verifyLog = path.join(root, 'verify.log');
+  fs.writeFileSync(verifyLog, PASSING_VERIFY_LOG);
+  const phaseReport = path.join(root, 'PHASE-REPORT-01.md');
+  fs.writeFileSync(phaseReport, PHASE_REPORT_TEXT);
+  runOk(root, env, ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', phaseReport], 'phase evidence 01');
+  runOk(root, env, ['phase', 'close', '01'], 'phase close 01');
+  transitionTo(root, env, 'final_audit');
+  const auditReport = path.join(root, 'final-audit-report.md');
+  fs.writeFileSync(auditReport, FINAL_AUDIT_REPORT_TEXT);
+  runOk(root, env, ['audit', 'final', '--report', auditReport, '--reviewer', 'reviewer-z', '--open-critical', '0'], 'audit final');
+  transitionTo(root, env, 'reporting');
 }
 
 // Every FILE under dir (recursive); [] when dir does not exist.
@@ -487,7 +601,10 @@ test('a corrupted archive is skipped by restore and reported', () => {
 test('final archive moves the mission under archive/missions/<id>', () => {
   withHome((home, env) => {
     const root = mkProject();
-    walkToDiscussing(root, env);
+    walkToReporting(root, env);
+    // The reporting->archived gate of `archive --reason final` requires it
+    // (tests/final-gates.test.js pins the gate).
+    fs.writeFileSync(path.join(projectDir(root), 'FINAL-REPORT.md'), FINAL_REPORT_TEXT);
 
     const out = archiveOk(root, env, 'final', 'maestro archive --reason final');
 
@@ -514,6 +631,21 @@ test('final archive moves the mission under archive/missions/<id>', () => {
       filesUnder(compactDir(root)).length,
       0,
       'a final archive does not land under archive/compact/ — it lives under archive/missions/<id>/',
+    );
+
+    // The archive is written before the transition, so item 2 snapshots the
+    // reporting state; only then does the mission become archived, and the
+    // archived transition names the archive it just wrote.
+    assert.strictEqual(readState(root).state, 'archived', 'the mission is archived after archive --reason final');
+    assert.strictEqual(archive.items['2'].state, 'reporting', 'item 2 snapshots the reporting lifecycle state (the archive is written before the transition)');
+    const lines = readJsonl(historyPath(root));
+    const last = lines[lines.length - 1];
+    assert.strictEqual(last.from, 'reporting', 'the last history line moves from reporting');
+    assert.strictEqual(last.to, 'archived', 'the last history line moves to archived');
+    assert.strictEqual(
+      last.reason,
+      `maestro archive --reason final: ${path.relative(root, file).split(path.sep).join('/')} sha256 ${out.sha256}`,
+      'the archived transition names the final archive path and sha256',
     );
   });
 });

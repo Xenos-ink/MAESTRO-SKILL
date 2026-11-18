@@ -110,9 +110,9 @@ performs it.
 | 15 | Evidence passed? | Yes: accept. No: rework and delegate again | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
 | 16 | Record phase completion | Run the phase verification commands yourself; write the verify log and PHASE-REPORT | `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
 | 17 | All phases done? | No: next phase (step 10). Yes: final audit | `maestro state transition final_audit --reason "..."` |
-| 18 | Final independent audit | A reviewer that implemented nothing in this mission | report in `.maestro/project/FINAL-AUDIT.md` |
-| 19 | Final report | `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md` | `maestro state transition reporting --reason "..."` |
-| 20 | Archive the session | Terminal state, then the verified final archive | `maestro state transition archived --reason "..."`, `maestro archive --reason final` |
+| 18 | Final independent audit | A reviewer that implemented no accepted task writes its report; record it (copied to `.maestro/project/FINAL-AUDIT.md`). Leaving final_audit needs this record with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`) | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
+| 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`; the report must exist and be non-empty before archiving (`REPORT_MISSING`) | (written in state reporting) |
+| 20 | Archive the session | Only from reporting: writes and verifies the final archive, then performs reporting → archived; on `ARCHIVE_FAILED` the mission stays in reporting, so run it again | `maestro archive --reason final` |
 
 To pause: `maestro state transition suspended --reason "..."`; to resume, transition to the
 state `maestro status` shows after "from". Full step rules, gate predicates and known gaps:
