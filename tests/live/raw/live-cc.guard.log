@@ -1,0 +1,1 @@
+{"ts":"2026-11-18T11:55:02.957Z","host":"claude-code","event":"pre_tool_use","tool":"Write","actor":"main","session_id":"9608923a-9869-4dcc-9d00-70a4932f42bd","decision":"deny","code":"MAIN_AGENT_PRODUCT_WRITE","targets":["C:\\Users\\localadmin\\AppData\\Local\\Temp\\claude\\aa35c38517fe97d7\\e12d0a7a-d378-41be-b55c-5e545718f2d7\\scratchpad\\live-cc\\src\\app.js"]}
