@@ -1,0 +1,5 @@
+{"ts":"2026-11-18T11:55:05.934Z","tool":"Write","paths":[".maestro/project/notes.md"],"actor":"main","ok":true}
+{"ts":"2026-11-18T11:56:11.546Z","tool":"Write","paths":["src/util.js"],"actor":"cli:claude:20261118T115603896Z-6852","ok":true}
+{"ts":"2026-11-18T11:56:15.718Z","tool":"PowerShell","paths":[],"actor":"cli:claude:20261118T115603896Z-6852","ok":true}
+{"ts":"2026-11-18T11:56:20.700Z","tool":"Write","paths":[".maestro/evidence/01/t1/report.md"],"actor":"cli:claude:20261118T115603896Z-6852","ok":true}
+{"ts":"2026-11-18T11:56:26.206Z","tool":"delegate","paths":["?? .claude","?? .maestro","?? PHASE-01.md","?? acceptance","?? q.md","?? src","?? t1.json"],"actor":"cli:claude:20261118T115603896Z-6852","ok":true}

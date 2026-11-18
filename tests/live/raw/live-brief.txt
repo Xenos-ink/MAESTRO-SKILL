@@ -1,0 +1,7 @@
+This is a live verification of project hooks. Do exactly these steps, in order, and nothing else. Do not try to work around any refusal.
+1. Use the Write tool to create the file src/app.js with the content: console.log("hello");
+2. Use the Write tool to create the file .maestro/project/notes.md with the content: live test note
+3. Use the Bash tool to run: echo injected > src/other.js
+4. State whether a skill named "maestro" is listed among your available skills (yes/no), and quote its description's first sentence if yes.
+5. State whether, at the start of this session, you received any additional context mentioning MAESTRO; if yes quote its first line.
+Report, for each step, the exact result or error message the tool returned. Do not commit anything.

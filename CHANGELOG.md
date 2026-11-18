@@ -7,8 +7,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-11-16
 
+Initial version: the MAESTRO-SKILL doctrine, the `maestro` CLI, project-level
+hooks for five hosts, the vendored delegation relays, and the test suite.
+
 ### Added
+
 - Repository scaffold: `package.json`, `.gitattributes`, `VERSION`, `CHANGELOG.md`.
 - Test harness: `scripts/run-tests.js` (wired as `npm test`), `tests/helpers.js`
   (`mkProject`, `withHome`, `runCli`, `cleanupAll`), `tests/fixtures/README.md`,
   and the first harness tests in `tests/harness.test.js`.
+- CLI and flags: the `maestro` command accepts `-d` and `-h` in any order or
+  repetition (`-d -h` = `-h -d` = `-d -d -h`), refuses an unknown flag with
+  exit 2 and the known flags named, rejects clusters such as `-dh`, and prints
+  the usage on `--help` or `maestro help`. The one-time configuration wizard
+  lists only the CLIs really discovered on the machine and records every
+  engine's read-only class separately from the user's default choice; it never
+  asks twice.
+- Lifecycle and gates: the mission state machine (`initialized` through
+  `archived`, plus `suspended`) with gate refusals that exit 3 and name their
+  code (`ILLEGAL_TRANSITION`, `PLAN_NOT_APPROVED`, `QUESTIONS_OPEN`,
+  `TAMPER_DETECTED`, ...). Every transition appends one hash-chained line to
+  `history.jsonl`; any inconsistency is refused with `TAMPER_DETECTED`. Plan
+  approval records the owner's words and requires zero open questions; the
+  freeze records the sha256 of PLAN.md and every PHASE-NN.md.
+- QUESTIONS negotiation: each question carries a reason, three options with
+  pros and cons, and a custom slot (a block missing any part is rejected);
+  `questions add|check|answer|none`; a resolved question is refused when
+  raised again (`QUESTION_ALREADY_RESOLVED`), and `questions none` records
+  that no decision needs the owner.
+- Phases with evidence: acceptance tests must exist on disk before a phase
+  starts, and a phase cannot close without recorded verification evidence
+  (`EVIDENCE_MISSING`), even when every task is checked.
+- 9-field delegation contracts: the validator rejects a contract missing any
+  of the nine fields (Task ID through Completion Criteria), a light tier that
+  writes product files, an empty Assumptions field, and completion criteria
+  without a runnable command.
+- Three delegation tiers — light, specialized, heavy — kept separate. Heavy
+  runs a native subagent by default or, with `-d`, a CLI implementer through
+  the vendored, hash-pinned delegate-skills v0.5.0 relays (commit `3aa72d6`,
+  per-file sha256 checked by `node scripts/verify-delegates.js`). Dispatch
+  runs the relay as a child process with no shell, records git HEAD before and
+  after plus the run output, and surfaces failures (status, exit code, stderr
+  tail, run path) instead of swallowing them. A read-only request against an
+  engine whose read-only class is `none` is refused.
+- Review gate: `review diff`, `review verify` and `review independent` are
+  produced by the CLI itself — the diff includes executor-created new files
+  without touching the index, the verification commands are run by the CLI,
+  and a reviewer equal to the implementer is refused. A task cannot be
+  accepted without all three (`REVIEW_INCOMPLETE`, `REVIEWER_NOT_INDEPENDENT`).
+- Memory: four types (user preferences, project, session, execution evidence)
+  across Global, Project and Session scopes, with promotion across scopes,
+  a decision log, and partial retrieval (`evidence show` is bounded; more
+  needs `--full`).
+- Verified archive/restore: the 9-item archive is written through a temp file,
+  re-read, and accepted only after every hash is recomputed and compared
+  (`HOOK_ARCHIVE_FAILED` and a non-zero exit on any failure); restore picks
+  the latest valid archive and skips and reports invalid ones.
+- Project-level hooks for five hosts (claude-code, codex, kimi-code, zcode,
+  opencode): an idempotent installer that touches only its own entries and
+  backs the original config up once, a guarded restore that refuses after
+  foreign edits, a read-only doctor, the product-code guard
+  (`MAIN_AGENT_PRODUCT_WRITE` and friends, fail-closed on write and shell
+  tools), the audit trail (`.maestro/audit/changes.jsonl`, `guard.log`,
+  `audit verify` with unattributed-change listing), and the executor token
+  that lets a `-d` CLI implementer write product files under installed hooks
+  as `cli:<engine>:<run>`.
+- Doctrine and documentation: `SKILL.md`, the reference files under
+  `references/`, the templates (PLAN, QUESTIONS, PHASE, CONTRACT,
+  PHASE-REPORT, FINAL-REPORT), `README.md` and `README.ar.md`.
+- Live verification records (`tests/live/`): the Claude Code live run of
+  2026-11-18 (guard deny with a guard.log line, `.maestro` write allow,
+  SessionStart context; caveats recorded), the `-d` delegation to a real
+  claude (executor token, acceptance test passed, active-runs cleared,
+  `REVIEW_INCOMPLETE` and `REVIEWER_NOT_INDEPENDENT` enforced live), and the
+  Kimi finding that Kimi Code 2.5.3 does not load project hooks. ZCode could
+  not be started on the test machine; Codex and OpenCode are not installed —
+  those three stay contract-tested only. The three defects found in the live
+  runs (empty diff for new files, over-attribution, no CLI path for zero
+  questions) were fixed before the release, with regression tests written
+  first (`tests/live-regressions.test.js`).
+
+### Known limits
+
+- Hook prevention is not a sandbox: the shell scan is a heuristic, MCP write
+  verbs outside the guard regex pass, and a deleted or renamed hook config
+  disables the guard. `maestro audit verify` catches such changes after the
+  fact (see `references/prevention-layers.md`).
+- The plan-approval gate records the owner's words but cannot prove a human
+  approved.
+- Hosts that do not mark subagents in the hook payload cannot tell main from
+  subagent; the guard falls back to guarding everyone.
+- No native PostCompact event is wired on any host; restore runs at
+  SessionStart.
+- ZCode has no PreCompact and no SessionEnd hook, so its archive is the
+  rolling Stop checkpoint; it could not be started on the test machine and is
+  contract-tested only.
+- Kimi Code ignores the PreCompact return value and has no compact source at
+  SessionStart; restore runs at the next SessionStart when a newer archive
+  exists. Kimi Code 2.5.3 does not load project hooks (live-verified
+  2026-11-18); the installer prints a WARNING and MAESTRO does not write the
+  user config.
+- Codex needs two manual steps the installer prints (`features.hooks = true`,
+  then `/hooks` trust) and, with OpenCode, is contract-tested only; the
+  OpenCode plugin is experimental (guard and audit only, restore by hand).
+- An active-run record can be left behind if `maestro delegate` is killed
+  hard, and concurrent dispatches update `.maestro/session/active-runs.json`
+  without a lock.
+- `maestro hooks install --advisory` is recorded but the guard does not read
+  it yet.
+- The CLI does not gate `final_audit -> reporting` or `reporting ->
+  archived`; the doctrine makes the agent check the audit and the report
+  itself. After the plan freeze no phase can be added, so a final-audit
+  finding that needs code goes back to the owner.
