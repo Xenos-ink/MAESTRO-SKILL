@@ -17,9 +17,11 @@
 //       in any hex/base64 spelling; e.g. crypto.randomBytes(16).toString('hex'));
 //     - BEFORE spawning the relay, one run record is added to
 //       <root>/.maestro/session/active-runs.json — a JSON ARRAY of records
-//         [ { "token": <string>, "run_id": <string>, "engine": <key>,
-//             "task_id": <string>, "phase": <string>, "started_at": <ISO-8601> } ]
-//       where run_id is the dispatch run id (the same id dispatch.json
+//         [ { "token_sha256": <sha256 hex of the token>, "run_id": <string>,
+//             "engine": <key>, "task_id": <string>, "phase": <string>,
+//             "started_at": <ISO-8601> } ]
+//       (hardening D11: only the token's sha256 is stored, never the token
+//       itself), where run_id is the dispatch run id (the same id dispatch.json
 //       records and the audit actor carries), engine is the engine key
 //       (e.g. "kimi"), task_id/phase identify the delegated task. Idle state:
 //       [] — the file being absent is equivalent;
@@ -27,8 +29,8 @@
 //       process it spawns) inherits MAESTRO_EXECUTOR_TOKEN=<token> through
 //       the spawnSync environment (spawnSync env, no shell);
 //     - WHEN THE RELAY RETURNS — completed, failed or INTERRUPTED — the
-//       record is removed: active-runs.json holds no record with that token
-//       (entry removed, [] or the file absent).
+//       record is removed: active-runs.json holds no record with that
+//       token_sha256 (entry removed, [] or the file absent).
 //
 //   Guard (hooks/core/guard.js via PreToolUse; host claude-code exercised —
 //   the VERIFIED payload shape, as in tests/e2e.test.js; payloads WITHOUT
@@ -36,8 +38,8 @@
 //     - MAESTRO_EXECUTOR_TOKEN unset -> today's behaviour: a product write is
 //       DENIED with MAIN_AGENT_PRODUCT_WRITE and no EXECUTOR_TOKEN_UNKNOWN
 //       line is logged;
-//     - set and matching a record.token in active-runs.json -> the call is an
-//       EXECUTOR, not the main agent:
+//     - set and sha256-matching a record.token_sha256 in active-runs.json ->
+//       the call is an EXECUTOR, not the main agent:
 //         * writes to CLI-only .maestro files stay DENIED with CLI_ONLY_FILE
 //           (the CLI-only check comes BEFORE the executor branch);
 //         * product writes are ALLOWED only while the lifecycle state is
@@ -79,6 +81,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -140,6 +143,10 @@ const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
 const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nExecutor identity phase report.\n';
 
 // --- small helpers ----------------------------------------------------------
+
+function sha256Hex(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
 
 function writeFileIfMissing(file, text) {
   if (!fs.existsSync(file)) {
@@ -280,19 +287,29 @@ function midRunRecords(echo, label) {
 }
 
 // Recreates the mid-run window with the CLI's own bytes: writes the snapshot
-// env-echo captured back verbatim and returns the single run record.
+// env-echo captured back verbatim and returns the single run record. D11: the
+// record carries token_sha256, and it must be the sha256 of the very token
+// the relay received (the token itself is never written to disk).
 function restoreActiveRun(root, echo, label) {
   const runs = midRunRecords(echo, label);
   assert.strictEqual(runs.length, 1, `${label}: exactly one run was active while the relay ran (got ${runs.length})`);
   const record = runs[0];
-  assert.ok(record && typeof record.token === 'string' && record.token !== '', `${label}: the record carries a token`);
+  assert.ok(
+    record && typeof record.token_sha256 === 'string' && record.token_sha256 !== '',
+    `${label}: the record carries the token's sha256: ${JSON.stringify(record)}`,
+  );
+  assert.strictEqual(
+    record.token_sha256,
+    sha256Hex(echo.token),
+    `${label}: token_sha256 is the sha256 of the token the relay received: ${JSON.stringify(record)}`,
+  );
   fs.mkdirSync(path.dirname(activeRunsPathOf(root)), { recursive: true });
   fs.writeFileSync(activeRunsPathOf(root), echo.active_runs_raw);
   return record;
 }
 
 // True when the CLI has cleared the run: the file is absent/empty, or holds
-// no record with this token.
+// no record with this token's sha256 (D11: records carry token_sha256 only).
 function runCleared(root, token) {
   const file = activeRunsPathOf(root);
   if (!fs.existsSync(file)) return true;
@@ -304,7 +321,7 @@ function runCleared(root, token) {
   } catch {
     return false;
   }
-  return Array.isArray(runs) && runs.every((record) => record.token !== token);
+  return Array.isArray(runs) && runs.every((record) => record.token_sha256 !== sha256Hex(token));
 }
 
 // --- lifecycle walks (the tests/dispatch.test.js copies) --------------------
@@ -366,21 +383,24 @@ function walkToExecuting(root, env) {
 
 // --- fake-relay context (the tests/dispatch.test.js pattern) ----------------
 
-// Copies a fake relay to <root>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs.
-function layRelay(root, key, fake) {
-  const dest = path.join(root, '.relay-fixture', 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
+// Copies a fake relay to <relayRoot>/skills/<key>-delegate/scripts/relay.mjs.
+// relayRoot must be OUTSIDE the project (RELAY_ROOT_INSIDE_PROJECT).
+function layRelay(relayRoot, key, fake) {
+  const dest = path.join(relayRoot, 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(FAKE_RELAY_DIR, `${fake}.mjs`), dest);
-  return path.join(root, '.relay-fixture');
+  return relayRoot;
 }
 
 // A fresh temp project with its own MAESTRO_HOME, the discovery fixture and a
-// MAESTRO_RELAY_ROOT holding the requested fake relays.
+// MAESTRO_RELAY_ROOT holding the requested fake relays. The relay fixture
+// lives in the temp home — outside the project, which dispatch requires (D3)
+// — and is cleaned up with the home.
 function context({ relayFor = {} } = {}) {
   const root = mkProject();
   return withHome((home, baseEnv) => {
-    let relayRoot = path.join(root, '.relay-fixture');
-    for (const [key, fake] of Object.entries(relayFor)) relayRoot = layRelay(root, key, fake);
+    const relayRoot = path.join(home, 'relay-fixture');
+    for (const [key, fake] of Object.entries(relayFor)) layRelay(relayRoot, key, fake);
     const env = { ...baseEnv, MAESTRO_DISCOVERED_FIXTURE: BASIC_FIXTURE, MAESTRO_RELAY_ROOT: relayRoot };
     return { root, home, env, run(args, extraEnv) { return runCli(args, { cwd: root, env: { ...env, ...extraEnv } }); } };
   });
@@ -431,12 +451,14 @@ function postWritePayload(proj) {
 
 // Capture + restore shared by the executor tests: dispatch t1 through
 // env-echo, then put the captured run record back so the guard can see it.
+// Returns {record, token}: token is the raw token the relay received (env
+// MAESTRO_EXECUTOR_TOKEN; only its sha256 lives in the record — D11).
 function captureExecutorRun(ctx) {
   const contractFile = writeContract(ctx.root, 'contract-exec');
   addTask(ctx.root, ctx.env, contractFile);
   const { echo } = dispatchOk(ctx, contractFile);
   assertToken(echo.token, 'executor capture');
-  return restoreActiveRun(ctx.root, echo, 'executor capture');
+  return { record: restoreActiveRun(ctx.root, echo, 'executor capture'), token: echo.token };
 }
 
 // --- the seven tests ----------------------------------------------------------
@@ -474,8 +496,8 @@ test(
     const ctx = context({ relayFor: { kimi: 'env-echo' } });
     completeWizard(ctx, 'kimi');
     walkToExecuting(ctx.root, ctx.env); // executing, phase 01 in_progress
-    const record = captureExecutorRun(ctx);
-    const executorEnv = { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: record.token };
+    const { record, token } = captureExecutorRun(ctx);
+    const executorEnv = { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: token };
 
     const pre = runHook('pre_tool_use', realize(loadPayload('main-write-product'), ctx.root), {
       cwd: ctx.root,
@@ -503,7 +525,7 @@ test(
     const ctx = context({ relayFor: { kimi: 'env-echo' } });
     completeWizard(ctx, 'kimi');
     walkToExecuting(ctx.root, ctx.env);
-    const record = captureExecutorRun(ctx);
+    const { record, token } = captureExecutorRun(ctx);
 
     // Move phase 01 out of in_progress with the landed CLI only
     // (in_progress -> evidence_collected); the run record stays restored.
@@ -521,7 +543,7 @@ test(
     const before = guardLogLines(ctx.root);
     const res = runHook('pre_tool_use', realize(loadPayload('main-write-product'), ctx.root), {
       cwd: ctx.root,
-      env: { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: record.token },
+      env: { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: token },
     });
     expectDeny(res, 'PLAN_NOT_APPROVED', 'executor write while the phase is not in_progress');
     assert.ok(
@@ -560,12 +582,12 @@ test('executor may not write CLI-only files', { timeout: 120000 }, () => {
   const ctx = context({ relayFor: { kimi: 'env-echo' } });
   completeWizard(ctx, 'kimi');
   walkToExecuting(ctx.root, ctx.env);
-  const record = captureExecutorRun(ctx);
+  const { record, token } = captureExecutorRun(ctx);
   const before = guardLogLines(ctx.root);
 
   const res = runHook('pre_tool_use', realize(loadPayload('main-write-maestro-state'), ctx.root), {
     cwd: ctx.root,
-    env: { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: record.token },
+    env: { ...ctx.env, MAESTRO_EXECUTOR_TOKEN: token },
   });
 
   expectDeny(res, 'CLI_ONLY_FILE', 'executor may not write .maestro/project/state.json');
@@ -592,7 +614,11 @@ test(
     const runs = midRunRecords(echo, 'first dispatch');
     assert.strictEqual(runs.length, 1, `exactly one run was active while the relay ran (got ${runs.length})`);
     const record = runs[0];
-    assert.strictEqual(record.token, echo.token, 'the active record carries the token given to the relay');
+    assert.strictEqual(
+      record.token_sha256,
+      sha256Hex(echo.token),
+      'the active record carries the sha256 of the token given to the relay (D11: the token itself is never stored)',
+    );
     assert.strictEqual(record.engine, 'kimi', `the record names the engine: ${JSON.stringify(record)}`);
     assert.strictEqual(record.task_id, 't1', `the record names the task: ${JSON.stringify(record)}`);
     assert.strictEqual(record.phase, '01', `the record names the phase: ${JSON.stringify(record)}`);
@@ -644,6 +670,10 @@ test('the same clearing after a failed relay', { timeout: 120000 }, () => {
   assertToken(echo.token, 'failed dispatch');
   const runs = midRunRecords(echo, 'failed dispatch');
   assert.strictEqual(runs.length, 1, `exactly one run was active while the failing relay ran (got ${runs.length})`);
-  assert.strictEqual(runs[0].token, echo.token, 'the active record carries the token given to the relay');
+  assert.strictEqual(
+    runs[0].token_sha256,
+    sha256Hex(echo.token),
+    'the active record carries the sha256 of the token given to the relay',
+  );
   assert.ok(runCleared(ctx.root, echo.token), 'the failed run is cleared from active-runs.json too');
 });

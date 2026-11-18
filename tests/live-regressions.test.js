@@ -10,9 +10,10 @@
 // MAESTRO_HOME (withHome), the discovery fixture
 // (tests/fixtures/discovered-basic.json) and a fake relay behind
 // MAESTRO_RELAY_ROOT (tests/fixtures/fake-relay/create-file.mjs copied to
-// <project>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs). Walk
-// helpers follow tests/dispatch.test.js / tests/e2e.test.js. No real agent
-// CLI, no real home directory, no network.
+// <MAESTRO_HOME>/relay-fixture/skills/<key>-delegate/scripts/relay.mjs —
+// outside the project, which dispatch requires: RELAY_ROOT_INSIDE_PROJECT).
+// Walk helpers follow tests/dispatch.test.js / tests/e2e.test.js. No real
+// agent CLI, no real home directory, no network.
 //
 // Exit codes (lib/cli/main.js): 0 ok · 1 runtime failure · 2 usage ·
 // 3 gate refusal with the code word on stderr.
@@ -193,20 +194,24 @@ function writeContract(root, name, patch = {}) {
   return file;
 }
 
-function layRelay(root, key, fake) {
-  const dest = path.join(root, '.relay-fixture', 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
+// Copies a fake relay to <relayRoot>/skills/<key>-delegate/scripts/relay.mjs.
+// relayRoot must be OUTSIDE the project (RELAY_ROOT_INSIDE_PROJECT).
+function layRelay(relayRoot, key, fake) {
+  const dest = path.join(relayRoot, 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(FAKE_RELAY_DIR, `${fake}.mjs`), dest);
-  return path.join(root, '.relay-fixture');
+  return relayRoot;
 }
 
 // A fresh temp project with its own MAESTRO_HOME, the discovery fixture and a
-// MAESTRO_RELAY_ROOT holding the requested fake relays.
+// MAESTRO_RELAY_ROOT holding the requested fake relays. The relay fixture
+// lives in the temp home — outside the project, which dispatch requires (D3)
+// — and is cleaned up with the home.
 function context({ relayFor = {} } = {}) {
   const root = mkProject();
   return withHome((home, baseEnv) => {
-    let relayRoot = path.join(root, '.relay-fixture');
-    for (const [key, fake] of Object.entries(relayFor)) relayRoot = layRelay(root, key, fake);
+    const relayRoot = path.join(home, 'relay-fixture');
+    for (const [key, fake] of Object.entries(relayFor)) layRelay(relayRoot, key, fake);
     const env = { ...baseEnv, MAESTRO_DISCOVERED_FIXTURE: BASIC_FIXTURE, MAESTRO_RELAY_ROOT: relayRoot };
     return { root, home, env, run(args) { return runCli(args, { cwd: root, env }); } };
   });
