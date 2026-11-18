@@ -82,7 +82,8 @@ you, the answer is a delegation, never a workaround.
 
 Every change is attributed to its executor.
 
-- PostToolUse and PostToolUseFailure write `{ts, tool, paths, actor, ok}` to
+- PostToolUse and PostToolUseFailure write `{ts, tool, paths, actor, ok, sha256}` (the
+  content sha256 of each path right after the call) to
   `.maestro/audit/changes.jsonl`, with actor `main`, `subagent:<id>`, or
   `cli:<engine>:<run_id>` for a CLI implementer carrying a valid run token.
 - A CLI delegation appends one line with actor `cli:<key>:<run-id>` whose paths are the
@@ -91,10 +92,20 @@ Every change is attributed to its executor.
   one taken just after it ends. The relay's own `touchedFiles` (raw `git status` lines,
   which include files the owner left untracked before the run) stays in `run/result.json`
   as a review aid only. `run/dispatch.json` records git HEAD before and after.
-- `maestro audit` shows the last 20 lines; `maestro audit verify` compares
-  `git status --porcelain` (outside `.maestro/`) with the attributed paths and prints
-  `UNATTRIBUTED <path>` for each change no line explains, exiting 1. That catches a shell
-  or MCP bypass after the fact. Run it before accepting work.
+- `maestro audit` shows the last 20 lines; `maestro audit verify` collects every changed
+  path outside `.maestro/` and `.git/`: files changed by commits since the baseline
+  `maestro init` recorded in `state.json` (`audit_baseline`, the HEAD at init; every file of
+  HEAD when there was no commit then), working-tree changes (`git status`, untracked files
+  included), and git-ignored or excluded files whose modification time is no older than
+  2 seconds before the baseline. A path is attributed only when its current content sha256
+  (absent for a deleted file) equals a sha256 some audit line recorded for that path;
+  naming the path is not enough. It prints `UNATTRIBUTED <path>` for every other one and
+  exits 1. That catches a shell or MCP bypass after the fact, even one committed or hidden
+  in an ignored file. Run it before accepting work. Limits: an ignored file whose timestamp
+  is older than that 2-second window (or forged to look so) is not seen; a project without
+  git cannot be verified; and like every command it first checks integrity, so a project
+  whose `phases.json` was written before this hardening (no recorded `phases_sha256`) is
+  refused with `TAMPER_DETECTED`.
 
 ## Honest limits
 
@@ -129,8 +140,9 @@ host's config) loses our entries, nothing is guarded; `maestro doctor` reports i
 `not-installed` or `broken`, but only when someone runs it.
 
 The markdown files under `.maestro/` can be edited from the shell. The history hash chain
-detects any change to the state (`TAMPER_DETECTED`) and stored evidence is hash-checked,
-but prose files such as PLAN.md before the freeze, QUESTIONS.md or GOAL.md are not
+detects a hand edit of `state.json`, `history.jsonl` or `phases.json` (`TAMPER_DETECTED`)
+and stored evidence is hash-checked, though code that recomputes the hashes can forge them
+([integrity-limits.md](integrity-limits.md)), but prose files such as PLAN.md before the freeze, QUESTIONS.md or GOAL.md are not
 hash-protected against a shell edit.
 
 The plan-approval gate cannot prove a human approved. `maestro plan approve --by owner
