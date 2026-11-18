@@ -41,6 +41,18 @@ When all three are recorded the task moves to `reviewed`. Then:
    clean and the reviewer raised no blocking finding. Otherwise rework with a precise
    reason and delegate the correction.
 
+## Final Independent Audit
+
+The same rule closes the mission. In state final_audit a reviewer that implemented no
+accepted task audits the whole mission and writes its report; record it with
+`maestro audit final --report <file> --reviewer <id> --open-critical <n>` (copied to
+`.maestro/project/FINAL-AUDIT.md`, `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented
+an accepted task). `final_audit -> reporting` needs that record with 0 open critical
+findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`). The final report
+`.maestro/project/FINAL-REPORT.md` must exist and be non-empty before archiving:
+`maestro archive --reason final` (reporting -> archived) is refused with `REPORT_MISSING`
+otherwise. Source: `lib/core/gates-final.js`, `lib/commands/audit.js`.
+
 ## Git note
 
 `maestro review diff` stores the whole working-tree diff against the index. Review one

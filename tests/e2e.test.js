@@ -49,13 +49,22 @@
 //   maestro phase close 01          exit 0 (tasks accepted + intact evidence)
 //   maestro state transition final_audit --reason e2e walk   exit 0 (gate:
 //     every registered phase accepted)
-//   maestro state transition reporting --reason e2e walk     exit 0 [A1]
-//   maestro archive --reason final  exit 0; one stdout line naming the archive
-//     path and its sha256; the file lives under .maestro/archive/missions/<id>/,
-//     kind "final", schema maestro-archive.v1, items 1..9, hashes recompute
-//   at the end: history.jsonl is one intact hash chain (prev_sha links, seq,
-//     state.json.history_head = last sha, state.json.state = last transition's
-//     `to`) and `maestro status` still exits 0.
+//   maestro audit final --report <file> --reviewer reviewer-z --open-critical 0
+//     exit 0 — records the independent final audit: the report is copied to
+//     .maestro/project/FINAL-AUDIT.md and state.json.final_audit carries the
+//     reviewer, open_critical and the sha256 of that copy (the full command
+//     and gate contract is pinned by tests/final-gates.test.js)
+//   maestro state transition reporting --reason e2e walk     exit 0 (gate:
+//     a final audit is recorded with 0 open critical findings)
+//   write .maestro/project/FINAL-REPORT.md (non-empty)
+//   maestro archive --reason final  exit 0 — performs reporting→archived
+//     (gate: FINAL-REPORT.md exists and is non-empty) and then writes the
+//     final archive; one stdout line naming the archive path and its sha256;
+//     the file lives under .maestro/archive/missions/<id>/, kind "final",
+//     schema maestro-archive.v1, items 1..9, hashes recompute
+//   at the end: state.json.state is archived; history.jsonl is one intact
+//     hash chain (prev_sha links, seq, state.json.history_head = last sha,
+//     state.json.state = last transition's `to`) and `maestro status` exits 0.
 //
 // Gate tests — one per §6.3/§6.6/§6.7/§6.9 gate, each named
 // "gate: <what> is refused" and asserting BOTH the exit code and the code word
@@ -78,6 +87,11 @@
 //     MAIN_AGENT_PRODUCT_WRITE, and .maestro/audit/guard.log gains a line
 //     naming the code word
 //
+//   (the §6.3 final gates — final_audit→reporting AUDIT_MISSING /
+//   AUDIT_OPEN_CRITICAL, reporting→archived REPORT_MISSING, `maestro audit
+//   final` and `maestro archive --reason final` — are pinned one refusal at a
+//   time by tests/final-gates.test.js)
+//
 // Restore test (positive): pre_compact then session_start(source=compact)
 // restores the same lifecycle state — the hook writes a hash-verified compact
 // archive; after wiping .maestro/session, the session_start hook restores from
@@ -86,15 +100,6 @@
 // canonical state untouched (hooks never write state.json/history.jsonl).
 //
 // ASSUMPTIONS (design silent or landed-divergent; recorded for the HANDOFF):
-//   [A1] §6.3 names a gate for final_audit→reporting ("independent audit
-//        report recorded, 0 open critical findings") and reporting→archived
-//        ("FINAL-REPORT.md exists"), but the landed code registers neither
-//        (an unregistered gate passes — the P2 rule). This test pins the
-//        landed contract (raw transitions exit 0) and reports the divergence
-//        in the HANDOFF instead of failing on it.
-//   [A2] The walk ends at `archive --reason final` while in state reporting,
-//        exactly as the phase's walk is written; the landed `maestro archive`
-//        does not transition the mission to archived.
 //   [A3] The guard gate "exit code" is the host's deny contract: claude-code
 //        denies with exit 0 + decision:"block" (hooks/core/emit.js), so the
 //        test asserts exit 0 AND the block decision AND the code word.
@@ -168,6 +173,12 @@ const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nAll tasks accepted; verification
 const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
 
 const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
+
+const FINAL_AUDIT_REPORT_TEXT =
+  '# FINAL AUDIT\n\nIndependent audit of the finished mission; no critical findings are open.\n';
+
+const FINAL_REPORT_TEXT =
+  '# FINAL REPORT\n\nThe mission is complete; results, evidence references and known limits are recorded.\n';
 
 // --- small helpers -------------------------------------------------------------
 
@@ -569,7 +580,19 @@ test(
     runOk(root, env, ['phase', 'close', '01'], 'phase close 01');
 
     runOk(root, env, ['state', 'transition', 'final_audit', '--reason', 'e2e walk'], 'state -> final_audit');
+
+    // The independent final audit: reviewer-z differs from the accepted task's
+    // implementer (kimi in the contract fixture); 0 open critical findings.
+    const finalAuditReport = path.join(root, 'final-audit-report.md');
+    writeFileIfMissing(finalAuditReport, FINAL_AUDIT_REPORT_TEXT);
+    runOk(
+      root,
+      env,
+      ['audit', 'final', '--report', finalAuditReport, '--reviewer', 'reviewer-z', '--open-critical', '0'],
+      'audit final',
+    );
     runOk(root, env, ['state', 'transition', 'reporting', '--reason', 'e2e walk'], 'state -> reporting');
+    writeFileIfMissing(path.join(projectDirOf(root), 'FINAL-REPORT.md'), FINAL_REPORT_TEXT);
 
     const final = runOk(root, env, ['archive', '--reason', 'final'], 'archive --reason final');
     const finalLines = final.stdout.replace(/\r\n/g, '\n').trim().split('\n');
@@ -580,11 +603,19 @@ test(
     assert.ok(finalLines[0].includes(path.basename(finalFile)), `the stdout line names the archive path — stdout: ${finalLines[0]}`);
     const finalArchive = verifiedArchive(finalFile, 'final archive');
     assert.strictEqual(finalArchive.kind, 'final', 'the mission archive has kind final');
-    assert.strictEqual(finalArchive.items['2'].state, 'reporting', 'item 2 snapshots the reporting lifecycle state');
+    assert.strictEqual(finalArchive.items['2'].state, 'reporting', 'item 2 snapshots the reporting lifecycle state (the archive is written before the transition)');
 
     // The hash-chained history is intact at the end, and every command still agrees.
     const stateObj = assertHistoryIntact(root, 'end of lifecycle');
-    assert.strictEqual(stateObj.state, 'reporting', 'the mission ends in reporting');
+    assert.strictEqual(stateObj.state, 'archived', 'the mission ends in archived');
+    const historyTail = historyLines(root);
+    assert.strictEqual(
+      historyTail[historyTail.length - 1].reason,
+      `maestro archive --reason final: ${path.relative(root, finalFile).split(path.sep).join('/')} sha256 ${shaMatch[1]}`,
+      'the archived transition names the final archive path and sha256',
+    );
+    assert.strictEqual(stateObj.final_audit.reviewer, 'reviewer-z', 'the final audit record survives in the project state');
+    assert.strictEqual(stateObj.final_audit.open_critical, 0, 'the final audit recorded 0 open critical findings');
     assert.strictEqual(runCli(['status'], { cwd: root, env }).status, 0, 'maestro status still exits 0 at the end');
   },
 );

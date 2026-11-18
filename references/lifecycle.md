@@ -29,8 +29,8 @@ The CLI keeps one mission state in `.maestro/project/state.json`. In order:
 | 8 | plan_frozen | Final plan frozen | `maestro plan freeze` (records sha256 of PLAN.md and every PHASE-NN.md; only this command performs the move) |
 | 9 | executing | Phases run | `maestro state transition executing --reason "..."` (gate: a registered PHASE-NN.md declares acceptance tests, else `NO_PHASES`) |
 | 10 | final_audit | All phases done | `maestro state transition final_audit --reason "..."` (gate: every registered phase is `accepted`, else `PHASES_NOT_ACCEPTED`) |
-| 11 | reporting | Final report | `maestro state transition reporting --reason "..."` |
-| 12 | archived | Session archived (terminal) | `maestro state transition archived --reason "..."` then `maestro archive --reason final` |
+| 11 | reporting | Final report | `maestro state transition reporting --reason "..."` (gate: a final audit recorded by `maestro audit final` since entering final_audit, else `AUDIT_MISSING`; 0 open critical findings, else `AUDIT_OPEN_CRITICAL`) |
+| 12 | archived | Session archived (terminal) | `maestro archive --reason final` (gate: `.maestro/project/FINAL-REPORT.md` exists and is non-empty, else `REPORT_MISSING`; writes and verifies the final archive, then performs the move) |
 
 `suspended` can be entered from any non-terminal state with
 `maestro state transition suspended --reason "..."`. The only way out is back to the
@@ -149,32 +149,40 @@ No: start the next phase. Yes: `maestro state transition final_audit --reason ".
 
 ### 18. Final independent audit
 
-Choose a reviewer that implemented nothing in this mission (a specialized native subagent,
-read-only). Give it the GOAL.md success criteria, the PLAN.md, the phase reports and the
-evidence paths, and have it run the project's full test command itself. It writes
-`.maestro/project/FINAL-AUDIT.md` with findings by severity. The CLI registers no gate on
-`final_audit -> reporting`, so you hold it yourself: no transition while a critical
-finding is open.
+Choose a reviewer that implemented no accepted task of this mission (a specialized native
+subagent, read-only). Give it the GOAL.md success criteria, the PLAN.md, the phase reports
+and the evidence paths, and have it run the project's full test command itself. It writes
+its findings by severity to a file, for example `.maestro/session/reviews/final-audit.md`.
+Record it with
+`maestro audit final --report <that file> --reviewer <its id> --open-critical <n>`, where
+`<n>` is the number of open critical findings in the report. The CLI copies the report to
+`.maestro/project/FINAL-AUDIT.md` and stores `{reviewer, open_critical, sha256}` in
+`state.json`; a reviewer equal to the implementer of any accepted task is refused with
+`REVIEWER_NOT_INDEPENDENT`. The record is kept even with critical findings, but
+`final_audit -> reporting` is refused with `AUDIT_OPEN_CRITICAL` until a new audit records
+0, and with `AUDIT_MISSING` when no intact audit was recorded since the mission last
+entered final_audit (after `final_audit -> executing`, audit again).
 
 ### 19. Final report
 
 `maestro state transition reporting --reason "..."`. Write
 `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`: results, evidence
-references, deviations, known limits. The CLI registers no gate on `reporting -> archived`
-either: check the report exists before moving on.
+references, deviations, known limits. The report must exist and be non-empty before
+archiving: `reporting -> archived` is refused with `REPORT_MISSING` otherwise.
 
 ### 20. Archive the session
 
-`maestro state transition archived --reason "final report written"`, then
-`maestro archive --reason final`. The final archive goes to
-`.maestro/archive/missions/<id>/` and takes the compaction trail with it. If it prints
-`ARCHIVE_FAILED`, run it again and report the failure; never call the mission archived
-without a verified archive line.
+`maestro archive --reason final`, in state reporting only (anywhere else it is refused with
+`ILLEGAL_TRANSITION` and writes nothing). It checks the `REPORT_MISSING` gate of
+`reporting -> archived` without moving, writes and verifies the final archive in
+`.maestro/archive/missions/<id>/` (taking the compaction trail with it; item 2 records
+state reporting), and only then performs `reporting -> archived`, whose history line names
+the archive path and sha256. If it prints `ARCHIVE_FAILED`, the mission is still in
+reporting: fix the cause and run it again. Do not run `maestro state transition archived`
+first: once the mission is archived, `maestro archive --reason final` is refused.
 
 ## Known gaps (code, not doctrine)
 
-- `final_audit -> reporting` and `reporting -> archived` have no registered gate
-  predicate: the audit and the report are checked by you, not by the CLI.
 - After the freeze no phase can be added (`PLAN_FROZEN`) and an accepted phase takes no
   new task. A final-audit finding that needs product changes therefore cannot be routed
   through `maestro task add`. Stop, report it to the owner with the finding, and record the
