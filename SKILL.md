@@ -106,9 +106,9 @@ performs it.
 | 11 | Create atomic tasks | One 9-field JSON contract per task | `maestro contract check <file> --tier heavy`, `maestro task add 01 t1 --contract <file>` |
 | 12 | Delegate | Tier rules below | `maestro delegate --contract <file> --tier light` (or specialized, heavy) |
 | 13 | Collect results and artifacts | Read the summary and paths only | `maestro evidence show t1` |
-| 14 | Main agent review | Run the gates yourself, then an independent reviewer | `maestro review diff t1`, `maestro review verify t1`, `maestro review independent t1 --reviewer <id> --report <file>` |
+| 14 | Main agent review | Run the gates through the CLI, then delegate a review task to an independent reviewer and record its report | `maestro review diff t1`, `maestro review verify t1`, `maestro review independent t1 --reviewer <id> --report <file>` |
 | 15 | Evidence passed? | Yes: accept. No: rework and delegate again | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
-| 16 | Record phase completion | Run the phase verification commands yourself; write the verify log and PHASE-REPORT | `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
+| 16 | Record phase completion | Write the PHASE-REPORT; the CLI runs the PHASE file's verification commands itself (your own log is only an attachment) | `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
 | 17 | All phases done? | No: next phase (step 10). Yes: final audit | `maestro state transition final_audit --reason "..."` |
 | 18 | Final independent audit | A reviewer that implemented no accepted task writes its report; record it (copied to `.maestro/project/FINAL-AUDIT.md`). Leaving final_audit needs this record with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`) | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
 | 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`; the report must exist and be non-empty before archiving (`REPORT_MISSING`) | (written in state reporting) |
@@ -130,7 +130,8 @@ Mandatory for every decision that needs the user. Each question is specific and 
 3. Never re-ask a decided question without a new reason (the CLI refuses an identical one
    with `QUESTION_ALREADY_RESOLVED`).
 4. Every answer becomes part of the plan and of the decision log (`maestro questions answer`
-   writes `decisions.jsonl`).
+   writes `decisions.jsonl`). Never mark a question resolved by editing QUESTIONS.md: a
+   resolved block without its decision still counts as open (`QUESTION_UNDECIDED`).
 5. When the user is not needed, do not create artificial discussion: a QUESTIONS.md with no
    question block is valid.
 
@@ -142,10 +143,14 @@ Details: [references/questions.md](references/questions.md).
 A phase is an independent, verifiable objective, not a list of files or tasks. Each PHASE
 file has Objective, Scope, Out of scope, Owned files, Acceptance tests, Verification
 commands, Atomic tasks, Evidence; its status lives in the CLI, never in the markdown.
-Acceptance tests are written before the phase runs (`maestro phase start` refuses with
-`TESTS_MISSING` otherwise). A phase is never complete because every task is checked: you
-collect the evidence, run the verification yourself, and only then close it
-(`EVIDENCE_MISSING` otherwise). Details: [references/phases.md](references/phases.md).
+Acceptance tests are written before the phase runs, outside `.maestro/` (`maestro phase
+start` refuses with `TESTS_MISSING` or `TESTS_INVALID` otherwise, and hashes them; a test
+changed afterwards makes the close refuse `TESTS_CHANGED`). A phase is never complete
+because every task is checked: `maestro phase evidence` runs the PHASE file's verification
+commands itself (`VERIFY_FAILED`), and `maestro phase close` needs at least one task, every
+task accepted and that evidence (`NO_TASKS`, `EVIDENCE_MISSING`). After the freeze, PLAN.md
+and the PHASE files must not change (`PLAN_CHANGED_AFTER_FREEZE`). Details:
+[references/phases.md](references/phases.md).
 
 ## Delegation
 
@@ -160,7 +165,8 @@ collect the evidence, run the verification yourself, and only then close it
 - Choosing the tier and choosing native subagent versus CLI are two different layers. Never
   mix them: `-d` changes only who executes heavy tasks.
 - Heavy work, and any task whose scope lists product files, needs an approved or frozen
-  plan, state `executing` and the task's phase `in_progress` (`PLAN_NOT_APPROVED`).
+  plan, state `executing` and the task's phase `in_progress` (`PLAN_NOT_APPROVED`); so does
+  registering any task with `maestro task add`.
 - Every delegation carries the 9-field contract: Task ID, Objective, Relevant Context,
   Allowed Scope, Forbidden Scope, Required Artifacts, Verification Commands, Expected Output
   Format, Completion Criteria ([references/contract.md](references/contract.md) maps them to
@@ -185,11 +191,14 @@ Details: [references/delegation-tiers.md](references/delegation-tiers.md).
 Never accept an executor's claim that it ran the tests. Inspect the actual diff, check the
 constraints, and run the verification yourself: `maestro review diff` stores the real
 `git diff`, `maestro review verify` runs the contract's commands itself and stores
-`verify.log`. Then an independent reviewer (a different agent from the implementer, given
-the diff and the contract, read-only) writes a report that you record with
-`maestro review independent`. Failed: `maestro task rework` and delegate the correction.
-Passed: `maestro task accept`. Review one task's diff before the next task changes the
-working tree. Details: [references/review-gate.md](references/review-gate.md).
+`verify.log`. Then obtain the independent review through a delegation: a review task whose
+reviewer (a different agent from the implementer, given the diff and the contract,
+read-only) writes its report to a file, which you record with `maestro review independent`.
+Never write that report yourself: reviewer ids are self-declared, so only a report produced
+by another executor is evidence. Failed: `maestro task rework` and delegate the correction.
+Passed: `maestro task accept`. Every review step and the acceptance need state executing
+and the task's phase in_progress (`PLAN_NOT_APPROVED`). Review one task's diff before the
+next task changes the working tree. Details: [references/review-gate.md](references/review-gate.md).
 
 ## Context economy
 
@@ -230,7 +239,9 @@ its executor; `maestro audit verify` lists unattributed changes). They are not a
 shell, MCP and unmonitored tools can still write. Never claim complete prevention. If the
 guard denies you, delegate; never use the owner's escape hatch `MAESTRO_ALLOW_MAIN_WRITE`
 yourself. Details and every honest limit:
-[references/prevention-layers.md](references/prevention-layers.md).
+[references/prevention-layers.md](references/prevention-layers.md). The integrity checks
+(hash chain, freeze, tests, archives, attribution) detect hand edits but not a process that
+recomputes the hashes: [references/integrity-limits.md](references/integrity-limits.md).
 
 ## Karpathy practices
 
@@ -267,6 +278,7 @@ yourself. Host table and limits: [references/hooks.md](references/hooks.md).
 - [references/context-economy.md](references/context-economy.md): what enters your context
 - [references/hooks.md](references/hooks.md): host table, events, restore, installer
 - [references/prevention-layers.md](references/prevention-layers.md): the three layers and their limits
+- [references/integrity-limits.md](references/integrity-limits.md): what the integrity checks verify and cannot prove
 - [references/karpathy.md](references/karpathy.md): the four principles
 - [references/cli.md](references/cli.md): every command, flag, exit code and code word
 - [references/lineage.md](references/lineage.md): orvex, delegate-skills, pins and license
