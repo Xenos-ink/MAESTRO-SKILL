@@ -67,6 +67,7 @@ ones. A second run never asks.
 | `maestro questions add --file <md>` | validates the blocks and appends the open ones to `.maestro/project/QUESTIONS.md`, renumbered; skips already-open duplicates |
 | `maestro questions check` | validates QUESTIONS.md |
 | `maestro questions answer <Q-NN> --choice A or B or C or custom [--text <t>]` | resolves the question, appends to `decisions.jsonl`; `custom` needs `--text` |
+| `maestro questions none --reason <text>` | records that no decision needs the owner: writes QUESTIONS.md with that line and the reason (no question block; resolved blocks kept) and appends one entry to `decisions.jsonl`; refused with `QUESTIONS_OPEN` while a question is open |
 | `maestro plan submit` | checks PLAN.md exists and QUESTIONS.md (if present) is valid |
 | `maestro plan approve --by owner --note "<owner words>"` | discussing -> plan_approved, plan approved |
 | `maestro plan freeze` | plan_approved -> plan_frozen, plan frozen, records PLAN.md and PHASE-NN.md sha256 |
@@ -89,7 +90,7 @@ ones. A second run never asks.
 | Command | Does |
 |---|---|
 | `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction; CLI (heavy with `-d`): runs the relay |
-| `maestro review diff <task-id>` | stores `git diff` as `diff.patch` with sha256 |
+| `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out) as `diff.patch` with sha256; never touches the index or the working tree |
 | `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
 | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |
 | `maestro evidence record <task-id> --file <f> --as <name>` | copies a file into the task's evidence dir as `<name><ext>` (names contract, brief, run, diff, verify, review are reserved) |
@@ -126,7 +127,7 @@ Gate refusals (exit 3):
 | `PLAN_MISSING` | plan submit, plan freeze | PLAN.md missing or empty |
 | `QUESTION_INVALID` | questions | a block misses a required part, or QUESTIONS.md is missing |
 | `QUESTION_ALREADY_RESOLVED` | questions add, questions answer | the question was decided before (cites the decision id) |
-| `QUESTIONS_OPEN` | plan approve | open questions remain |
+| `QUESTIONS_OPEN` | plan approve, questions none | open questions remain |
 | `PLAN_NOT_APPROVED` | plan freeze, delegate, guard | plan not approved or frozen, state not executing, or phase not in_progress |
 | `PLAN_FROZEN` | phase new | no new phase after the freeze |
 | `PHASE_INVALID` | phase new | a PHASE section is missing |

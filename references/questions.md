@@ -46,7 +46,11 @@ option, the `**Custom:**` slot, a `**Status:**` of `open` or `resolved`, or the
    `.maestro/project/decisions.jsonl` and marks the block resolved. You then edit PLAN.md
    (and the PHASE files) to carry the decision.
 5. **No artificial discussion.** When the user is not needed, do not invent questions. A
-   QUESTIONS.md with no question block passes `maestro questions check`.
+   QUESTIONS.md with no question block passes `maestro questions check`. Record that case
+   with `maestro questions none --reason "<why no decision needs the owner>"`: it writes
+   QUESTIONS.md saying no decision needs the owner, with your reason, and logs one
+   decision. (`maestro questions add` with a file holding no question block writes
+   nothing.) It is refused with `QUESTIONS_OPEN` while a question is open.
 
 Keep editing the plan from the discussion until the owner agrees to the final plan.
 
@@ -56,6 +60,7 @@ Keep editing the plan from the discussion until the owner agrees to the final pl
 |---|---|
 | Add questions from a draft file (open blocks only; already-open duplicates are skipped) | `maestro questions add --file <md>` |
 | Validate `.maestro/project/QUESTIONS.md` | `maestro questions check` |
+| Record that no decision needs the owner | `maestro questions none --reason "<why>"` |
 | Record the user's choice | `maestro questions answer Q-NN --choice A` (or B, C) |
 | Record the user's own option | `maestro questions answer Q-NN --choice custom --text "<their words>"` |
 

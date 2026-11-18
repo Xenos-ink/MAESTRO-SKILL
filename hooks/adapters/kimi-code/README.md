@@ -2,6 +2,16 @@
 
 Install: `maestro hooks install --host kimi-code`. Remove: `maestro hooks remove --host kimi-code`.
 
+> **NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18, finding F-4).** Kimi Code 2.5.3
+> loads hooks only from the user config `~/.kimi-code/config.toml`. `kimi doctor` lists no
+> project file, and a live kimi session in a project with `.kimi-code/local.toml` installed by
+> `maestro hooks install --host kimi-code` ran no hook: product writes and shell writes went
+> through, and no session-start context was injected. The installer still writes the project
+> file and prints a one-line WARNING saying this. Installing the hooks at user scope is an
+> owner decision; MAESTRO does not write the user config. Until the owner decides, a Kimi
+> session has the behavioral layer and `maestro audit verify` only (see "Hosts without hooks"
+> in `references/hooks.md`).
+
 ## Config written
 
 `.kimi-code/local.toml`: one `[[hooks]]` array-of-tables block per event. Each block holds only the
@@ -31,5 +41,6 @@ PreCompact (archive), SessionEnd.
 ## Verified vs assumed
 
 - VERIFIED (reference adapter): the `[[hooks]]` block shape and text-level merge (install.js:177-195, 589-704); exactly four fields per block (README:5-8); the event list (README:10-19, minus user_prompt_submit); PreCompact return ignored; Git Bash on Windows.
-- ASSUMPTION: the newer-archive restore at the next SessionStart works live (to be checked in P12).
+- VERIFIED LIVE (2026-11-18, Kimi Code 2.5.3): the project file `.kimi-code/local.toml` is not loaded; hooks come only from `~/.kimi-code/config.toml`. This contradicts the earlier assumption that the reference adapter's project-level `local.toml` is read.
+- NOT VERIFIED: the newer-archive restore at the next SessionStart (no hook ran in the live session, so it could not be checked).
 - ASSUMPTION: `timeout` is in seconds (60).
