@@ -25,7 +25,15 @@ Register every phase during planning, before the freeze:
 
 Acceptance tests are written before the phase is executed, not after.
 `maestro phase start NN` refuses with `TESTS_MISSING` unless every path under
-"Acceptance tests" exists on disk, and it records their sha256.
+"Acceptance tests" exists on disk, with `TESTS_INVALID` when a path lies under `.maestro/`
+(acceptance tests are product files), and it records their sha256. `maestro phase close NN`
+re-hashes them: a test changed since the start refuses `TESTS_CHANGED`, so a test cannot be
+weakened to make the phase pass.
+
+The plan freeze covers the PHASE files: after `maestro plan freeze`, a change to PLAN.md or
+to any `.maestro/project/phases/PHASE-NN.md` (or a phase file added or removed) refuses the
+transition into executing, `maestro phase start`, `maestro phase evidence` and
+`maestro phase close` with `PLAN_CHANGED_AFTER_FREEZE`.
 
 The tests are product files, so an executor writes them, never you. Plan it this way:
 
@@ -43,11 +51,16 @@ The tests are product files, so an executor writes them, never you. Plan it this
 ## Running a phase
 
 1. `maestro phase start NN`.
-2. One contract per atomic task; `maestro task add NN <task-id> --contract <file>`.
-3. Delegate, collect, review, accept each task ([review-gate.md](review-gate.md)).
+2. One contract per atomic task; `maestro task add NN <task-id> --contract <file>` (only
+   while the mission is executing and phase NN is in_progress, else `PLAN_NOT_APPROVED`).
+3. Delegate, collect, review, accept each task ([review-gate.md](review-gate.md)), all
+   while the phase is in_progress.
 4. A phase is never complete because all tasks are checked. When every task is accepted,
-   run the phase's verification commands yourself and write the verify log, one line per
-   command and a final overall line:
+   write the phase report from `templates/PHASE-REPORT.md` (Results, Tasks, Evidence
+   references, Deviations, Known limits).
+5. `maestro phase evidence NN --verify-log <log> --report <report>`. The CLI runs the
+   PHASE file's "Verification commands" itself, from the project root, and stores THAT
+   log as `.maestro/evidence/NN/verify.log`, one line per command and a final overall line:
 
    ```
    exit 0 node --test tests/delegation.test.js
@@ -55,14 +68,12 @@ The tests are product files, so an executor writes them, never you. Plan it this
    exit 0
    ```
 
-   The last line must be exactly `exit 0`; it is `exit 1` when any command failed. Write
-   the log under `.maestro/evidence/NN/` from the real exit codes you observed.
-5. Write the phase report from `templates/PHASE-REPORT.md` (Results, Tasks, Evidence
-   references, Deviations, Known limits).
-6. `maestro phase evidence NN --verify-log <log> --report <report>`; the CLI stores both
-   with their hashes and refuses a log whose last line is not `exit 0` (`VERIFY_FAILED`).
-7. `maestro phase close NN`; it requires every task of the phase accepted and the intact
-   evidence record (`EVIDENCE_MISSING` otherwise).
+   Any command that exits non-zero refuses `VERIFY_FAILED` and records nothing (the log is
+   kept for diagnosis). The `--verify-log` you pass is stored only as the attachment
+   `verify.caller.log`; it never satisfies the gate.
+6. `maestro phase close NN`; it requires the freeze intact, the acceptance tests unchanged
+   (`TESTS_CHANGED`), every task of the phase accepted and the intact CLI-run evidence
+   (`EVIDENCE_MISSING`), and at least one task (`NO_TASKS`).
 
-This is stricter than orvex: a closed checklist proves nothing; only the evidence you
-re-ran does.
+This is stricter than orvex: a closed checklist proves nothing, and neither does a log you
+wrote; only the verification the CLI re-ran does.

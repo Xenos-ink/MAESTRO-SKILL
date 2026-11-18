@@ -44,7 +44,11 @@ option, the `**Custom:**` slot, a `**Status:**` of `open` or `resolved`, or the
 4. **Every decision becomes part of the plan and the decision log.**
    `maestro questions answer` appends `{id, question_id, decision, rationale, ts}` to
    `.maestro/project/decisions.jsonl` and marks the block resolved. You then edit PLAN.md
-   (and the PHASE files) to carry the decision.
+   (and the PHASE files) to carry the decision. A block whose `**Status:**` says resolved
+   but whose id has no decision in `decisions.jsonl` (an edit of QUESTIONS.md, not an
+   answer) still counts as open: `maestro questions check` and `maestro plan approve`
+   refuse it with `QUESTION_UNDECIDED`, naming the id. Repair it by recording the owner's
+   answer with `maestro questions answer`.
 5. **No artificial discussion.** When the user is not needed, do not invent questions. A
    QUESTIONS.md with no question block passes `maestro questions check`. Record that case
    with `maestro questions none --reason "<why no decision needs the owner>"`: it writes
@@ -64,7 +68,8 @@ Keep editing the plan from the discussion until the owner agrees to the final pl
 | Record the user's choice | `maestro questions answer Q-NN --choice A` (or B, C) |
 | Record the user's own option | `maestro questions answer Q-NN --choice custom --text "<their words>"` |
 
-The plan can be approved only with zero open questions (`QUESTIONS_OPEN`).
+The plan can be approved only with zero open questions (`QUESTIONS_OPEN`) and no question
+resolved without a decision (`QUESTION_UNDECIDED`).
 
 ## Presenting a question
 

@@ -12,6 +12,11 @@ stayed in scope. You check the real artifacts and run the project gates yourself
 | Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd; stores `verify.log` (one `exit <code> <command>` line each, then `exit <overall>`); exit 1 and `VERIFY_FAILED` lines when any command fails |
 | Independent review | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the reviewer's report as `review.md`; refuses `REVIEWER_NOT_INDEPENDENT` when the reviewer equals the contract's `implementer` |
 
+Every review step, and `maestro task accept`, runs only while the mission is `executing`
+and the task's phase is `in_progress`; otherwise it is refused with `PLAN_NOT_APPROVED`
+before anything is read or written (no review before execution, none after the phase
+evidence is recorded).
+
 When all three are recorded the task moves to `reviewed`. Then:
 
 - `maestro task accept <task-id>`: refused with `REVIEW_INCOMPLETE` (naming the missing
@@ -30,13 +35,20 @@ When all three are recorded the task moves to `reviewed`. Then:
 2. **The gates, run by you.** `maestro review verify` runs field 7. Also run the project's
    build or full test command yourself when the task could affect it, and keep its exit
    code. Read the real logs (`verify.log`, `run/stderr.txt`), not the executor's summary.
-3. **Attribution.** `maestro audit verify` lists changed paths that no audit line
-   attributes (`UNATTRIBUTED <path>`); an unexplained change blocks acceptance.
-4. **The independent review.** Launch a reviewer that is not the implementer (a specialized
-   native subagent, read-only, or a different CLI engine in read-only mode). Give it the
-   contract, the diff path and the verify log path; it writes its findings to a file, for
-   example `.maestro/session/reviews/<task-id>.md`. Record it with
+3. **Attribution.** `maestro audit verify` lists changed paths whose current content no
+   audit line attributes (`UNATTRIBUTED <path>`): changes committed since `maestro init`,
+   the working tree, and git-ignored files modified since then. A file rewritten after its
+   audit line no longer matches the recorded content sha256 and is listed again. An
+   unexplained change blocks acceptance.
+4. **The independent review, through a delegation.** Obtain it as a review task, never by
+   writing it yourself: delegate to a reviewer that is not the implementer (a specialized
+   native subagent, read-only, or a different CLI engine in read-only mode) a brief that
+   gives it the contract, the diff path and the verify log path and asks it to write its
+   findings to a file, for example `.maestro/session/reviews/<task-id>.md`. Record it with
    `maestro review independent <task-id> --reviewer <its id> --report <that file>`.
+   Reviewer ids are self-declared: the CLI only enforces reviewer != implementer, so the
+   report counts as evidence only because another executor produced it
+   ([integrity-limits.md](integrity-limits.md)).
 5. **Decide.** Accept only when the diff is in scope, verification passed, attribution is
    clean and the reviewer raised no blocking finding. Otherwise rework with a precise
    reason and delegate the correction.
@@ -44,7 +56,8 @@ When all three are recorded the task moves to `reviewed`. Then:
 ## Final Independent Audit
 
 The same rule closes the mission. In state final_audit a reviewer that implemented no
-accepted task audits the whole mission and writes its report; record it with
+accepted task audits the whole mission and writes its report; obtain it through a delegated
+review task as above, then record it with
 `maestro audit final --report <file> --reviewer <id> --open-critical <n>` (copied to
 `.maestro/project/FINAL-AUDIT.md`, `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented
 an accepted task). `final_audit -> reporting` needs that record with 0 open critical

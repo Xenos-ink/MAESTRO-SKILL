@@ -103,6 +103,11 @@ the temp file is removed, the command exits 1 with `ARCHIVE_FAILED`, and a
 `HOOK_ARCHIVE_FAILED` event is appended to the history; the next SessionStart reports it.
 
 Restore (`maestro restore [--from <file>] [--json]`) takes the newest archive whose hashes
-verify, skips and reports any corrupt one (`ARCHIVE_CORRUPT`), rebuilds the nine items,
-rewrites the session notes if they were wiped, and records `restored_from`. Golden rule:
-after a compaction restore from these files, never from the summary alone.
+verify AND whose sha256 is named by an `ARCHIVED` record the CLI appended to
+`.maestro/audit/audit.jsonl`. It skips and reports a corrupt archive (`ARCHIVE_CORRUPT`) and
+one without that record (`ARCHIVE_UNRECORDED`: a file someone placed there, even with
+correctly recomputed hashes); with `--from` either one is refused (exit 3). It then rebuilds
+the nine items, rewrites the session notes if they were wiped, and records `restored_from`.
+Golden rule: after a compaction restore from these files, never from the summary alone.
+The record proves the CLI wrote the archive, not that no process could forge both
+([integrity-limits.md](integrity-limits.md)).

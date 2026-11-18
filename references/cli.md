@@ -33,7 +33,7 @@ with the hint "use -d -h". `-h` never means help.
 | Command | Does |
 |---|---|
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
-| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
 | `maestro status` | root, state (and "from" when suspended), plan, last transition, next allowed transitions |
 | `maestro session` | prints the session record |
 | `maestro state show` | prints `state.json` |
@@ -65,11 +65,11 @@ ones. A second run never asks.
 | Command | Does |
 |---|---|
 | `maestro questions add --file <md>` | validates the blocks and appends the open ones to `.maestro/project/QUESTIONS.md`, renumbered; skips already-open duplicates |
-| `maestro questions check` | validates QUESTIONS.md |
+| `maestro questions check` | validates QUESTIONS.md; a block marked resolved without its decision in `decisions.jsonl` is refused `QUESTION_UNDECIDED` (named) |
 | `maestro questions answer <Q-NN> --choice A or B or C or custom [--text <t>]` | resolves the question, appends to `decisions.jsonl`; `custom` needs `--text` |
 | `maestro questions none --reason <text>` | records that no decision needs the owner: writes QUESTIONS.md with that line and the reason (no question block; resolved blocks kept) and appends one entry to `decisions.jsonl`; refused with `QUESTIONS_OPEN` while a question is open |
 | `maestro plan submit` | checks PLAN.md exists and QUESTIONS.md (if present) is valid |
-| `maestro plan approve --by owner --note "<owner words>"` | discussing -> plan_approved, plan approved |
+| `maestro plan approve --by owner --note "<owner words>"` | discussing -> plan_approved, plan approved; refused `QUESTION_UNDECIDED` or `QUESTIONS_OPEN` |
 | `maestro plan freeze` | plan_approved -> plan_frozen, plan frozen, records PLAN.md and PHASE-NN.md sha256 |
 
 ### Phases, tasks and contracts
@@ -77,20 +77,20 @@ ones. A second run never asks.
 | Command | Does |
 |---|---|
 | `maestro phase new <NN> --file <PHASE.md>` | validates the sections, copies to `.maestro/project/phases/PHASE-NN.md`, status pending |
-| `maestro phase start <NN>` | needs state executing and every acceptance test on disk; records their sha256; status in_progress |
-| `maestro phase evidence <NN> --verify-log <f> --report <f>` | stores both; the log must end with `exit 0`; status evidence_collected |
-| `maestro phase close <NN>` | needs every task accepted and the intact evidence record; status accepted |
+| `maestro phase start <NN>` | needs state executing, the freeze intact and every acceptance test on disk and outside `.maestro/`; records their sha256; status in_progress |
+| `maestro phase evidence <NN> --verify-log <f> --report <f>` | runs the PHASE file's verification commands itself and stores that log as `verify.log` (refused `VERIFY_FAILED` on any non-zero exit); stores the report, and your log only as the attachment `verify.caller.log`; status evidence_collected |
+| `maestro phase close <NN>` | needs the freeze intact, the acceptance tests unchanged since start, at least one task, every task accepted and the intact CLI-run evidence; status accepted |
 | `maestro contract check <file> [--tier light or specialized or heavy]` | validates a contract; reads no state |
-| `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract |
-| `maestro task accept <task-id>` | needs diff, verify and independent records and a passing verify log |
+| `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract; only in state executing with phase NN in_progress |
+| `maestro task accept <task-id>` | needs state executing, the task's phase in_progress, diff, verify and independent records and a passing verify log |
 | `maestro task rework <task-id> --reason <r>` | back to rework; review records cleared |
 
 ### Delegation and review
 
 | Command | Does |
 |---|---|
-| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction; CLI (heavy with `-d`): runs the relay |
-| `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out) as `diff.patch` with sha256; never touches the index or the working tree |
+| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction; CLI (heavy with `-d`): checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay |
+| `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out) as `diff.patch` with sha256; never touches the index or the working tree. Every `review` subcommand needs state executing and the task's phase in_progress |
 | `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
 | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |
 | `maestro evidence record <task-id> --file <f> --as <name>` | copies a file into the task's evidence dir as `<name><ext>` (names contract, brief, run, diff, verify, review are reserved) |
@@ -101,14 +101,14 @@ ones. A second run never asks.
 | Command | Does |
 |---|---|
 | `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` runs only in state reporting: it checks reporting -> archived (`.maestro/project/FINAL-REPORT.md` must exist and be non-empty, else `REPORT_MISSING`), writes and verifies the archive under `archive/missions/<id>/`, and only then performs the move (on `ARCHIVE_FAILED` the mission stays in reporting) |
-| `maestro restore [--from <file>] [--json]` | restores from the newest valid archive (or the given one); at most 20 lines |
+| `maestro restore [--from <file>] [--json]` | restores from the newest archive that verifies and has an `ARCHIVED` record in `.maestro/audit/audit.jsonl` (or the given one); at most 20 lines |
 | `maestro audit` | the last 20 attribution lines |
-| `maestro audit verify` | lists `UNATTRIBUTED <path>` changes; exit 1 if any |
+| `maestro audit verify` | lists `UNATTRIBUTED <path>` for every change (committed since the `maestro init` baseline, working tree, git-ignored files modified since then; `.maestro/` and `.git/` excluded) whose current content sha256 no audit line records; exit 1 if any |
 | `maestro audit final --report <file> --reviewer <id> --open-critical <n>` | Final Independent Audit, state final_audit only: copies the report to `.maestro/project/FINAL-AUDIT.md` and records `{reviewer, open_critical, sha256}` in `state.json`; refused `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented an accepted task |
 | `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex |
 | `maestro hooks status [--host <id>]` | read-only install state |
 | `maestro hooks remove [--host <id>]` | removes only our entries (owner's terminal only) |
-| `maestro hooks restore [--host <id>]` | puts back the backed-up original config |
+| `maestro hooks restore [--host <id>]` | puts back the backed-up original config, only if the backup still has the sha256 recorded at install |
 | `maestro doctor [--json]` | read-only report for every host plus the vendored hash status |
 
 Hosts: claude-code, codex, kimi-code, zcode, opencode.
@@ -119,7 +119,8 @@ Gate refusals (exit 3):
 
 | Code | Raised by | Meaning |
 |---|---|---|
-| `TAMPER_DETECTED` | every stateful command | state, history, phases.json or a stored contract changed by hand |
+| `TAMPER_DETECTED` | every stateful command | state, history, phases.json (its sha256 differs from `phases_sha256` recorded by its last CLI write) or a stored contract changed by hand |
+| `PLAN_CHANGED_AFTER_FREEZE` | transition into executing, phase start, phase evidence, phase close | PLAN.md or a PHASE-NN.md differs from its freeze hash, or a phase file was added or removed |
 | `ILLEGAL_TRANSITION` | state, phase, task, review, audit final, archive final | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES`, `PHASES_NOT_ACCEPTED`, `AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL` or `REPORT_MISSING`) |
 | `AUDIT_MISSING` | final_audit -> reporting | no intact final audit recorded by `maestro audit final` since entering final_audit |
 | `AUDIT_OPEN_CRITICAL` | final_audit -> reporting | the recorded final audit has open critical findings |
@@ -128,20 +129,28 @@ Gate refusals (exit 3):
 | `QUESTION_INVALID` | questions | a block misses a required part, or QUESTIONS.md is missing |
 | `QUESTION_ALREADY_RESOLVED` | questions add, questions answer | the question was decided before (cites the decision id) |
 | `QUESTIONS_OPEN` | plan approve, questions none | open questions remain |
-| `PLAN_NOT_APPROVED` | plan freeze, delegate, guard | plan not approved or frozen, state not executing, or phase not in_progress |
+| `QUESTION_UNDECIDED` | questions check, plan approve | a question marked resolved has no decision in `decisions.jsonl` (named); it counts as open |
+| `PLAN_NOT_APPROVED` | plan freeze, delegate, task add, review diff/verify/independent, task accept, guard | plan not approved or frozen, state not executing, or the task's phase not in_progress |
 | `PLAN_FROZEN` | phase new | no new phase after the freeze |
 | `PHASE_INVALID` | phase new | a PHASE section is missing |
 | `PHASE_EXISTS` | phase new | phase id already registered |
 | `TESTS_MISSING` | phase start | no acceptance tests, or a test path is not on disk |
-| `VERIFY_FAILED` | phase evidence, task accept | the verify log does not end with `exit 0` |
-| `EVIDENCE_MISSING` | phase evidence, phase close | empty report, a task not accepted, or no intact evidence record |
+| `TESTS_INVALID` | phase start | an acceptance-test path lies under `.maestro/` |
+| `TESTS_CHANGED` | phase close | an acceptance test changed since `phase start` |
+| `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
+| `EVIDENCE_MISSING` | phase evidence, phase close | empty report, a task not accepted, or no intact CLI-run evidence record |
+| `NO_TASKS` | phase close | the phase has no task; it closes only with at least one accepted task |
 | `TASK_EXISTS` | task add | task id already registered |
 | `CONTRACT_INVALID` | contract check, task add, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
 | `REVIEWER_NOT_INDEPENDENT` | review independent, audit final | reviewer equals the implementer (of the task, or of any accepted task for the final audit) |
 | `READ_ONLY_UNSUPPORTED` | delegate | read-only mode on an engine of class none without `--accept-limitation` |
+| `RELAY_ROOT_INSIDE_PROJECT` | delegate (CLI) | `MAESTRO_RELAY_ROOT` lies inside the project; refused before any run dir or spawn |
+| `RELAY_UNVERIFIED` | delegate (CLI) | the relay's sha256 does not match `UPSTREAM.json` of its root (always checked for the vendored root); refused before any run dir or spawn |
 | `FOREIGN_DRIFT` | hooks restore | the config was changed by someone else since the backup |
+| `BACKUP_TAMPERED` | hooks restore | the backup's sha256 differs from the one recorded at install (or none was recorded); the config is untouched |
 | `NO_ARCHIVE`, `ARCHIVE_CORRUPT` | restore | no valid archive, or the given one does not verify |
+| `ARCHIVE_UNRECORDED` | restore | the archive verifies but no `ARCHIVED` record in `.maestro/audit/audit.jsonl` names its sha256; skipped and reported, exit 3 with `--from` |
 
 Other words:
 
@@ -153,8 +162,9 @@ Other words:
 | `ARCHIVE_FAILED` | archive, pre_compact hook (exit 1) | the archive was not written or did not verify |
 | `HOOK_ARCHIVE_FAILED` | history event | an archive failure, reported at the next SessionStart |
 | `ARCHIVED` | `.maestro/audit/audit.jsonl` | a verified archive was written |
-| `UNATTRIBUTED` | audit verify (exit 1) | a changed path no audit line explains |
-| `PHASE_STATUS`, `TASK_STATUS` | history events | every phase and task status change |
+| `UNATTRIBUTED` | audit verify (exit 1) | a changed path whose current content no audit line records |
+| `PHASE_STATUS`, `TASK_STATUS`, `TASK_REVIEW` | history events | every phase and task status change and every stored review record; each carries the `phases_sha256` of the `phases.json` it wrote |
+| `relay_root_override` | `run/dispatch.json`, delegate audit line | the run used a `MAESTRO_RELAY_ROOT` outside the project |
 | `FINAL_AUDIT_RECORDED` | history event | `maestro audit final` recorded the independent final audit |
 | `MAIN_AGENT_PRODUCT_WRITE`, `CLI_ONLY_FILE`, `HOOK_SELF_REMOVE`, `GUARD_ERROR` | guard denies | see [prevention-layers.md](prevention-layers.md) |
 | `LIMITATION` | delegate output | a run accepted with a known limitation |
@@ -167,6 +177,6 @@ Other words:
 | `MAESTRO_HOST` | host for `maestro -h` and `hooks` without `--host` |
 | `MAESTRO_ALLOW_MAIN_WRITE=1` | owner escape hatch: lifts `MAIN_AGENT_PRODUCT_WRITE` (logged) |
 | `MAESTRO_HOOK_DISABLE=1` | owner kill switch for every hook (logged) |
-| `MAESTRO_RELAY_ROOT` | relay directory override (tests) |
+| `MAESTRO_RELAY_ROOT` | relay directory override (tests); never honored inside the project; verified against its `UPSTREAM.json` when it has one; recorded as `relay_root_override` |
 | `MAESTRO_DISCOVERED_FIXTURE` | discovery fixture instead of probing PATH (tests) |
 | `MAESTRO_FAULT=archive-write` or `archive-verify` | archive fault injection (tests) |

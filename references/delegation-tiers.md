@@ -90,6 +90,13 @@ with no shell:
 node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run [--timeout <t>] [--read-only]
 ```
 
+The relay is the vendored `delegates/skills/<key>-delegate/scripts/relay.mjs`; before any
+file is written its sha256 is checked against `delegates/UPSTREAM.json` (`RELAY_UNVERIFIED`,
+exit 3, nothing spawned). The `MAESTRO_RELAY_ROOT` override exists for tests: a root inside
+the project is never honored (`RELAY_ROOT_INSIDE_PROJECT`), one outside it is verified
+against its own `UPSTREAM.json` when it has one and recorded as `relay_root_override` in
+`dispatch.json` and the delegate audit line.
+
 Evidence in `.maestro/evidence/<NN>/<task>/run/`: `result.json` (the relay's), `stdout.txt`,
 `stderr.txt`, `dispatch.json` (run id, engine, argv, git HEAD before and after, exit code,
 limitation). A previous run is kept as `run-<id>-previous`.
@@ -105,11 +112,12 @@ limitation). A previous run is kept as `run-<id>-previous`.
 Executor identity. A CLI implementer runs its own host session in the project, so if
 MAESTRO hooks for that host are installed there, its tool calls reach the guard with no
 subagent id. To tell it apart from you, each dispatch creates a random run token (128 bits).
-Before the relay starts, the CLI adds a record `{token, run_id, engine, task_id, phase,
-started_at}` to `.maestro/session/active-runs.json`; the relay, the implementer and every hook
+Before the relay starts, the CLI adds a record `{token_sha256, run_id, engine, task_id, phase,
+started_at}` to `.maestro/session/active-runs.json`: only the token's sha256 is stored, so
+reading the file does not reveal the token. The relay, the implementer and every hook
 process it spawns inherit the token as `MAESTRO_EXECUTOR_TOKEN`. When the relay returns
-(completed, failed or interrupted) the record is removed. The guard treats a call whose token
-matches a record as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
+(completed, failed or interrupted) the record is removed. The guard treats a call whose
+token hashes to a record's `token_sha256` as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
 (`CLI_ONLY_FILE`), and product writes are allowed only while the mission is `executing` and
 that run's phase is `in_progress` (otherwise `PLAN_NOT_APPROVED`). The audit line carries
 the same actor. A token that matches no record is ignored, the call is judged as the main
@@ -119,8 +127,10 @@ never printed, and never written to the brief or the run evidence; you never see
 
 The limit: the token lives in the implementer's process environment for the run, so any
 tool or process inside that implementer can act as the executor. It separates you from the
-implementer; it does not separate the implementer from its own tools. Do not set
-`MAESTRO_ALLOW_MAIN_WRITE` yourself; it is the owner's escape hatch.
+implementer; it does not separate the implementer from its own tools. Any other process
+that writes in the project while a run is in flight is attributed to that run
+([integrity-limits.md](integrity-limits.md)). Do not set `MAESTRO_ALLOW_MAIN_WRITE`
+yourself; it is the owner's escape hatch.
 
 ## Small units
 

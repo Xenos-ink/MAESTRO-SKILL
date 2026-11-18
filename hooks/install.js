@@ -13,8 +13,10 @@
 // Backup: the first install copies the pre-existing config once to
 // .maestro/host/backups/<host>.<file>. The record .maestro/host/<host>.json
 // keeps the foreign fingerprint (sha256 of the config with our entries
-// stripped) taken at that first install; `restore` refuses with FOREIGN_DRIFT
-// when the current foreign fingerprint differs from it.
+// stripped) taken at that first install, and backup_sha256 (sha256 of the
+// backup bytes written — Track S D2); `restore` refuses with BACKUP_TAMPERED
+// when the backup no longer has that sha256 (or none was recorded), and with
+// FOREIGN_DRIFT when the current foreign fingerprint differs.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -427,6 +429,7 @@ function install(root, host, { dryRun = false, advisory = false } = {}) {
     backup: result.backup,
     advisory: Boolean(advisory),
     foreign_sha256: record ? record.foreign_sha256 : foreignFingerprint(host, next, result.config),
+    backup_sha256: willBackup ? sha256(beforeBuf) : (record && record.backup_sha256) || null,
   });
   return result;
 }
@@ -450,6 +453,12 @@ function restore(root, host) {
   const original = readBuffer(backup);
   if (!record || !original) {
     throw new Error(`no backup to restore for ${host} (expected ${rel(root, backup)})`);
+  }
+  if (typeof record.backup_sha256 !== 'string' || sha256(original) !== record.backup_sha256) {
+    throw gateError(
+      'BACKUP_TAMPERED',
+      `${rel(root, backup)} is not the backup "maestro hooks install" wrote (sha256 differs from ${rel(root, recordFile(root, host))}); restore refused, config untouched`,
+    );
   }
   const target = targetFile(root, host);
   const current = readBuffer(target);
