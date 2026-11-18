@@ -103,6 +103,14 @@ delegate-skills hashes are checked by `tests/delegates-vendor.test.js` and
 - Kimi Code ignores the PreCompact return value and has no compact source at SessionStart;
   restore runs at the next SessionStart when a newer archive exists. Codex uses the same
   check, and needs two manual steps the installer prints.
+- Kimi Code 2.5.3 does not load project hooks (live-verified 2026-11-18): it reads hooks
+  only from the user config `~/.kimi-code/config.toml`, so the `.kimi-code/local.toml` that
+  `maestro hooks install --host kimi-code` writes is never run and a Kimi session has no
+  guard and no hook audit lines. The installer prints a WARNING. Installing user-scope hooks
+  is your decision; MAESTRO does not write the user config.
+- An active-run record in `.maestro/session/active-runs.json` is left behind if `maestro
+  delegate` is killed hard, and its executor token stays valid until the record is removed;
+  concurrent dispatches update that file without a lock.
 - No native PostCompact event is wired; restore runs at SessionStart.
 - Hook prevention is not a sandbox. The guard's shell scan is a heuristic, MCP tools without
   a known write verb pass, and a deleted hook config disables it. The audit
@@ -116,7 +124,7 @@ delegate-skills hashes are checked by `tests/delegates-vendor.test.js` and
   makes the agent check the audit and the report. After the plan freeze no phase can be
   added, so a final-audit finding that needs code goes back to you.
 - Live runs on Claude Code, Kimi and ZCode are a separate integration step; until they are
-  recorded, every host is contract-tested only.
+  recorded, every host is contract-tested only, except the Kimi finding above.
 
 ## Repository layout
 

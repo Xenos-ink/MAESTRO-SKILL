@@ -78,6 +78,11 @@ const CODEX_STEPS = [
   '  2. in a Codex session in this project, run /hooks and trust the project hooks',
 ];
 
+// Live finding F-4 (2026-11-18): Kimi Code 2.5.3 loads hooks only from the
+// user config ~/.kimi-code/config.toml, so the project file is not run.
+const KIMI_WARNING =
+  'WARNING: Kimi Code 2.5.3 does not load project hooks (.kimi-code/local.toml; live-verified 2026-11-18): only ~/.kimi-code/config.toml is read, and installing user-scope hooks is an owner decision — MAESTRO does not write it.';
+
 function usageError(message) {
   const err = new Error(message);
   err.code = 'USAGE';
@@ -465,6 +470,7 @@ module.exports = {
   HOSTS,
   CORE,
   CODEX_STEPS,
+  KIMI_WARNING,
   resolveHost,
   assertLocation,
   targetFile,

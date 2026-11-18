@@ -11,7 +11,7 @@ payload on stdin and answers in the host's format. Source: `hooks/install.js`,
 |---|---|---|---|---|
 | claude-code | `.claude/settings.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | SessionStart with source compact | contract-tested; live run planned |
 | codex | `.codex/hooks.json` | SessionStart, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd | next session start when a newer archive exists | contract-tested only |
-| kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; live run planned |
+| kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; project hooks NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18) |
 | zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; live run planned |
 | opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
 
@@ -23,6 +23,14 @@ Limits per host:
 
 - zcode has no PreCompact and no SessionEnd hook. The archive it restores from is the
   rolling Stop checkpoint, so work done after the last Stop before a compaction is not in it.
+- kimi-code: Kimi Code 2.5.3 does NOT load project hooks (live-verified 2026-11-18). It
+  reads hooks only from the user config `~/.kimi-code/config.toml`: `kimi doctor` lists no
+  project file, and a live session in a project with `.kimi-code/local.toml` installed by
+  `maestro hooks install --host kimi-code` ran no hook (product writes and shell writes went
+  through, no session-start context). The installer prints a WARNING saying so. Putting the
+  hooks in the user config is an owner decision; MAESTRO does not write it. Until then a
+  Kimi session has the behavioral layer and `maestro audit verify` only, as a host without
+  hooks.
 - kimi-code runs PreCompact for its side effect only (its return value is ignored), and its
   SessionStart has no compact source; hooks run through Git Bash on Windows.
 - codex has no PostToolUseFailure. Its hooks run only after two manual steps the installer
@@ -32,7 +40,7 @@ Limits per host:
   generated plugin is experimental and does guard and audit only.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
 - Live runs on Claude Code, Kimi and ZCode belong to the integration phase; until they are
-  recorded every host is contract-tested only.
+  recorded every host is contract-tested only, except the Kimi finding above.
 
 ## What each event does
 
