@@ -39,8 +39,11 @@
 //
 // Every CLI run goes through runCli() with a temp project, a temp
 // MAESTRO_HOME and the discovered-keys fixture — never the real home, a real
-// agent CLI, or the network (the fake relays of tests/fixtures/fake-relay/ are
-// copied into the project and addressed via MAESTRO_RELAY_ROOT).
+// agent CLI, or the network. The fake relays of tests/fixtures/fake-relay/
+// are copied into <MAESTRO_HOME>/relay-fixture/ and addressed via
+// MAESTRO_RELAY_ROOT: the relay root must live OUTSIDE the project, which
+// dispatch enforces (RELAY_ROOT_INSIDE_PROJECT), and the temp home is
+// outside it and cleaned up with it.
 //
 // Current state: the P7 implementation is landed in this worktree and the
 // tests below pass against it. The phase-in_progress part of the plan gate is
@@ -186,12 +189,13 @@ function writeContract(root, name, { scopeOverride, omitImplementer = false } = 
   return file;
 }
 
-// Copies a fake relay to <root>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs.
-function layRelay(root, key, fake) {
-  const dest = path.join(root, '.relay-fixture', 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
+// Copies a fake relay to <relayRoot>/skills/<key>-delegate/scripts/relay.mjs.
+// relayRoot must be OUTSIDE the project (RELAY_ROOT_INSIDE_PROJECT).
+function layRelay(relayRoot, key, fake) {
+  const dest = path.join(relayRoot, 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(__dirname, 'fixtures', 'fake-relay', `${fake}.mjs`), dest);
-  return path.join(root, '.relay-fixture');
+  return relayRoot;
 }
 
 const runDir = (root) => path.join(root, '.maestro', 'evidence', '01', 't1', 'run');
@@ -208,11 +212,13 @@ function readSession(root) {
 
 // A fresh temp project with its own MAESTRO_HOME, the discovery fixture and a
 // MAESTRO_RELAY_ROOT holding the requested fake relays (the relay spawn trap).
+// The relay fixture lives in the temp home — outside the project, which
+// dispatch requires (D3) — and is cleaned up with the home.
 function context({ relayFor = {} } = {}) {
   const root = mkProject();
   return withHome((home, baseEnv) => {
-    let relayRoot = path.join(root, '.relay-fixture');
-    for (const [key, fake] of Object.entries(relayFor)) relayRoot = layRelay(root, key, fake);
+    const relayRoot = path.join(home, 'relay-fixture');
+    for (const [key, fake] of Object.entries(relayFor)) layRelay(relayRoot, key, fake);
     const env = { ...baseEnv, MAESTRO_DISCOVERED_FIXTURE: BASIC_FIXTURE, MAESTRO_RELAY_ROOT: relayRoot };
     return { root, home, env, run(args) { return runCli(args, { cwd: root, env }); } };
   });

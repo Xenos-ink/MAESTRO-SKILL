@@ -11,10 +11,12 @@
 // git project, a temp MAESTRO_HOME (withHome), the discovery fixture
 // (MAESTRO_DISCOVERED_FIXTURE = tests/fixtures/discovered-basic.json) and a
 // fake relay behind MAESTRO_RELAY_ROOT (tests/fixtures/fake-relay/*.mjs
-// copied to <project>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs).
-// No real agent CLI, no real home directory, no network. The hook tests spawn
-// the real entry hooks/core/maestro-hook.js with payload fixtures from
-// tests/fixtures/payloads/ (claude-code only — the VERIFIED payload shape).
+// copied to <MAESTRO_HOME>/relay-fixture/skills/<key>-delegate/scripts/
+// relay.mjs — outside the project, which dispatch requires:
+// RELAY_ROOT_INSIDE_PROJECT). No real agent CLI, no real home directory, no
+// network. The hook tests spawn the real entry hooks/core/maestro-hook.js
+// with payload fixtures from tests/fixtures/payloads/ (claude-code only —
+// the VERIFIED payload shape).
 //
 // Exit codes (lib/cli/main.js): 0 ok · 1 runtime failure · 2 usage ·
 // 3 gate refusal, the gate code word on stderr.
@@ -75,7 +77,8 @@
 //   executing without a phase                 exit 3 NO_PHASES
 //   phase start without tests on disk         exit 3 TESTS_MISSING
 //   heavy delegate before the phase is in_progress   exit 3 PLAN_NOT_APPROVED,
-//     no run dir created, the relay never spawned
+//     no run dir created, the relay never spawned (the phase is moved out of
+//     in_progress AFTER `task add`, which needs it in_progress — M2)
 //   task accept without independent review    exit 3 REVIEW_INCOMPLETE naming
 //     the missing artifact ("independent")
 //   independent review by the implementer     exit 3 REVIEWER_NOT_INDEPENDENT
@@ -360,9 +363,9 @@ function walkToPlanFrozen(root, env) {
 // walkToPlanFrozen + executing + phase 01 registered from PHASE-01.md, with
 // the acceptance-test file on disk unless writeAcceptanceTest is false (the
 // phase-start gate test — the walk then also skips `phase start`, which would
-// hit that same gate) and the phase started (in_progress) unless startPhase
-// is false (the delegation plan-gate test).
-function walkToExecuting(root, env, { startPhase = true, writeAcceptanceTest = true } = {}) {
+// hit that same gate). The phase ends in_progress: task add (M2) and CLI/heavy
+// delegation both need that.
+function walkToExecuting(root, env, { writeAcceptanceTest = true } = {}) {
   walkToDiscussing(root, env, { answerAll: true });
   writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
   if (writeAcceptanceTest) {
@@ -372,7 +375,7 @@ function walkToExecuting(root, env, { startPhase = true, writeAcceptanceTest = t
   runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'plan approve');
   runOk(root, env, ['plan', 'freeze'], 'plan freeze');
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'e2e walk'], 'state -> executing');
-  if (startPhase && writeAcceptanceTest) runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
+  if (writeAcceptanceTest) runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
 }
 
 // Variant of tests/fixtures/contracts/valid.json written into the project.
@@ -407,21 +410,24 @@ function reviewTask(root, env, taskId, { diff = true, verify = true, independent
 
 // --- fake-relay context (the dispatch.test.js pattern) --------------------------
 
-// Copies a fake relay to <root>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs.
-function layRelay(root, key, fake) {
-  const dest = path.join(root, '.relay-fixture', 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
+// Copies a fake relay to <relayRoot>/skills/<key>-delegate/scripts/relay.mjs.
+// relayRoot must be OUTSIDE the project (RELAY_ROOT_INSIDE_PROJECT).
+function layRelay(relayRoot, key, fake) {
+  const dest = path.join(relayRoot, 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(FAKE_RELAY_DIR, `${fake}.mjs`), dest);
-  return path.join(root, '.relay-fixture');
+  return relayRoot;
 }
 
 // A fresh temp project with its own MAESTRO_HOME, the discovery fixture and a
-// MAESTRO_RELAY_ROOT holding the requested fake relays.
+// MAESTRO_RELAY_ROOT holding the requested fake relays. The relay fixture
+// lives in the temp home — outside the project, which dispatch requires (D3)
+// — and is cleaned up with the home.
 function context({ relayFor = {} } = {}) {
   const root = mkProject();
   return withHome((home, baseEnv) => {
-    let relayRoot = path.join(root, '.relay-fixture');
-    for (const [key, fake] of Object.entries(relayFor)) relayRoot = layRelay(root, key, fake);
+    const relayRoot = path.join(home, 'relay-fixture');
+    for (const [key, fake] of Object.entries(relayFor)) layRelay(relayRoot, key, fake);
     const env = { ...baseEnv, MAESTRO_DISCOVERED_FIXTURE: BASIC_FIXTURE, MAESTRO_RELAY_ROOT: relayRoot };
     return { root, home, env, run(args) { return runCli(args, { cwd: root, env }); } };
   });
@@ -675,9 +681,23 @@ test('gate: phase start without acceptance tests on disk is refused', () => {
 test('gate: heavy delegate before the phase is in_progress is refused', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
-  walkToExecuting(ctx.root, ctx.env, { startPhase: false });
+  // M2 needs the phase in_progress for `task add`, so the walk starts the
+  // phase, registers the task, and then moves the phase out of in_progress
+  // with the landed CLI (in_progress -> evidence_collected) — the delegation
+  // plan gate must refuse with no phase in_progress.
+  walkToExecuting(ctx.root, ctx.env);
   const contractFile = writeContract(ctx.root, 'contract-t1');
   addTask(ctx.root, ctx.env, contractFile);
+  const verifyLog = path.join(ctx.root, 'verify.log');
+  writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
+  const report = path.join(ctx.root, 'PHASE-REPORT-01.md');
+  writeFileIfMissing(report, PHASE_REPORT_TEXT);
+  runOk(
+    ctx.root,
+    ctx.env,
+    ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', report],
+    'phase evidence 01',
+  );
   const before = historyLines(ctx.root).length;
 
   const res = ctx.run(['-d', 'delegate', '--contract', contractFile, '--tier', 'heavy']);

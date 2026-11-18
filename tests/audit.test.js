@@ -14,7 +14,7 @@
 //                    { input: <JSON payload>, cwd: <project root>, env })
 //     The hook fires AFTER the tool ran; it appends exactly one JSON line to
 //     <proj>/.maestro/audit/changes.jsonl per call, with EXACTLY the fields
-//       { ts, tool, paths, actor, ok }
+//       { ts, tool, paths, actor, ok, sha256 }
 //       ts     present (string or number)
 //       tool   the tool name ("Write")
 //       paths  array of paths RELATIVE to the project root (payload.cwd),
@@ -23,6 +23,9 @@
 //              `git status --porcelain` output
 //       actor  "main" (no agent_id) or "subagent:<agent_id>"
 //       ok     boolean (true for post_tool_use)
+//       sha256 {<path>: sha256 of the file's content right after the call}
+//              — attribution is by CONTENT (hardening D9): one entry per
+//              recorded path
 //
 //   audit verify: `maestro audit verify` (runCli only) compares
 //   `git status --porcelain` against the paths attributed in changes.jsonl:
@@ -46,6 +49,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -55,6 +59,10 @@ const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 
 // --- helpers ---------------------------------------------------------------
+
+function contentSha256(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
 
 function runHook(host, event, payload, { cwd, env } = {}) {
   const result = spawnSync(
@@ -132,8 +140,8 @@ test("a post_tool_use hook call for a Write by a subagent appends {ts, tool, pat
     const line = JSON.parse(lines[0]);
     assert.deepStrictEqual(
       Object.keys(line).sort(),
-      ['actor', 'ok', 'paths', 'tool', 'ts'],
-      `the attribution line has exactly the fields {ts, tool, paths, actor, ok}, got ${JSON.stringify(line)}`,
+      ['actor', 'ok', 'paths', 'sha256', 'tool', 'ts'],
+      `the attribution line has exactly the fields {ts, tool, paths, actor, ok, sha256}, got ${JSON.stringify(line)}`,
     );
     assert.strictEqual(line.actor, 'subagent:agent-42', `actor must be subagent:<agent_id>, got ${line.actor}`);
     assert.strictEqual(line.tool, 'Write');
@@ -143,6 +151,17 @@ test("a post_tool_use hook call for a Write by a subagent appends {ts, tool, pat
     );
     assert.strictEqual(line.ok, true, 'ok must be true for post_tool_use');
     assert.ok(line.ts !== undefined && line.ts !== null && line.ts !== '', 'ts must be present');
+    assert.ok(
+      line.sha256 && typeof line.sha256 === 'object' && !Array.isArray(line.sha256),
+      `the line carries a sha256 map keyed by path, got ${JSON.stringify(line.sha256)}`,
+    );
+    for (const rel of line.paths) {
+      assert.strictEqual(
+        line.sha256[rel],
+        contentSha256(path.join(proj, rel)),
+        `sha256 maps ${rel} to the file's current content sha256: ${JSON.stringify(line.sha256)}`,
+      );
+    }
   });
 });
 

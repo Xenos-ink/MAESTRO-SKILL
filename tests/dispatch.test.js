@@ -77,16 +77,20 @@
 //
 //   Fake relays (tests/fixtures/fake-relay/*.mjs) honour exactly the relay CLI
 //   (--brief/--cd/--out-dir/--timeout/--read-only). Each test copies the fake
-//   it needs to <project>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs
-//   and points MAESTRO_RELAY_ROOT there — no real agent CLI is ever run.
+//   it needs to <MAESTRO_HOME>/relay-fixture/skills/<key>-delegate/scripts/
+//   relay.mjs and points MAESTRO_RELAY_ROOT there — no real agent CLI is ever
+//   run. The relay root must live OUTSIDE the project: dispatch refuses an
+//   override inside it (RELAY_ROOT_INSIDE_PROJECT, exit 3), so the fixture
+//   goes into the withHome temp home (outside the project, cleaned up with it).
 //
-// Current state: the P7 implementation (lib/commands/delegate.js,
-// lib/delegation/{tiers,dispatch}.js) is landed in this worktree and every
-// test below passes EXCEPT the phase-in_progress rule — 'heavy delegate while
-// executing but with no phase in_progress ...' fails until the implementer
-// extends the plan gate (lib/delegation/tiers.js assertPlanGate), which today
-// lets a heavy delegation through whenever the mission is executing, even with
-// no phase started.
+// Current state: the P7 implementation and the security hardening are landed
+// (lib/commands/delegate.js, lib/delegation/{tiers,dispatch}.js, lib/core/
+// phases.js): `task add` needs state executing AND the phase in_progress (M2),
+// and MAESTRO_RELAY_ROOT inside the project is refused (D3). The walks below
+// order `phase start` before `task add`, and the test that faces the plan
+// gate with a non-executing mission moves the mission to suspended AFTER
+// registering the task — with M2, a task cannot exist in state planning any
+// more, so suspended is the closest reachable non-executing state.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -139,6 +143,12 @@ const ACCEPTANCE_TEST_TEXT = [
   '});',
   '',
 ].join('\n');
+
+// Only attachments for `maestro phase evidence` (the CLI runs the phase
+// file's verification commands itself); the caller's log must merely exist
+// and the report must be non-empty.
+const CALLER_VERIFY_LOG = 'exit 0 node acceptance/phase-01.test.js\n';
+const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nDelegation gate phase report.\n';
 
 function phaseFileText(acceptancePath) {
   return [
@@ -245,33 +255,30 @@ function writeContract(root, name, patch = {}, { omitImplementer = false } = {})
   return file;
 }
 
-// Copies a fake relay to <root>/.relay-fixture/skills/<key>-delegate/scripts/relay.mjs
-// and returns the relay root for MAESTRO_RELAY_ROOT.
-function layRelay(root, key, fake) {
-  const dest = path.join(root, '.relay-fixture', 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
+// Copies a fake relay to <relayRoot>/skills/<key>-delegate/scripts/relay.mjs.
+// relayRoot must be OUTSIDE the project (RELAY_ROOT_INSIDE_PROJECT).
+function layRelay(relayRoot, key, fake) {
+  const dest = path.join(relayRoot, 'skills', `${key}-delegate`, 'scripts', 'relay.mjs');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(FAKE_RELAY_DIR, `${fake}.mjs`), dest);
-  return path.join(root, '.relay-fixture');
+  return relayRoot;
 }
 
 const runDir = (root) => path.join(root, '.maestro', 'evidence', '01', 't1', 'run');
 
 // A fresh temp project with its own MAESTRO_HOME, the discovery fixture and a
-// MAESTRO_RELAY_ROOT holding the requested fakes. ctx.run(args) runs the CLI
-// inside that project with all three env vars set.
+// MAESTRO_RELAY_ROOT holding the requested fakes. The relay fixture lives in
+// the temp home — outside the project, which dispatch requires (D3) — and is
+// cleaned up with the home. ctx.run(args) runs the CLI inside that project
+// with all three env vars set.
 function context({ relayFor = {} } = {}) {
   const root = mkProject();
   return withHome((home, baseEnv) => {
-    const relayRoot = layRelayAll(root, relayFor);
+    const relayRoot = path.join(home, 'relay-fixture');
+    for (const [key, fake] of Object.entries(relayFor)) layRelay(relayRoot, key, fake);
     const env = { ...baseEnv, MAESTRO_DISCOVERED_FIXTURE: BASIC_FIXTURE, MAESTRO_RELAY_ROOT: relayRoot };
     return { root, home, env, run(args) { return runCli(args, { cwd: root, env }); } };
   });
-}
-
-function layRelayAll(root, relayFor) {
-  let relayRoot = path.join(root, '.relay-fixture');
-  for (const [key, fake] of Object.entries(relayFor)) relayRoot = layRelay(root, key, fake);
-  return relayRoot;
 }
 
 function completeWizard(ctx, key) {
@@ -279,10 +286,10 @@ function completeWizard(ctx, key) {
 }
 
 // Lifecycle walks (the phases.test.js pattern; landed commands only). The
-// default walk leaves phase 01 in_progress — CLI and heavy delegation require
-// that; the phase-in_progress gate test passes { startPhase: false } to stop
-// right after the executing transition.
-function walkToExecuting(root, env, { startPhase = true } = {}) {
+// walk leaves phase 01 in_progress — task add and CLI/heavy delegation
+// require that (M2: task add needs the phase in_progress, delegation needs
+// plan approved|frozen, state executing AND the phase in_progress).
+function walkToExecuting(root, env) {
   const projectDir = path.join(root, '.maestro', 'project');
   runOk(root, env, ['init'], 'maestro init');
   writeFileIfMissing(path.join(projectDir, 'GOAL.md'), GOAL_TEXT);
@@ -303,20 +310,7 @@ function walkToExecuting(root, env, { startPhase = true } = {}) {
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'walk'], 'state -> executing');
   // The acceptance-test file is on disk (written above), so `phase start`
   // cannot hit TESTS_MISSING; after it, phase 01 is in_progress.
-  if (startPhase) runOk(root, env, ['phase', 'start', '01'], 'maestro phase start 01');
-}
-
-// Stops at state=planning (plan still draft): enough for `phase new` and
-// `task add`, and the heavy-tier plan gate must refuse from here.
-function walkToPlanning(root, env) {
-  const projectDir = path.join(root, '.maestro', 'project');
-  runOk(root, env, ['init'], 'maestro init');
-  writeFileIfMissing(path.join(projectDir, 'GOAL.md'), GOAL_TEXT);
-  runOk(root, env, ['state', 'transition', 'goal_defined', '--reason', 'walk'], 'state -> goal_defined');
-  runOk(root, env, ['state', 'transition', 'analyzing', '--reason', 'walk'], 'state -> analyzing');
-  runOk(root, env, ['state', 'transition', 'planning', '--reason', 'walk'], 'state -> planning');
-  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
-  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  runOk(root, env, ['phase', 'start', '01'], 'maestro phase start 01');
 }
 
 function addTask(root, env, contractFile) {
@@ -325,11 +319,18 @@ function addTask(root, env, contractFile) {
 
 // --- the plan gate ----------------------------------------------------------------
 
+// M2 makes a task impossible in state planning (task add needs state executing
+// and the phase in_progress), so the closest reachable non-executing scene is:
+// register the task while executing, then suspend the mission (every
+// non-terminal state may go to suspended). The gate under test is unchanged —
+// the plan gate refuses any mission that is not executing with an approved
+// plan before the relay is spawned — and the name keeps the original intent.
 test('heavy delegate in state planning exits 3 PLAN_NOT_APPROVED and no run dir is created', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
-  walkToPlanning(ctx.root, ctx.env);
+  walkToExecuting(ctx.root, ctx.env);
   addTask(ctx.root, ctx.env, writeContract(ctx.root, 'contract-heavy'));
+  runOk(ctx.root, ctx.env, ['state', 'transition', 'suspended', '--reason', 'walk'], 'state -> suspended');
   const res = ctx.run(['-d', 'delegate', '--contract', path.join(ctx.root, 'contract-heavy.json'), '--tier', 'heavy']);
   assertGateRefusal(res, 'PLAN_NOT_APPROVED');
   assert.strictEqual(fs.existsSync(runDir(ctx.root)), false, 'no run dir is created for the refused dispatch');
@@ -339,12 +340,25 @@ test('heavy delegate in state planning exits 3 PLAN_NOT_APPROVED and no run dir 
 
 // --- the phase-in_progress part of the plan gate -------------------------------------
 
+// `task add` needs the phase in_progress (M2), so the walk starts the phase
+// first, registers the task, and then moves the phase out of in_progress with
+// the landed CLI (in_progress -> evidence_collected) before delegating.
 test('heavy delegate while executing but with no phase in_progress exits 3 PLAN_NOT_APPROVED and creates no run dir', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
-  walkToExecuting(ctx.root, ctx.env, { startPhase: false });
+  walkToExecuting(ctx.root, ctx.env);
   const contractFile = writeContract(ctx.root, 'contract-no-phase');
   addTask(ctx.root, ctx.env, contractFile);
+  const verifyLog = path.join(ctx.root, 'verify.log');
+  fs.writeFileSync(verifyLog, CALLER_VERIFY_LOG);
+  const report = path.join(ctx.root, 'PHASE-REPORT-01.md');
+  fs.writeFileSync(report, PHASE_REPORT_TEXT);
+  runOk(
+    ctx.root,
+    ctx.env,
+    ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', report],
+    'maestro phase evidence 01',
+  );
   const res = ctx.run(['-d', 'delegate', '--contract', contractFile, '--tier', 'heavy']);
   assertGateRefusal(res, 'PLAN_NOT_APPROVED');
   assert.strictEqual(fs.existsSync(runDir(ctx.root)), false, 'no run dir is created for the refused dispatch');
