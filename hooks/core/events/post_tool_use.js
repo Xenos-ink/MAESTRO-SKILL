@@ -2,8 +2,10 @@
 
 // P9 — post_tool_use / post_tool_use_failure: one attribution line in
 // .maestro/audit/changes.jsonl per write or shell tool call (§6.7, §6.9
-// layer 3): {ts, tool, paths, actor: main | subagent:<agent_id>, ok}.
-// Other tools leave no line. Never blocks; errors fail open.
+// layer 3): {ts, tool, paths, actor, ok}; actor is guard.resolveActor's
+// main | subagent:<agent_id> | cli:<engine>:<run_id> (a CLI implementer whose
+// MAESTRO_EXECUTOR_TOKEN matches an active run). Other tools leave no line.
+// Never blocks; errors fail open.
 
 const audit = require('../../../lib/core/audit.js');
 const guard = require('../guard.js');
@@ -18,11 +20,10 @@ function run(ctx) {
   } catch {
     changed = []; // malformed tool_input: still record that the tool ran
   }
-  const agentId = typeof payload.agent_id === 'string' && payload.agent_id !== '' ? payload.agent_id : null;
   audit.appendChange(root, {
     tool: payload.tool_name,
     paths: changed,
-    actor: agentId ? `subagent:${agentId}` : 'main',
+    actor: guard.resolveActor(payload, root, ctx.env).label,
     ok: ctx.event !== 'post_tool_use_failure',
   });
   return { decision: 'allow' };

@@ -102,10 +102,24 @@ limitation). A previous run is kept as `run-<id>-previous`.
   engine, then delegate again. Switch engine only if the user's preference allows it (for
   example "no other CLI unless the current one fails").
 
-ASSUMPTION, to be checked live: a CLI implementer runs its own host session in the project.
-If MAESTRO hooks for that same host are installed in the project, the guard sees that
-session as a main agent (no subagent id) and may deny its product writes with
-`MAIN_AGENT_PRODUCT_WRITE`. If a dispatch fails that way, report it to the owner. Do not set
+Executor identity. A CLI implementer runs its own host session in the project, so if
+MAESTRO hooks for that host are installed there, its tool calls reach the guard with no
+subagent id. To tell it apart from you, each dispatch creates a random run token (128 bits).
+Before the relay starts, the CLI adds a record `{token, run_id, engine, task_id, phase,
+started_at}` to `.maestro/session/active-runs.json`; the relay, the implementer and every hook
+process it spawns inherit the token as `MAESTRO_EXECUTOR_TOKEN`. When the relay returns
+(completed, failed or interrupted) the record is removed. The guard treats a call whose token
+matches a record as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
+(`CLI_ONLY_FILE`), and product writes are allowed only while the mission is `executing` and
+that run's phase is `in_progress` (otherwise `PLAN_NOT_APPROVED`). The audit line carries
+the same actor. A token that matches no record is ignored, the call is judged as the main
+agent, and `EXECUTOR_TOKEN_UNKNOWN` is logged to `.maestro/audit/guard.log`. The token is
+never printed, and never written to the brief or the run evidence; you never see it.
+`active-runs.json` is a CLI-only file.
+
+The limit: the token lives in the implementer's process environment for the run, so any
+tool or process inside that implementer can act as the executor. It separates you from the
+implementer; it does not separate the implementer from its own tools. Do not set
 `MAESTRO_ALLOW_MAIN_WRITE` yourself; it is the owner's escape hatch.
 
 ## Small units

@@ -6,8 +6,15 @@
 //   (MAIN_AGENT_PRODUCT_WRITE). Inside .maestro/ writes are allowed except the
 //   CLI-only files of §6.4 (CLI_ONLY_FILE). `maestro hooks remove` from a
 //   session is denied (HOOK_SELF_REMOVE). Unrecognised shell commands pass.
-//   Subagent context (agent_id): product writes only when the plan gate
-//   allows them (subagentProductWriteAllowed), else PLAN_NOT_APPROVED.
+//   The actor is resolved once (resolveActor): subagent:<agent_id> when the
+//   payload carries agent_id; else cli:<engine>:<run_id> when
+//   MAESTRO_EXECUTOR_TOKEN matches a run in .maestro/session/active-runs.json
+//   (a CLI implementer launched by `maestro delegate`); else main (an
+//   unmatched token is ignored and logged EXECUTOR_TOKEN_UNKNOWN by the caller).
+//   CLI-only files are denied to every actor. Subagents and executors share
+//   the product-write rule (productWriteAllowed): lifecycle executing AND a
+//   phase in_progress (for an executor, the phase of its run), else
+//   PLAN_NOT_APPROVED.
 //   Owner escape MAESTRO_ALLOW_MAIN_WRITE=1 lifts MAIN_AGENT_PRODUCT_WRITE only.
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
 // escape is appended to <root>/.maestro/audit/guard.log by the caller.
@@ -17,7 +24,7 @@ const path = require('node:path');
 const { appendJsonl } = require('../../lib/core/fsx.js');
 const paths = require('../../lib/core/paths.js');
 const state = require('../../lib/core/state.js');
-const { projectRelative } = require('../../lib/core/audit.js');
+const { projectRelative, findActiveRun } = require('../../lib/core/audit.js');
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
@@ -32,6 +39,7 @@ const CLI_ONLY_FILES = [
   'project/decisions.jsonl',
   'project/memory.json',
   'session/current.json',
+  'session/active-runs.json',
 ];
 const CLI_ONLY_DIRS = ['archive/', 'audit/'];
 
@@ -206,13 +214,17 @@ function classify(root, abs) {
   return 'maestro';
 }
 
-// Plan gate for subagent product writes (§6.3 Planning row, §6.9). The
-// lifecycle must be `executing` AND a phase must be `in_progress` (P4 status
-// file .maestro/project/phases.json).
-function subagentProductWriteAllowed(root) {
+// Plan gate for subagent and executor product writes (§6.3 Planning row,
+// §6.9). The lifecycle must be `executing` AND a phase must be `in_progress`
+// (P4 status file .maestro/project/phases.json): any phase for a subagent,
+// phase `phaseId` for an executor.
+function productWriteAllowed(root, phaseId) {
   try {
-    const { anyInProgress } = require('../../lib/core/phases.js');
-    return state.load(root).state.state === 'executing' && anyInProgress(root);
+    const phases = require('../../lib/core/phases.js');
+    if (state.load(root).state.state !== 'executing') return false;
+    if (phaseId === undefined) return phases.anyInProgress(root);
+    const phase = phases.load(root).phases[phaseId];
+    return Boolean(phase) && phase.status === 'in_progress';
   } catch {
     return false; // no project, unreadable or tampered state: fail closed
   }
@@ -222,16 +234,37 @@ function subagentId(payload) {
   return typeof payload.agent_id === 'string' && payload.agent_id !== '' ? payload.agent_id : null;
 }
 
+// Who made the call:
+//   {kind: 'subagent', label: 'subagent:<id>', id}
+//   {kind: 'executor', label: 'cli:<engine>:<run_id>', run}
+//   {kind: 'main', label: 'main', tokenUnknown?: true}
+function resolveActor(payload, root, env = process.env) {
+  const agentId = subagentId(payload);
+  if (agentId) return { kind: 'subagent', label: `subagent:${agentId}`, id: agentId };
+  const token = env.MAESTRO_EXECUTOR_TOKEN;
+  if (typeof token !== 'string' || token === '') return { kind: 'main', label: 'main' };
+  const run = findActiveRun(root, token);
+  if (run) return { kind: 'executor', label: `cli:${run.engine}:${run.run_id}`, run };
+  return { kind: 'main', label: 'main', tokenUnknown: true };
+}
+
 function deny(code, message, labels) {
   return { decision: 'deny', code, reason: `${code}: ${message}`, targets: labels };
 }
 
 // The guard verdict for a PreToolUse payload:
-//   {decision: 'allow' | 'deny', code?, reason?, escape?, targets?}
+//   {decision: 'allow' | 'deny', code?, reason?, escape?, targets?, actor?}
+// actor (resolveActor) is set for every write or shell tool call.
 // Throws on a malformed payload (the caller fails closed).
 function evaluate(payload, root, env = process.env) {
   const tool = payload.tool_name;
   if (toolClass(tool) === null) return { decision: 'allow' };
+  const actor = resolveActor(payload, root, env);
+  const verdict = judge(payload, root, env, actor);
+  return { ...verdict, actor };
+}
+
+function judge(payload, root, env, actor) {
   const { selfRemove, targets } = collectTargets(payload, root);
   if (selfRemove) {
     return deny('HOOK_SELF_REMOVE', '`maestro hooks remove` must be run by the owner from their own terminal, not from an agent session.', []);
@@ -244,12 +277,13 @@ function evaluate(payload, root, env = process.env) {
   const product = kinds.filter((t) => t.kind === 'product').map((t) => t.label);
   if (product.length === 0) return { decision: 'allow' };
 
-  const agentId = subagentId(payload);
-  if (agentId) {
-    if (subagentProductWriteAllowed(root)) return { decision: 'allow' };
+  if (actor.kind === 'subagent' || actor.kind === 'executor') {
+    const phaseId = actor.kind === 'executor' ? String(actor.run.phase) : undefined;
+    if (productWriteAllowed(root, phaseId)) return { decision: 'allow' };
+    const when = phaseId === undefined ? 'a phase is in_progress' : `phase ${phaseId} is in_progress`;
     return deny(
       'PLAN_NOT_APPROVED',
-      `subagent ${agentId} may write product files (${product.join(', ')}) only while the lifecycle state is executing; see \`maestro status\`.`,
+      `${actor.label} may write product files (${product.join(', ')}) only while the lifecycle state is executing and ${when}; see \`maestro status\`.`,
       product,
     );
   }
@@ -278,7 +312,8 @@ module.exports = {
   collectTargets,
   targetPaths,
   classify,
-  subagentProductWriteAllowed,
+  productWriteAllowed,
+  resolveActor,
   evaluate,
   guardLogPath,
   logGuard,

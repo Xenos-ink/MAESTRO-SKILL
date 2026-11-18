@@ -20,7 +20,8 @@ only layer on a host without hooks.
   never blocked.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
-  `project/memory.json`, `session/current.json`, `archive/`, `audit/`): `CLI_ONLY_FILE`.
+  `project/memory.json`, `session/current.json`, `session/active-runs.json`, `archive/`,
+  `audit/`): `CLI_ONLY_FILE`.
 - Shell heuristics deny `>` and `>>` redirects, `tee`, `sed -i`, `Set-Content`, `Out-File`,
   `Add-Content`, `cp`, `mv`, `rm`, `Copy-Item`, `Move-Item`, `Remove-Item` with a
   non-`.maestro` target, `git apply`, `git restore`, `git checkout --`, and
@@ -28,6 +29,11 @@ only layer on a host without hooks.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
+- CLI executor context (`MAESTRO_EXECUTOR_TOKEN` matches a run in
+  `.maestro/session/active-runs.json`, set by `maestro delegate` for the relay it runs): the
+  actor is `cli:<engine>:<run_id>`; product writes follow the subagent rule, with the phase
+  of that run. A token that matches no run is ignored (judged as the main agent) and logged
+  as `EXECUTOR_TOKEN_UNKNOWN`. See [delegation-tiers.md](delegation-tiers.md).
 - A guard error on a write or shell tool denies the call (`GUARD_ERROR`, fail-closed).
 - Owner controls, never yours to use: `MAESTRO_ALLOW_MAIN_WRITE=1` lifts
   `MAIN_AGENT_PRODUCT_WRITE` (each use allowed and logged); `MAESTRO_HOOK_DISABLE=1` turns
@@ -42,7 +48,8 @@ you, the answer is a delegation, never a workaround.
 Every change is attributed to its executor.
 
 - PostToolUse and PostToolUseFailure write `{ts, tool, paths, actor, ok}` to
-  `.maestro/audit/changes.jsonl`, with actor `main` or `subagent:<id>`.
+  `.maestro/audit/changes.jsonl`, with actor `main`, `subagent:<id>`, or
+  `cli:<engine>:<run_id>` for a CLI implementer carrying a valid run token.
 - A CLI delegation appends its `touchedFiles` with actor `cli:<key>:<run-id>`, and
   `run/dispatch.json` records git HEAD before and after.
 - `maestro audit` shows the last 20 lines; `maestro audit verify` compares
@@ -88,9 +95,11 @@ everyone as the main agent, so native subagents there are denied product writes 
 the deny says `MAIN_AGENT_PRODUCT_WRITE`. If you see that, tell the owner: heavy work then
 needs CLI delegation (`-d`) or the owner's decision on the hooks.
 
-A CLI implementer runs its own session in the project. If hooks for its own host are
-installed there, the guard may treat that session as a main agent and deny its writes
-(assumption until checked live).
+The executor run token is not a sandbox. A CLI implementer is recognized by the
+`MAESTRO_EXECUTOR_TOKEN` in its process environment, so any tool or process inside that
+implementer can act as the executor while its run is active. The main agent never sees the
+token (it is not printed, nor written to the brief or the evidence), but this separates the
+main agent from the implementer, not the implementer from its own tools.
 
 Hook prevention is not a sandbox. Hooks cannot stop every write: shell, MCP and
 unmonitored tools can still change files. Real prevention needs a sandbox or OS
