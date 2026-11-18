@@ -84,7 +84,7 @@ with `npm test`.
 | Review | no acceptance without the actual diff, verification run by the main agent and an independent review; the reviewer cannot be the implementer | `tests/review.test.js` |
 | Memory | simulated compaction then restore returns the nine items unchanged; scopes and promotion | `tests/archive.test.js`, `tests/hook-events.test.js`, `tests/memory.test.js` |
 | Hooks | PreCompact writes the archive and verifies its hash; a write failure is reported | `tests/hook-events.test.js`, `tests/archive.test.js`, `tests/install.test.js` |
-| History | every state transition adds one line to the log; an illegal transition is refused; tampering is detected | `tests/state.test.js` |
+| History | every state transition adds one line to the log; an illegal transition is refused; a hand edit of the state or history is detected (not code that recomputes the hashes) | `tests/state.test.js` |
 | Security | a main-agent write to a product file is denied; a write under `.maestro/` is allowed; unattributed changes are listed | `tests/guard.test.js`, `tests/audit.test.js` |
 | Context | executor output is stored in files and only a summary plus references enters the context | `tests/dispatch.test.js`, `tests/evidence.test.js` |
 
@@ -120,9 +120,11 @@ delegate-skills hashes are checked by `tests/delegates-vendor.test.js` and
 - On hosts that do not mark subagents in the hook payload the guard treats every agent as
   the main agent.
 - `maestro hooks install --advisory` is recorded but the guard does not read it yet.
-- The CLI does not gate `final_audit -> reporting` or `reporting -> archived`; the doctrine
-  makes the agent check the audit and the report. After the plan freeze no phase can be
-  added, so a final-audit finding that needs code goes back to you.
+- The CLI gates `final_audit -> reporting` (a recorded final audit with 0 open critical
+  findings) and `reporting -> archived` (a non-empty FINAL-REPORT.md), but it cannot judge
+  their content: the open-critical count is declared when the audit is recorded, so the
+  doctrine makes the agent check the audit and the report. After the plan freeze no phase
+  can be added, so a final-audit finding that needs code goes back to you.
 - Live runs on Claude Code, Kimi and ZCode are a separate integration step; until they are
   recorded, every host is contract-tested only, except the Kimi finding above.
 

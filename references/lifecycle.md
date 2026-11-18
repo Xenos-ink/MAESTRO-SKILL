@@ -48,8 +48,11 @@ plan_approved -> planning, final_audit -> executing. Everything else is refused 
 - New project: `maestro init`, then `maestro` with the user's flags.
 - Existing mission: hooks inject the status or the restore; without them run
   `maestro restore` and `maestro status`. Continue from the recorded step.
-- Every command first verifies the history hash chain; `TAMPER_DETECTED` (exit 3) means
-  `state.json` or `history.jsonl` was edited by hand. Stop and tell the owner.
+- Every command first verifies the history hash chain and `phases.json` against the sha256
+  its last CLI write recorded; `TAMPER_DETECTED` (exit 3) means `state.json`,
+  `history.jsonl` or `phases.json` was edited by hand. Stop and tell the owner. The check
+  catches hand edits, not code that recomputes the hashes
+  ([integrity-limits.md](integrity-limits.md)).
 
 ### 2. Define goal and constraints, before anything
 
@@ -117,9 +120,11 @@ Not approved: `maestro state transition questions_open`, then
 
 ### 8. Freeze the final plan
 
-`maestro plan freeze`. It records the sha256 of PLAN.md and of every PHASE-NN.md. A
-changed plan after this needs a new approval and is out of reach of the CLI once executing
-(see Known gaps).
+`maestro plan freeze`. It records the sha256 of PLAN.md and of every PHASE-NN.md; the move
+to executing, `maestro phase start`, `maestro phase evidence` and `maestro phase close`
+refuse a changed, added or removed plan file with `PLAN_CHANGED_AFTER_FREEZE`. A changed
+plan after this needs a new approval and is out of reach of the CLI once executing (see
+Known gaps).
 
 ### 9. Enter execution
 
@@ -139,9 +144,14 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
    `maestro review independent <task-id> --reviewer <id> --report <file>`.
 6. `maestro task accept <task-id>`, or `maestro task rework <task-id> --reason "..."` and
    delegate again.
-7. All tasks accepted: run the phase verification commands yourself, write the verify log
-   and the PHASE-REPORT, `maestro phase evidence NN --verify-log <f> --report <f>`,
-   `maestro phase close NN`.
+7. All tasks accepted: write the PHASE-REPORT, then
+   `maestro phase evidence NN --verify-log <f> --report <f>`. The CLI runs the PHASE file's
+   "Verification commands" itself and stores that log as `.maestro/evidence/NN/verify.log`,
+   the only log the gate reads; any non-zero exit refuses `VERIFY_FAILED` and records no
+   evidence. The `--verify-log` you pass is still required but kept only as the attachment
+   `verify.caller.log`. Then `maestro phase close NN`: it needs at least one task registered
+   for the phase (`NO_TASKS`) and every one of them accepted (`EVIDENCE_MISSING`), so a phase
+   never closes with zero accepted tasks.
 
 ### 17. All phases done?
 
