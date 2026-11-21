@@ -46,14 +46,43 @@ function mkProject() {
   return dir;
 }
 
+// The in-session env markers of lib/commands/hooks.js (SESSION_MARKERS
+// there): the CLI refuses `hooks remove`, `hooks restore` and `hooks install
+// --advisory` when any is non-empty (OWNER_TERMINAL_REQUIRED). The suite is
+// often run from inside an agent session, so withHome and runCli strip them
+// from the child environment by default; an explicit value set on top of the
+// env they hand out still wins (tests/hardening3.test.js sets CLAUDECODE=1
+// on purpose).
+const SESSION_MARKERS = new Set([
+  'CLAUDECODE',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CODEX_SANDBOX',
+  'CODEX_THREAD_ID',
+  'KIMI_SESSION_ID',
+  'ZCODE_SESSION',
+  'OPENCODE',
+  'MAESTRO_EXECUTOR_TOKEN',
+]);
+
+// env minus every session marker (case-insensitive: Windows env names are).
+function ownerTerminalEnv(env) {
+  const out = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (!SESSION_MARKERS.has(key.toUpperCase())) out[key] = value;
+  }
+  return out;
+}
+
 // Run fn(home, env) with a fresh temp dir as MAESTRO_HOME; returns fn's value.
+// env is process.env minus the session markers plus MAESTRO_HOME.
 function withHome(fn) {
   const home = makeTempDir('home');
-  const env = { ...process.env, MAESTRO_HOME: home };
+  const env = { ...ownerTerminalEnv(process.env), MAESTRO_HOME: home };
   return fn(home, env);
 }
 
 // Spawn `node <repo>/bin/maestro.js ...args` with spawnSync and no shell.
+// The child env is process.env minus the session markers, overridden by env.
 // Returns {status, stdout, stderr} (strings). With bin/maestro.js missing,
 // node itself exits non-zero, so a missing bin is reported as a failure.
 function runCli(args, { cwd, env, input } = {}) {
@@ -63,7 +92,7 @@ function runCli(args, { cwd, env, input } = {}) {
     [bin, ...args],
     {
       cwd,
-      env: env === undefined ? process.env : { ...process.env, ...env },
+      env: { ...ownerTerminalEnv(process.env), ...env },
       input,
       encoding: 'utf8',
     },
