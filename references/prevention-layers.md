@@ -16,9 +16,10 @@ only layer on a host without hooks.
 pre_tool_use hook.
 
 - Guarded tools: Write, Edit, MultiEdit, NotebookEdit, ApplyPatch/apply_patch, an `mcp__*`
-  tool whose name carries a write verb, any other tool whose name contains write, edit,
-  patch, replace, create, delete, remove, move, rename, insert or append AND whose input
-  names a path, and the shell tools. Read tools are never blocked.
+  tool whose name contains a write verb anywhere (a case-insensitive substring, so
+  `fileWrite`, `overwrite_file` and `writeFile` all count), any other tool whose name
+  contains write, edit, patch, replace, create, delete, remove, move, rename, insert or
+  append AND whose input names a path, and the shell tools. Read tools are never blocked.
 - Targets: every `path`, `file_path`, `source`, `destination`, `target` or `files[]` value
   at any depth of the tool input (a move or rename checks its source and its destination);
   for a patch, every `*** Add|Update|Delete File:` and `*** Move to:` line of the Codex
@@ -34,32 +35,81 @@ pre_tool_use hook.
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
   `project/memory.json`, `project/phases.json`, `session/current.json`,
   `session/active-runs.json`, everything under `archive/`, `audit/` and `host/`, and the raw
-  relay output `evidence/<phase>/<task>/run/`): `CLI_ONLY_FILE`, for every actor.
-- Shell heuristics. The command is lexed (quotes removed, so `re''move` is `remove`; text
-  inside quotes and heredoc bodies is not read as redirects) and each simple command is
-  checked. Denied with a non-`.maestro` target:
+  relay output: every `run*` directory under `evidence/` at any depth, so `run/` and the
+  renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
+- Hard links (every actor): a Write/Edit-class target is resolved with
+  `fs.realpathSync.native`; when it is an existing file with more than one hard link the
+  call is denied with `HARDLINK_TARGET`, even when every link is inside `.maestro/` (that
+  cannot be proven cheaply). A hard link under `.maestro/` to a product file would
+  otherwise let the Write tool change product code.
+- Shell heuristics. The shell scan protects the main agent, so it over-approximates: a
+  false denial of an unusual harmless command is preferred to a missed write. Two passes
+  read the same tables:
+  - the segment pass lexes the command (quotes removed, so `re''move` is `remove`; heredoc
+    bodies skipped) and checks each simple command;
+  - the raw pass, run on every main-agent shell command, deletes every quote, backtick and
+    caret, does not skip heredoc bodies, and checks the text again. No lexer state
+    (quotes, comments, heredocs, escapes) can hide text from it: `# it's⏎echo x > f`,
+    `echo it\'s; echo x > f`, `true # <<EOF⏎…`, `` echo `"; sc f x `` are all denied.
+    The raw pass reads redirects and write commands inside quotes, comments and heredoc
+    bodies too, so `echo "a > b"`, `git commit -m "fix; rm old"` or
+    `node -e "[1].map(x => x)"` are denied.
+
+  `; & | ( ) { }` and newlines separate commands (script blocks `&{…}`, `.{…}`, `%{…}` are
+  scanned inside), and `$x = <command>` is read as `<command>`. Denied with a
+  non-`.maestro` target:
   - redirects `>`, `>>`, `>|`, `&>`, `<>`, `>&file`, `N>`, `*>`, also glued to a word
     (`x=>f`, `a->f`); `2>&1`, `/dev/null`, `NUL` and `$null` are not targets;
-  - `tee`, `sed -i`, `truncate`, `dd of=<f>`, `install <src> <dst>` (and `-t <dir>`),
-    `rm`, `cp` (destination, or the `-t <dir>`), `mv` (source and destination);
-  - `Set-Content`, `Add-Content`, `Out-File`, `Set-Item`, `New-Item`, `Remove-Item`,
+  - `tee`, `sed -i` (also `--in-place` and its abbreviations such as `--in-pl`),
+    `truncate`, `dd of=<f>`, `install <src> <dst>` (and `-t <dir>`), `rm`, `cp`
+    (destination, or the `-t <dir>`), `mv` (source and destination), `ln` (both ends);
+    GNU options are also read in a cluster (`-vt <dir>`, `-Dt <dir>`, `-tDIR`) and as an
+    abbreviated long option (`--targ=<dir>`);
+  - `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `Set-Item`, `Remove-Item`,
     `Copy-Item` (destination), `Move-Item` and `Rename-Item` (source and destination), with
-    parameters matched by prefix (`-Pa`, `-Dest`, `-Path:x`) and comma-separated path lists
-    split; the aliases `sc`, `ac`, `copy`, `cpi`, `del`, `erase`, `ren`, `mi`, `move`,
-    `ni`, `si` behave like their full names;
+    the path parameters `-Path`, `-LiteralPath`, `-PSPath`, `-LP`, `-FilePath`,
+    `-Destination` matched by prefix (`-Pa`, `-Dest`) and in the colon form
+    (`-PSPath:x`), and comma-separated path lists split; the aliases `sc`, `ac`, `copy`,
+    `cpi`, `del`, `erase`, `ri`, `ren`, `rni`, `mi`, `move`, `ni`, `si` behave like their
+    full names, and `cp`, `mv`, `rm` are read under both the GNU and the PowerShell rule
+    (`cp -Destination f -Path x` is denied);
+  - `New-Item`: `-Path` (or the first positional) joined with `-Name` (`-Path .maestro\notes
+    -Name ..\..\src\x.js` is `src\x.js`), or `-Name` alone; with `-ItemType
+    HardLink|SymbolicLink|Junction` also `-Value`/`-Target`, so a link is a write to both
+    ends. For `-ItemType File`, `-Value` is content, not a target;
+  - link creation: `mklink` (`/H`, `/J`, `/D` are switches; both ends are targets),
+    `ln`, `fsutil hardlink create <new> <existing>`: denied when either end is a product
+    path, so `cmd /c "mklink /J .maestro\j src && …"` is denied;
   - `git apply`, `git restore`, `git checkout --`, `git checkout <ref>`,
     `git switch <ref>` (also with `-f`/`--force`), `git reset --hard|--merge|--keep`, and
     `git stash` except `stash list|show`, also after the global options `-C <dir>`,
-    `-c k=v`, `--git-dir`, `--work-tree`; `git checkout -b <new>` and `git switch -c <new>`
+    `-c k=v`, `--git-dir`, `--work-tree`, `--namespace`, `--config-env`,
+    `--super-prefix`, `--attr-source`; `git checkout -b <new>` and `git switch -c <new>`
     without a start point only create a branch and are allowed;
-  - the inner command of `sh -c '...'`, `bash -c '...'` (any `-…c` cluster such as `-lc`),
-    `cmd /c "..."` and `powershell|pwsh -c|-Command "..."` is scanned with these same rules.
-- `maestro hooks remove`, `maestro hooks restore` and `maestro hooks install --advisory`
-  are denied in a session (`HOOK_SELF_REMOVE`), whatever the quoting
-  (`hooks "remove"`, `re''move`) and whether maestro is invoked as `maestro`,
-  `node <path>/bin/maestro.js` or an unresolved variable (`& $m hooks remove` fails
-  closed). `hooks status`, `hooks install` and `hooks install --dry-run` stay allowed.
+  - wrappers, whose inner command is scanned with these same rules: `sh|bash -c '...'`
+    (any `-…c` cluster such as `-lc`; `--` and other options after it are skipped),
+    `cmd /c|/k|/r "..."` (also glued: `cmd /c"..."`), `powershell|pwsh -c|-Command|/c
+    "..."`, and `powershell|pwsh -EncodedCommand|-enc|-e|-ec <base64>`, which is decoded
+    (UTF-16LE) and scanned; an undecodable value is denied.
+- A Codex command array (`["cp", ".maestro/it's.js", "src/app.js"]`) is scanned as a
+  shell-quoted join (an element with whitespace or a shell metacharacter is
+  double-quoted), never a bare join, so an apostrophe in an element cannot hide the rest.
+- Hook management in a session is an allowlist: only `maestro hooks status` and
+  `maestro hooks install` (any options except `--advisory`, e.g. `--host <id>`,
+  `--dry-run`), as the whole command, are allowed. Any other command whose normalized text
+  (quotes, backticks, carets and backslash escapes removed) contains the word `hooks`
+  together with a maestro invocation (`maestro`, `node <path>/bin/maestro.js`), a variable
+  (`$a`, `%A%`) or `xargs` is denied (`HOOK_SELF_REMOVE`), for every actor:
+  `hooks re\move`, ``hooks re`move``, `cmd /c maestro hooks re^move`,
+  `a=remove; maestro hooks $a`, `echo remove | xargs maestro hooks`,
+  `maestro hooks $(echo remove)`, `& $m hooks remove`, and also a harmless
+  `cd x && maestro hooks status` or `git diff $(…) -- hooks`.
 - An unrecognized shell command is allowed.
+- False denials. Because of the over-approximation you may be denied an unusual but
+  harmless shell command (a commit message or `--reason` text holding `;` or `>`, an inline
+  script with `=>` or `>`, a `hooks` path next to a `$(…)`). Do not rephrase it to slip
+  past the scan: use a read-only command, the Read/Grep tools, the Write tool for files
+  under `.maestro/`, or delegate the step.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
@@ -112,17 +162,28 @@ Every change is attributed to its executor.
 These are the known ways around the layers. Each one is real; none is fixed by wording.
 
 The shell scan is a heuristic. It recognizes the write forms listed above only; renamed
-binaries or aliases you define, interpreters (`node -e`, `python -c`, `perl -e`), `touch`,
-`mkdir`, scripts that write files, `find -exec`/`xargs`, other wrappers (`zsh -c`,
-`powershell -EncodedCommand`, `powershell` without `-c`/`-Command`), and git commands that
-rewrite files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`, `revert`,
-`clean`, `rm`, `mv`, `am`) get through and are caught, if at all, by `maestro audit verify`
-later. It does not follow `cd` or expand variables: a relative target is resolved against
-the session directory, so such a command is judged by the spelling it carries.
+binaries or aliases you define, interpreters (`node -e`, `python -c`, `perl -e`,
+`[IO.File]::WriteAllText`), `touch`, `mkdir`, scripts that write files,
+`find -exec`/`xargs` (except together with `hooks`), other wrappers (`zsh -c`, `eval`,
+`iex`, `bash <<< '...'`, `echo '...' | bash`, `powershell` without `-c`/`-Command`/
+`-EncodedCommand`, `-File`), `sed 's/x/y/w f'`, `patch`, and git commands that rewrite
+files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`, `revert`, `clean`,
+`rm`, `mv`, `am`, `checkout-index`, `update-index`, an alias defined with `-c alias.x=`)
+get through and are caught, if at all, by `maestro audit verify` later. It does not
+follow `cd` or expand variables or command substitutions: a relative target is resolved
+against the session directory, so such a command (`D=..; echo x > .maestro/$D/src/a.js`)
+is judged by the spelling it carries. The raw pass runs for the main agent only; a
+subagent or CLI executor gets the segment pass, which a comment or an escaped quote can
+still desynchronize. Hard links are checked for Write/Edit-class targets only: a shell
+command that writes through an existing link under `.maestro/` is judged by the name it
+carries, and a link created by an interpreter is not seen until a Write/Edit touches it.
 
-MCP write verbs outside the guard regex get through. An `mcp__*` tool is treated as a write
-only when its name contains a known verb (write, edit, create, update, delete, remove, move,
-rename, patch, insert, replace, append, upload, apply, save); any other name is allowed.
+MCP write verbs outside the guard list get through. An `mcp__*` tool is treated as a write
+only when its name contains a known verb as a substring (write, edit, create, update,
+delete, remove, move, rename, patch, insert, replace, append, upload, apply, save); any
+other name (`put_file`, `copy_file`) is allowed. Because it is a substring, a read tool
+whose name merely contains a verb (`get_credits` contains `edit`) is guarded too and may
+be denied.
 Another tool is guarded only when its name contains write, edit, patch, replace, create,
 delete, remove, move, rename, insert or append and its input names a path under one of the
 keys above; a tool that names its file under another key (`uri`, `filename`, …) gets
