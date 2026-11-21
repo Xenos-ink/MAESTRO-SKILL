@@ -43,7 +43,7 @@ function parsePayload(raw) {
 function rootOf(payload) {
   const paths = require('../../lib/core/paths.js');
   const cwd = payload && typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd();
-  return paths.projectRoot(cwd);
+  return paths.hookProjectRoot(cwd); // outermost .maestro ancestor (R8)
 }
 
 function loadHandler(event) {

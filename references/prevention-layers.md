@@ -30,10 +30,14 @@ pre_tool_use hook.
   is case-insensitive on Windows. The raw and the normalized spelling are both classified
   and the stricter verdict wins.
 - Main context (no subagent id in the payload): a target outside `.maestro/` is denied with
-  `MAIN_AGENT_PRODUCT_WRITE`.
+  `MAIN_AGENT_PRODUCT_WRITE`. The `.maestro/` boundary is the project root's own
+  `.maestro/` only: the hooks take the outermost ancestor of the session directory that
+  has a `.maestro/` as the project root, so a nested `src/.maestro/` (even with the session
+  directory inside `src/`) is product code.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
-  `project/memory.json`, `project/phases.json`, `session/current.json`,
+  `project/memory.json`, `project/phases.json`, `project/audit-ignore` (what the audit's
+  content snapshot skips is the owner's call), `session/current.json`,
   `session/active-runs.json`, everything under `archive/`, `audit/` and `host/`, and the raw
   relay output: every `run*` directory under `evidence/` at any depth, so `run/` and the
   renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
@@ -41,7 +45,9 @@ pre_tool_use hook.
   `fs.realpathSync.native`; when it is an existing file with more than one hard link the
   call is denied with `HARDLINK_TARGET`, even when every link is inside `.maestro/` (that
   cannot be proven cheaply). A hard link under `.maestro/` to a product file would
-  otherwise let the Write tool change product code.
+  otherwise let the Write tool change product code. A shell write (redirect, `tee`, `cp`
+  destination, …) whose target is under `.maestro/` and is an existing file with more than
+  one hard link is denied the same way.
 - Shell heuristics. The shell scan protects the main agent, so it over-approximates: a
   false denial of an unusual harmless command is preferred to a missed write. Two passes
   read the same tables:
@@ -78,8 +84,10 @@ pre_tool_use hook.
     HardLink|SymbolicLink|Junction` also `-Value`/`-Target`, so a link is a write to both
     ends. For `-ItemType File`, `-Value` is content, not a target;
   - link creation: `mklink` (`/H`, `/J`, `/D` are switches; both ends are targets),
-    `ln`, `fsutil hardlink create <new> <existing>`: denied when either end is a product
-    path, so `cmd /c "mklink /J .maestro\j src && …"` is denied;
+    `ln`, `fsutil hardlink create <new> <existing>`, `cp -l`, `cp --link` and any `cp`
+    option cluster holding `l` (`cp -al`): denied when either end is a product path, so
+    `cmd /c "mklink /J .maestro\j src && …"` and `cp -l src/app.js .maestro/notes/x` are
+    denied;
   - `git apply`, `git restore`, `git checkout --`, `git checkout <ref>`,
     `git switch <ref>` (also with `-f`/`--force`), `git reset --hard|--merge|--keep`, and
     `git stash` except `stash list|show`, also after the global options `-C <dir>`,
@@ -104,12 +112,48 @@ pre_tool_use hook.
   `a=remove; maestro hooks $a`, `echo remove | xargs maestro hooks`,
   `maestro hooks $(echo remove)`, `& $m hooks remove`, and also a harmless
   `cd x && maestro hooks status` or `git diff $(…) -- hooks`.
+- Dynamic maestro invocations (main agent): any simple command that names the maestro CLI
+  (`maestro`, `bin/maestro.js`, or a glob that matches either) is denied with
+  `HOOK_SELF_REMOVE` when any of its words is computed by the shell rather than literal —
+  outside quotes a glob `* ? [`, `$`, a backtick, `( )`, `{ }`, `+`, `,`, `@`, `%`, `^`, `#`
+  or a backslash before anything but a path character; inside double quotes `$`, a
+  backtick or a backslash; a typographic quote or an unterminated quote anywhere — or when
+  input is piped into it or it runs under `xargs`. So `node bin/maestro.js ho*s remove`,
+  `hook? remove`, `printf "hooks\nremove" | xargs node bin/maestro.js`,
+  `$a="hoo"+"ks"; node bin\maestro.js $a remove`, `node bin\maestro.js ("hoo"+"ks") remove`,
+  `node bin/maestro.js $(printf hoo)ks remove` and `h${x}ooks` are all denied.
+- One static maestro invocation is data, not shell syntax: a command line that is exactly
+  one `maestro ...` or `node <path>/maestro.js ...` with no operator, redirect or dynamic
+  word anywhere is allowed without the raw pass, so its single-quoted (or plain
+  double-quoted) argument values may hold `>`, `;`, `|` or `->`
+  (`maestro state transition analyzing --reason 'a > b; c'` is allowed). Its hook
+  management is still judged by the allowlist above. Anything chained to it (`;`, `&&`,
+  `|`, a redirect) makes the whole line go through the normal two-pass scan.
+- Hook entry (main agent): any command naming `maestro-hook.js` (or `maestro-hook`, also
+  with quotes, backticks, carets or backslashes inside, or a glob that matches it) is
+  denied with `HOOK_ENTRY_INVOKED`. Only the host runs the hook entry; a payload fed to it
+  by hand would forge an audit attribution. A harmless `grep maestro-hook …` is denied too.
+- Git tampering (main agent), `GIT_TAMPER`: `git replace` (any form), `git config` that sets,
+  unsets, adds, renames or edits anything (only `--get*`, `--list`/`-l`, `git config get|list`
+  and a single-key read are allowed), `git update-index --skip-worktree|--assume-unchanged|
+  --really-refresh`, `core.fsmonitor` or `core.hooksPath` given with `-c` or
+  `--config-env`, and a `GIT_CONFIG*` environment assignment. These change how git reports
+  the tree; the audit no longer trusts git for them anyway (layer 3).
 - An unrecognized shell command is allowed.
 - False denials. Because of the over-approximation you may be denied an unusual but
-  harmless shell command (a commit message or `--reason` text holding `;` or `>`, an inline
-  script with `=>` or `>`, a `hooks` path next to a `$(…)`). Do not rephrase it to slip
-  past the scan: use a read-only command, the Read/Grep tools, the Write tool for files
-  under `.maestro/`, or delegate the step.
+  harmless shell command (a commit message holding `;` or `>`, a `--reason` holding them in
+  a chained command line, an inline script with `=>` or `>`, a `hooks` path next to a
+  `$(…)`, a maestro argument holding `$` or a glob). Run a maestro command with such text as
+  its own tool call. Do not rephrase it to slip past the scan: use a read-only command, the
+  Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
+- Hook removal is also refused by the CLI itself (it holds however the command line was
+  spelled): `maestro hooks remove`, `maestro hooks restore` and
+  `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process runs
+  inside an agent session, detected by any non-empty one of the environment markers
+  `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`,
+  `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`. The owner runs
+  them from their own terminal; `MAESTRO_OWNER_TERMINAL=1` is the owner's escape (logged
+  to `guard.log` as `MAESTRO_OWNER_TERMINAL`), never yours to set.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
@@ -143,7 +187,18 @@ Every change is attributed to its executor.
   which include files the owner left untracked before the run) stays in `run/result.json`
   as a review aid only. `run/dispatch.json` records git HEAD before and after.
 - `maestro audit` shows the last 20 lines; `maestro audit verify` collects every changed
-  path outside `.maestro/` and `.git/`: files changed by commits since the baseline
+  path outside `.maestro/` and `.git/`. The primary check does not ask git: `maestro init`
+  writes a content snapshot to `.maestro/audit/snapshot.json` (CLI-only; the sha256 of every
+  file under the project root except `.git/` at any depth, the root's `.maestro/` and the
+  entries of `.maestro/project/audit-ignore`, default `node_modules/`; a file over 20 MB is
+  recorded by size and modification time instead) and pins its sha256 in `state.json`
+  (`audit_baseline.snapshot_sha256`); verify compares it with the current tree, so a
+  change git has been talked out of seeing (a replace ref, an fsmonitor hook, an index
+  flag) is still listed, and a missing or altered snapshot is reported
+  `SNAPSHOT_INVALID`. Secondary, git's view, run hardened (`GIT_NO_REPLACE_OBJECTS=1`,
+  `GIT_CONFIG_NOSYSTEM=1`, no `GIT_CONFIG*` from the environment, `-c core.fsmonitor=false
+  -c core.untrackedCache=false -c core.hooksPath=/dev/null`, the index refreshed first; the
+  review's `git diff` runs the same way): files changed by commits since the baseline
   `maestro init` recorded in `state.json` (`audit_baseline`, the HEAD at init; every file of
   HEAD when there was no commit then), working-tree changes (`git status`, untracked files
   included), and git-ignored or excluded files whose modification time is no older than
@@ -151,8 +206,12 @@ Every change is attributed to its executor.
   (absent for a deleted file) equals a sha256 some audit line recorded for that path;
   naming the path is not enough. It prints `UNATTRIBUTED <path>` for every other one and
   exits 1. That catches a shell or MCP bypass after the fact, even one committed or hidden
-  in an ignored file. Run it before accepting work. Limits: an ignored file whose timestamp
-  is older than that 2-second window (or forged to look so) is not seen; a project without
+  in an ignored file. Run it before accepting work. A clean verify gates `maestro phase
+  close`, `executing -> final_audit`, `maestro audit final`, `final_audit -> reporting` and
+  `reporting -> archived` (`AUDIT_NOT_CLEAN`). Limits: a file under an audit-ignore entry,
+  or a file over 20 MB rewritten with its size and modification time restored, is seen only
+  through git; a project initialized before this hardening has no snapshot and gets the
+  git view only; a project without
   git cannot be verified; and like every command it first checks integrity, so a project
   whose `phases.json` was written before this hardening (no recorded `phases_sha256`) is
   refused with `TAMPER_DETECTED`.
@@ -164,19 +223,35 @@ These are the known ways around the layers. Each one is real; none is fixed by w
 The shell scan is a heuristic. It recognizes the write forms listed above only; renamed
 binaries or aliases you define, interpreters (`node -e`, `python -c`, `perl -e`,
 `[IO.File]::WriteAllText`), `touch`, `mkdir`, scripts that write files,
-`find -exec`/`xargs` (except together with `hooks`), other wrappers (`zsh -c`, `eval`,
-`iex`, `bash <<< '...'`, `echo '...' | bash`, `powershell` without `-c`/`-Command`/
-`-EncodedCommand`, `-File`), `sed 's/x/y/w f'`, `patch`, and git commands that rewrite
-files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`, `revert`, `clean`,
-`rm`, `mv`, `am`, `checkout-index`, `update-index`, an alias defined with `-c alias.x=`)
-get through and are caught, if at all, by `maestro audit verify` later. It does not
+`find -exec`/`xargs` (except together with `hooks` or a maestro invocation), other
+wrappers (`zsh -c`, `eval`, `iex`, `bash <<< '...'`, `echo '...' | bash`, `powershell`
+without `-c`/`-Command`/`-EncodedCommand`, `-File`), `sed 's/x/y/w f'`, `patch`, and git
+commands that rewrite files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`,
+`revert`, `clean`, `rm`, `mv`, `am`, `checkout-index`, `update-index` without the hiding
+flags, an alias defined with `-c alias.x=`) get through and are caught, if at all, by
+`maestro audit verify` later. It does not
 follow `cd` or expand variables or command substitutions: a relative target is resolved
 against the session directory, so such a command (`D=..; echo x > .maestro/$D/src/a.js`)
-is judged by the spelling it carries. The raw pass runs for the main agent only; a
-subagent or CLI executor gets the segment pass, which a comment or an escaped quote can
-still desynchronize. Hard links are checked for Write/Edit-class targets only: a shell
-command that writes through an existing link under `.maestro/` is judged by the name it
-carries, and a link created by an interpreter is not seen until a Write/Edit touches it.
+is judged by the spelling it carries. A maestro invocation whose command word itself is
+computed (`$m ho*s remove` with `$m` holding `maestro`) names no maestro word and is not
+caught by the dynamic-invocation rule; the CLI's own `OWNER_TERMINAL_REQUIRED` refusal is
+what stops it removing the hooks. The raw pass and the round-3 rules (dynamic maestro
+invocations, the hook entry, git tampering) run for the main agent only; a subagent or
+CLI executor gets the segment pass, which a comment or an escaped quote can still
+desynchronize. Hard links are checked for Write/Edit-class targets and for shell write
+targets under `.maestro/`; a link created by an interpreter is not seen until such a write
+touches it, and a shell write through a link whose name the scan cannot read gets through.
+
+Interpreter-level writes combined with interpreter-level forging cannot be prevented
+without a sandbox. A process the main agent starts (`node -e`, `python -c`, a script) can
+write product code and then make the audit agree with it: spawn the hook entry itself with
+a forged payload, append a line to `.maestro/audit/changes.jsonl`, or rewrite the content
+snapshot together with the pinned sha256 in `state.json`. The guard denies the visible
+spellings (`HOOK_ENTRY_INVOKED`, `CLI_ONLY_FILE`, `GIT_TAMPER`), but not what an
+interpreter does inside its own process. The owner-terminal rule for hook removal rests on
+environment markers: Claude Code's `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` are known; the
+markers for the other hosts are best effort, and a process that clears its environment is
+judged an owner terminal.
 
 MCP write verbs outside the guard list get through. An `mcp__*` tool is treated as a write
 only when its name contains a known verb as a substring (write, edit, create, update,

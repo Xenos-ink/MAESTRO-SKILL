@@ -29,8 +29,8 @@ The CLI keeps one mission state in `.maestro/project/state.json`. In order:
 | 8 | plan_frozen | Final plan frozen | `maestro plan freeze` (records sha256 of PLAN.md and every PHASE-NN.md; only this command performs the move) |
 | 9 | executing | Phases run | `maestro state transition executing --reason "..."` (gate: a registered PHASE-NN.md declares acceptance tests, else `NO_PHASES`) |
 | 10 | final_audit | All phases done | `maestro state transition final_audit --reason "..."` (gate: every registered phase is `accepted`, else `PHASES_NOT_ACCEPTED`; then a clean `maestro audit verify`, else `AUDIT_NOT_CLEAN`) |
-| 11 | reporting | Final report | `maestro state transition reporting --reason "..."` (gate: a final audit recorded by `maestro audit final` since entering final_audit, else `AUDIT_MISSING`; 0 open critical findings, else `AUDIT_OPEN_CRITICAL`) |
-| 12 | archived | Session archived (terminal) | `maestro archive --reason final` (gate: `.maestro/project/FINAL-REPORT.md` exists and is non-empty, else `REPORT_MISSING`; writes and verifies the final archive, then performs the move) |
+| 11 | reporting | Final report | `maestro state transition reporting --reason "..."` (gate: a final audit recorded by `maestro audit final` since entering final_audit, else `AUDIT_MISSING`; 0 open critical findings, else `AUDIT_OPEN_CRITICAL`; a clean `maestro audit verify`, else `AUDIT_NOT_CLEAN`) |
+| 12 | archived | Session archived (terminal) | `maestro archive --reason final` (gate: `.maestro/project/FINAL-REPORT.md` exists and is non-empty, else `REPORT_MISSING`; a clean `maestro audit verify`, else `AUDIT_NOT_CLEAN`; writes and verifies the final archive, then performs the move) |
 
 `suspended` can be entered from any non-terminal state with
 `maestro state transition suspended --reason "..."`. The only way out is back to the
@@ -153,7 +153,7 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
 5. `maestro review diff <task-id>`, `maestro review verify <task-id>`, independent reviewer,
    `maestro review independent <task-id> --reviewer <id> --report <file>`.
 6. `maestro task accept <task-id>` (refused `NOT_DELEGATED` when the task never came back
-   from a delegation), or `maestro task rework <task-id> --reason "..."` and delegate again.
+   from a delegation), or `maestro task rework <task-id> --reason "..."` and delegate again (rework clears the task's `returned` record, so accept refuses `NOT_DELEGATED` until it came back from a new delegation).
 7. All tasks accepted: write the PHASE-REPORT, then
    `maestro phase evidence NN --verify-log <f> --report <f>`. The CLI re-checks the
    acceptance-test hashes (`TESTS_CHANGED`), runs the PHASE file's "Verification commands"
@@ -164,7 +164,7 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
    `maestro phase close NN`: it needs at least one task registered for the phase
    (`NO_TASKS`), every one of them accepted (`EVIDENCE_MISSING`), so a phase never closes
    with zero accepted tasks, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: an
-   `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path).
+   `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding).
 
 ### 17. All phases done?
 
@@ -183,7 +183,7 @@ Record it with
 `<n>` is the number of open critical findings in the report. The CLI copies the report to
 `.maestro/project/FINAL-AUDIT.md` and stores `{reviewer, open_critical, sha256}` in
 `state.json`; a reviewer equal to the implementer of any accepted task is refused with
-`REVIEWER_NOT_INDEPENDENT`. The record is kept even with critical findings, but
+`REVIEWER_NOT_INDEPENDENT`, and the command itself is refused `AUDIT_NOT_CLEAN` while `maestro audit verify` is not clean (the same check gates `final_audit -> reporting` and `reporting -> archived`, so a product change made after entering final_audit stops the mission there). The record is kept even with critical findings, but
 `final_audit -> reporting` is refused with `AUDIT_OPEN_CRITICAL` until a new audit records
 0, and with `AUDIT_MISSING` when no intact audit was recorded since the mission last
 entered final_audit (after `final_audit -> executing`, audit again).

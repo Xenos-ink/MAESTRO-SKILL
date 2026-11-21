@@ -107,12 +107,12 @@ performs it.
 | 12 | Delegate | Every task, tier rules below. Native route: launch the subagent with the brief, then record its return | `maestro delegate --contract <file> --tier light` (or specialized, heavy); native: `maestro task returned t1 --report <the report path the brief names>` |
 | 13 | Collect results and artifacts | Read the summary and paths only | `maestro evidence show t1` |
 | 14 | Main agent review | Run the gates through the CLI, then delegate a review task to an independent reviewer and record its report | `maestro review diff t1`, `maestro review verify t1`, `maestro review independent t1 --reviewer <id> --report <file>` |
-| 15 | Evidence passed? | Yes: accept (refused `NOT_DELEGATED` for a task that never came back from `maestro delegate`). No: rework and delegate again | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
+| 15 | Evidence passed? | Yes: accept (refused `NOT_DELEGATED` for a task that never came back from `maestro delegate`). No: rework and delegate again (rework clears the `returned` record, so the task must come back from a new delegation) | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
 | 16 | Record phase completion | Write the PHASE-REPORT; the CLI runs the PHASE file's verification commands itself (your own log is only an attachment). The close needs a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`) | `maestro audit verify`, `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
 | 17 | All phases done? | No: next phase (step 10). Yes: final audit, which also needs a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`) | `maestro state transition final_audit --reason "..."` |
-| 18 | Final independent audit | A reviewer that implemented no accepted task writes its report; record it (copied to `.maestro/project/FINAL-AUDIT.md`). Leaving final_audit needs this record with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`) | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
+| 18 | Final independent audit | A reviewer that implemented no accepted task writes its report; record it (copied to `.maestro/project/FINAL-AUDIT.md`). Recording it and leaving final_audit need a clean `maestro audit verify`, and leaving needs this record with 0 open critical findings (`AUDIT_NOT_CLEAN`, `AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`) | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
 | 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`; the report must exist and be non-empty before archiving (`REPORT_MISSING`) | (written in state reporting) |
-| 20 | Archive the session | Only from reporting: writes and verifies the final archive, then performs reporting → archived; on `ARCHIVE_FAILED` the mission stays in reporting, so run it again | `maestro archive --reason final` |
+| 20 | Archive the session | Only from reporting: writes and verifies the final archive, then performs reporting → archived (refused `AUDIT_NOT_CLEAN` unless `maestro audit verify` is clean); on `ARCHIVE_FAILED` the mission stays in reporting, so run it again | `maestro archive --reason final` |
 
 To pause: `maestro state transition suspended --reason "..."`; to resume, transition to the
 state `maestro status` shows after "from". Full step rules, gate predicates and known gaps:
@@ -245,12 +245,16 @@ Details and the key names: [references/memory.md](references/memory.md).
 
 Three layers keep you out of the product code: behavioral (this doctrine), tool policy (the
 PreToolUse guard denies your writes outside `.maestro/`), audit (every change attributed to
-its executor; `maestro audit verify` lists `UNATTRIBUTED`, `MAIN_WRITE` and
-`HIDDEN_FROM_GIT` paths, and a clean result gates `maestro phase close` and the move to
-final_audit with `AUDIT_NOT_CLEAN`). They are not a sandbox:
+its executor; `maestro audit verify` compares a content snapshot taken at `maestro init`
+and git's view, lists `UNATTRIBUTED`, `MAIN_WRITE` and `HIDDEN_FROM_GIT` paths, and a clean
+result gates `maestro phase close`, the move to final_audit, `maestro audit final`, the
+move to reporting and the final archive with `AUDIT_NOT_CLEAN`). They are not a sandbox:
 shell, MCP and unmonitored tools can still write. Never claim complete prevention. If the
-guard denies you, delegate; never use the owner's escape hatch `MAESTRO_ALLOW_MAIN_WRITE`
-yourself. Details and every honest limit:
+guard denies you, delegate; never use the owner's escape hatches `MAESTRO_ALLOW_MAIN_WRITE`
+or `MAESTRO_OWNER_TERMINAL` yourself. Run each maestro command as its own tool call with
+literal arguments: a maestro invocation with a glob, `$`, backticks, concatenation or piped
+input is denied, and `maestro hooks remove|restore` and `hooks install --advisory` refuse
+`OWNER_TERMINAL_REQUIRED` inside a session. Details and every honest limit:
 [references/prevention-layers.md](references/prevention-layers.md). The integrity checks
 (hash chain, freeze, tests, archives, attribution) detect hand edits but not a process that
 recomputes the hashes: [references/integrity-limits.md](references/integrity-limits.md).

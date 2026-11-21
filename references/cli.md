@@ -84,7 +84,7 @@ ones. A second run never asks.
 | `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract; only in state executing with phase NN in_progress |
 | `maestro task returned <task-id> --report <file>` | native route: delegated -> returned, recording the report's sha256; needs state executing, the task's phase in_progress, the task delegated by `maestro delegate` with its brief naming the report (`NOT_DELEGATED`), `<file>` exactly that report `.maestro/evidence/<NN>/<task-id>/report.md` (`REPORT_INVALID`) and non-empty (`EVIDENCE_MISSING`) |
 | `maestro task accept <task-id>` | needs state executing, the task's phase in_progress, diff, verify and independent records, a passing verify log, and the task returned from a delegation (`NOT_DELEGATED`) |
-| `maestro task rework <task-id> --reason <r>` | back to rework; review records cleared |
+| `maestro task rework <task-id> --reason <r>` | back to rework; review records and the `returned` record cleared, so the task is delegated again before accept |
 
 ### Delegation and review
 
@@ -104,12 +104,12 @@ ones. A second run never asks.
 | `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` runs only in state reporting: it checks reporting -> archived (`.maestro/project/FINAL-REPORT.md` must exist and be non-empty, else `REPORT_MISSING`), writes and verifies the archive under `archive/missions/<id>/`, and only then performs the move (on `ARCHIVE_FAILED` the mission stays in reporting) |
 | `maestro restore [--from <file>] [--json]` | restores from the newest archive that verifies and has an `ARCHIVED` record in `.maestro/audit/audit.jsonl` (or the given one); at most 20 lines |
 | `maestro audit` | the last 20 attribution lines |
-| `maestro audit verify` | lists `UNATTRIBUTED <path>` for every change (committed since the `maestro init` baseline, working tree, git-ignored files modified since then; `.maestro/` and `.git/` excluded) whose current content sha256 no audit line records, `MAIN_WRITE <path>` when only an actor `main` line records it, and `HIDDEN_FROM_GIT <path>` for every tracked file flagged skip-worktree or assume-unchanged (`git ls-files -v`); exit 1 if any. The same check gates `maestro phase close` and `executing -> final_audit` (`AUDIT_NOT_CLEAN`) |
-| `maestro audit final --report <file> --reviewer <id> --open-critical <n>` | Final Independent Audit, state final_audit only: copies the report to `.maestro/project/FINAL-AUDIT.md` and records `{reviewer, open_critical, sha256}` in `state.json`; refused `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented an accepted task |
-| `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex |
+| `maestro audit verify` | lists `UNATTRIBUTED <path>` for every change (committed since the `maestro init` baseline, working tree, git-ignored files modified since then; `.maestro/` and `.git/` excluded) whose current content sha256 no audit line records, `MAIN_WRITE <path>` when only an actor `main` line records it, and `HIDDEN_FROM_GIT <path>` for every tracked file flagged skip-worktree or assume-unchanged (`git ls-files -v`); a change is found first against the content snapshot `maestro init` wrote to `.maestro/audit/snapshot.json` (without asking git; `.maestro/project/audit-ignore` entries, default `node_modules/`, skipped; `SNAPSHOT_INVALID` when it is missing or altered), then through git run hardened (no replace refs, fsmonitor, hooks or system config); exit 1 if any. The same check gates `maestro phase close`, `executing -> final_audit`, `maestro audit final`, `final_audit -> reporting` and `reporting -> archived` (`AUDIT_NOT_CLEAN`) |
+| `maestro audit final --report <file> --reviewer <id> --open-critical <n>` | Final Independent Audit, state final_audit only: copies the report to `.maestro/project/FINAL-AUDIT.md` and records `{reviewer, open_critical, sha256}` in `state.json`; refused `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented an accepted task, and `AUDIT_NOT_CLEAN` when `maestro audit verify` is not clean |
+| `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex; `--advisory` is refused `OWNER_TERMINAL_REQUIRED` inside an agent session |
 | `maestro hooks status [--host <id>]` | read-only install state |
-| `maestro hooks remove [--host <id>]` | removes only our entries (owner's terminal only) |
-| `maestro hooks restore [--host <id>]` | puts back the backed-up original config, only if the backup still has the sha256 recorded at install |
+| `maestro hooks remove [--host <id>]` | removes only our entries (owner's terminal only: refused `OWNER_TERMINAL_REQUIRED` inside an agent session) |
+| `maestro hooks restore [--host <id>]` | puts back the backed-up original config, only if the backup still has the sha256 recorded at install (owner's terminal only: refused `OWNER_TERMINAL_REQUIRED` inside an agent session) |
 | `maestro doctor [--json]` | read-only report for every host plus the vendored hash status |
 
 Hosts: claude-code, codex, kimi-code, zcode, opencode.
@@ -122,7 +122,7 @@ Gate refusals (exit 3):
 |---|---|---|
 | `TAMPER_DETECTED` | every stateful command | state, history (also: its line count differs from `history_seq` in `state.json`), phases.json (its sha256 differs from `phases_sha256` recorded by its last CLI write) or a stored contract changed by hand |
 | `PLAN_CHANGED_AFTER_FREEZE` | transition into executing, phase start, phase evidence, phase close | PLAN.md or a PHASE-NN.md differs from its freeze hash, or a phase file was added or removed |
-| `ILLEGAL_TRANSITION` | state, phase, task, review, audit final, archive final | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES`, `PHASES_NOT_ACCEPTED`, `AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL` or `REPORT_MISSING`) |
+| `ILLEGAL_TRANSITION` | state, phase, task, review, audit final, archive final | move not in the table, or a lifecycle gate refused (the reason names `PLAN_MISSING`, `QUESTION_INVALID`, `QUESTIONS_OPEN`, `NO_PHASES`, `PHASES_NOT_ACCEPTED`, `AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`, `REPORT_MISSING` or `AUDIT_NOT_CLEAN`) |
 | `AUDIT_MISSING` | final_audit -> reporting | no intact final audit recorded by `maestro audit final` since entering final_audit |
 | `AUDIT_OPEN_CRITICAL` | final_audit -> reporting | the recorded final audit has open critical findings |
 | `REPORT_MISSING` | reporting -> archived, archive final | `.maestro/project/FINAL-REPORT.md` missing or empty |
@@ -140,7 +140,8 @@ Gate refusals (exit 3):
 | `TESTS_CHANGED` | phase evidence (before and after its run), phase close | an acceptance test changed since `phase start`, or no longer resolves to the file hashed then |
 | `NOT_DELEGATED` | task accept, task returned | the task never came back from `maestro delegate` (accept), or was not delegated / has no brief naming the report (returned) |
 | `REPORT_INVALID` | task returned | `--report` is not the evidence report the delegate brief named |
-| `AUDIT_NOT_CLEAN` | phase close, executing -> final_audit | `maestro audit verify` reports an `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path, or could not run |
+| `AUDIT_NOT_CLEAN` | phase close, executing -> final_audit, audit final, final_audit -> reporting, reporting -> archived | `maestro audit verify` reports an `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding, or could not run |
+| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
 | `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
 | `NO_TASKS` | phase close | the phase has no task; it closes only with at least one accepted task |
