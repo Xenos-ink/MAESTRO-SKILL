@@ -141,6 +141,7 @@ const ACCEPTANCE_TEST_TEXT = [
 
 const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
 const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nExecutor identity phase report.\n';
+const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
 
 // --- small helpers ----------------------------------------------------------
 
@@ -235,7 +236,7 @@ function expectAllow(res, label) {
 
 const guardLogPathOf = (root) => path.join(root, '.maestro', 'audit', 'guard.log');
 const activeRunsPathOf = (root) => path.join(root, '.maestro', 'session', 'active-runs.json');
-const runDirOf = (root, taskId = 't1') => path.join(root, '.maestro', 'evidence', '01', taskId, 'run');
+const runDirOf = (root, taskId = 't1', phaseId = '01') => path.join(root, '.maestro', 'evidence', phaseId, taskId, 'run');
 
 function guardLogText(root) {
   try {
@@ -326,9 +327,9 @@ function runCleared(root, token) {
 
 // --- lifecycle walks (the tests/dispatch.test.js copies) --------------------
 
-function phaseFileText(acceptancePath) {
+function phaseFileText(acceptancePath, id = '01') {
   return [
-    '# PHASE-01 — Demo phase',
+    `# PHASE-${id} — Demo phase`,
     '',
     '## Objective',
     'Prove the phase lifecycle end to end.',
@@ -352,7 +353,7 @@ function phaseFileText(acceptancePath) {
     '- t1: make the acceptance test pass',
     '',
     '## Evidence',
-    '- .maestro/evidence/01/',
+    `- .maestro/evidence/${id}/`,
     '',
   ].join('\n');
 }
@@ -379,6 +380,38 @@ function walkToExecuting(root, env) {
   runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'executor walk'], 'state -> executing');
   runOk(root, env, ['phase', 'start', '01'], 'maestro phase start 01');
+}
+
+// The second-phase walk for the not-in_progress deny test: PHASE-01 and
+// PHASE-02 are both registered before the freeze (a frozen plan admits no new
+// phase) and only phase 02 is started — `task add` and the dispatch need the
+// phase in_progress (M2), so the executor's task must live in a started
+// phase. The test then moves phase 02 forward (t1 accepted, evidence
+// recorded) so the run record's phase is genuinely no longer in_progress
+// while the mission stays executing.
+function walkToExecutingSecondPhase(root, env) {
+  const projectDir = path.join(root, '.maestro', 'project');
+  runOk(root, env, ['init'], 'maestro init');
+  writeFileIfMissing(path.join(projectDir, 'GOAL.md'), GOAL_TEXT);
+  for (const to of ['goal_defined', 'analyzing', 'planning']) {
+    runOk(root, env, ['state', 'transition', to, '--reason', 'executor walk'], `state -> ${to}`);
+  }
+  writeFileIfMissing(path.join(projectDir, 'PLAN.md'), PLAN_TEXT);
+  writeFileIfMissing(path.join(projectDir, 'QUESTIONS.md'), QUESTIONS_TEXT);
+  runOk(root, env, ['plan', 'submit'], 'maestro plan submit');
+  runOk(root, env, ['questions', 'check'], 'maestro questions check');
+  runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'executor walk'], 'state -> questions_open');
+  runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'executor walk'], 'state -> discussing');
+  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  writeFileIfMissing(path.join(root, 'PHASE-02.md'), phaseFileText('acceptance/phase-02.test.js', '02'));
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-02.test.js'), ACCEPTANCE_TEST_TEXT);
+  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  runOk(root, env, ['phase', 'new', '02', '--file', 'PHASE-02.md'], 'maestro phase new 02');
+  runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'maestro plan approve');
+  runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
+  runOk(root, env, ['state', 'transition', 'executing', '--reason', 'executor walk'], 'state -> executing');
+  runOk(root, env, ['phase', 'start', '02'], 'maestro phase start 02');
 }
 
 // --- fake-relay context (the tests/dispatch.test.js pattern) ----------------
@@ -419,19 +452,19 @@ function writeContract(root, name, patch = {}) {
   return file;
 }
 
-function addTask(root, env, contractFile, id = 't1') {
-  runOk(root, env, ['task', 'add', '01', id, '--contract', contractFile], `maestro task add 01 ${id}`);
+function addTask(root, env, contractFile, id = 't1', phaseId = '01') {
+  runOk(root, env, ['task', 'add', phaseId, id, '--contract', contractFile], `maestro task add ${phaseId} ${id}`);
 }
 
 // Runs the heavy -d dispatch through env-echo and returns {res, runDir, echo}.
-function dispatchOk(ctx, contractFile, taskId = 't1') {
+function dispatchOk(ctx, contractFile, taskId = 't1', phaseId = '01') {
   const res = ctx.run(['-d', 'delegate', '--contract', contractFile, '--tier', 'heavy']);
   assert.strictEqual(
     res.status,
     0,
     `the env-echo dispatch must exit 0 (stdout: ${res.stdout}, stderr: ${res.stderr})`,
   );
-  const runDir = runDirOf(ctx.root, taskId);
+  const runDir = runDirOf(ctx.root, taskId, phaseId);
   const echoFile = path.join(runDir, 'executor-env.json');
   assert.ok(fs.existsSync(echoFile), `the fake relay echoed its environment to ${echoFile}`);
   return { res, runDir, echo: JSON.parse(fs.readFileSync(echoFile, 'utf8')) };
@@ -450,13 +483,14 @@ function postWritePayload(proj) {
 }
 
 // Capture + restore shared by the executor tests: dispatch t1 through
-// env-echo, then put the captured run record back so the guard can see it.
-// Returns {record, token}: token is the raw token the relay received (env
-// MAESTRO_EXECUTOR_TOKEN; only its sha256 lives in the record — D11).
-function captureExecutorRun(ctx) {
+// env-echo (phase phaseId), then put the captured run record back so the
+// guard can see it. Returns {record, token}: token is the raw token the
+// relay received (env MAESTRO_EXECUTOR_TOKEN; only its sha256 lives in the
+// record — D11).
+function captureExecutorRun(ctx, phaseId = '01') {
   const contractFile = writeContract(ctx.root, 'contract-exec');
-  addTask(ctx.root, ctx.env, contractFile);
-  const { echo } = dispatchOk(ctx, contractFile);
+  addTask(ctx.root, ctx.env, contractFile, 't1', phaseId);
+  const { echo } = dispatchOk(ctx, contractFile, 't1', phaseId);
   assertToken(echo.token, 'executor capture');
   return { record: restoreActiveRun(ctx.root, echo, 'executor capture'), token: echo.token };
 }
@@ -524,20 +558,34 @@ test(
   () => {
     const ctx = context({ relayFor: { kimi: 'env-echo' } });
     completeWizard(ctx, 'kimi');
-    walkToExecuting(ctx.root, ctx.env);
-    const { record, token } = captureExecutorRun(ctx);
+    walkToExecutingSecondPhase(ctx.root, ctx.env); // executing, only phase 02 in_progress
+    const { record, token } = captureExecutorRun(ctx, '02');
+    assert.strictEqual(record.phase, '02', `the run record names the second phase: ${JSON.stringify(record)}`);
 
-    // Move phase 01 out of in_progress with the landed CLI only
-    // (in_progress -> evidence_collected); the run record stays restored.
+    // Move phase 02 out of in_progress with the landed lifecycle only: t1
+    // (returned by the dispatch) is reviewed and accepted, and only then is
+    // the phase evidence recorded — the NO_TASKS gate refuses it any earlier.
+    // The restored run record keeps naming phase 02.
+    const reviewReport = path.join(ctx.root, 'review-t1.md');
+    writeFileIfMissing(reviewReport, REVIEW_REPORT_TEXT);
+    runOk(ctx.root, ctx.env, ['review', 'diff', 't1'], 'maestro review diff t1');
+    runOk(ctx.root, ctx.env, ['review', 'verify', 't1'], 'maestro review verify t1');
+    runOk(
+      ctx.root,
+      ctx.env,
+      ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport],
+      'maestro review independent t1',
+    );
+    runOk(ctx.root, ctx.env, ['task', 'accept', 't1'], 'maestro task accept t1');
     const verifyLog = path.join(ctx.root, 'verify.log');
     writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
-    const report = path.join(ctx.root, 'PHASE-REPORT-01.md');
+    const report = path.join(ctx.root, 'PHASE-REPORT-02.md');
     writeFileIfMissing(report, PHASE_REPORT_TEXT);
     runOk(
       ctx.root,
       ctx.env,
-      ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', report],
-      'maestro phase evidence 01',
+      ['phase', 'evidence', '02', '--verify-log', verifyLog, '--report', report],
+      'maestro phase evidence 02',
     );
 
     const before = guardLogLines(ctx.root);
