@@ -77,8 +77,10 @@
 //   executing without a phase                 exit 3 NO_PHASES
 //   phase start without tests on disk         exit 3 TESTS_MISSING
 //   heavy delegate before the phase is in_progress   exit 3 PLAN_NOT_APPROVED,
-//     no run dir created, the relay never spawned (the phase is moved out of
-//     in_progress AFTER `task add`, which needs it in_progress — M2)
+//     no run dir created, the relay never spawned (the delegated task lives
+//     in a SECOND phase that left in_progress the lifecycle way — t1
+//     accepted, evidence recorded — because `task add` needs the phase
+//     in_progress, M2)
 //   task accept without independent review    exit 3 REVIEW_INCOMPLETE naming
 //     the missing artifact ("independent")
 //   independent review by the implementer     exit 3 REVIEWER_NOT_INDEPENDENT
@@ -304,9 +306,9 @@ function assertHistoryIntact(root, label) {
 
 // --- lifecycle walks (the landed tests' pattern, one file-local copy) ---------
 
-function phaseFileText(acceptancePath) {
+function phaseFileText(acceptancePath, id = '01') {
   return [
-    '# PHASE-01 — Demo phase',
+    `# PHASE-${id} — Demo phase`,
     '',
     '## Objective',
     'Prove the phase lifecycle end to end.',
@@ -330,7 +332,7 @@ function phaseFileText(acceptancePath) {
     '- t1: make the acceptance test pass',
     '',
     '## Evidence',
-    '- .maestro/evidence/01/',
+    `- .maestro/evidence/${id}/`,
     '',
   ].join('\n');
 }
@@ -380,6 +382,38 @@ function walkToExecuting(root, env, { writeAcceptanceTest = true } = {}) {
   if (writeAcceptanceTest) runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
 }
 
+// The no-phase-in_progress walk for the delegation gate test: a SECOND phase
+// is registered before the freeze (a frozen plan admits no new phase) and
+// started — `task add` needs the phase in_progress (M2), so the tasks must
+// live in a started phase — and then moved out of in_progress the lifecycle
+// way: t1 is delegated, returned, reviewed and accepted, and only then is the
+// phase evidence recorded (the NO_TASKS gate refuses it any earlier).
+// PHASE-01 is never started, so the walk ends executing with NO phase
+// in_progress while the open task t2 still lives in phase 02.
+function walkToExecutingNoPhaseInProgress(root, env, { t1Contract, t2Contract }) {
+  walkToDiscussing(root, env, { answerAll: true });
+  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  writeFileIfMissing(path.join(root, 'PHASE-02.md'), phaseFileText('acceptance/phase-02.test.js', '02'));
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-02.test.js'), ACCEPTANCE_TEST_TEXT);
+  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'phase new 01');
+  runOk(root, env, ['phase', 'new', '02', '--file', 'PHASE-02.md'], 'phase new 02');
+  runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'plan approve');
+  runOk(root, env, ['plan', 'freeze'], 'plan freeze');
+  runOk(root, env, ['state', 'transition', 'executing', '--reason', 'e2e walk'], 'state -> executing');
+  runOk(root, env, ['phase', 'start', '02'], 'phase start 02');
+  runOk(root, env, ['task', 'add', '02', 't1', '--contract', t1Contract], 'task add 02 t1');
+  runOk(root, env, ['task', 'add', '02', 't2', '--contract', t2Contract], 'task add 02 t2');
+  delegateAndReturn(root, env, t1Contract, 't1', '02');
+  reviewTask(root, env, 't1');
+  runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
+  const verifyLog = path.join(root, 'verify.log');
+  writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
+  const report = path.join(root, 'PHASE-REPORT-02.md');
+  writeFileIfMissing(report, PHASE_REPORT_TEXT);
+  runOk(root, env, ['phase', 'evidence', '02', '--verify-log', verifyLog, '--report', report], 'phase evidence 02');
+}
+
 // Variant of tests/fixtures/contracts/valid.json written into the project
 // (under .maestro/notes/, which audit verify excludes).
 function writeContract(root, name, patch = {}) {
@@ -400,9 +434,9 @@ function addTask(root, env, contractFile) {
 // at the evidence path the brief named (as the subagent would), then
 // `maestro task returned` records the return — the only route through which
 // `task accept` stays allowed.
-function delegateAndReturn(root, env, contractFile, taskId = 't1') {
+function delegateAndReturn(root, env, contractFile, taskId = 't1', phaseId = '01') {
   runOk(root, env, ['delegate', '--contract', contractFile, '--tier', 'heavy'], `maestro delegate ${taskId} (native)`);
-  const reportAbs = path.join(root, '.maestro', 'evidence', '01', taskId, 'report.md');
+  const reportAbs = path.join(root, '.maestro', 'evidence', phaseId, taskId, 'report.md');
   fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
   fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
   runOk(root, env, ['task', 'returned', taskId, '--report', reportAbs], `maestro task returned ${taskId}`);
@@ -725,26 +759,17 @@ test('gate: phase start without acceptance tests on disk is refused', () => {
 test('gate: heavy delegate before the phase is in_progress is refused', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
-  // M2 needs the phase in_progress for `task add`, so the walk starts the
-  // phase, registers the task, and then moves the phase out of in_progress
-  // with the landed CLI (in_progress -> evidence_collected) — the delegation
-  // plan gate must refuse with no phase in_progress.
-  walkToExecuting(ctx.root, ctx.env);
-  const contractFile = writeContract(ctx.root, 'contract-t1');
-  addTask(ctx.root, ctx.env, contractFile);
-  const verifyLog = path.join(ctx.root, 'verify.log');
-  writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
-  const report = path.join(ctx.root, 'PHASE-REPORT-01.md');
-  writeFileIfMissing(report, PHASE_REPORT_TEXT);
-  runOk(
-    ctx.root,
-    ctx.env,
-    ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', report],
-    'phase evidence 01',
-  );
+  // M2 needs the phase in_progress for `task add`, so the delegated task t2
+  // lives in a SECOND phase: registered before the freeze and moved out of
+  // in_progress the lifecycle way (t1 accepted, evidence recorded — the only
+  // landed transition out of in_progress). PHASE-01 is never started, so no
+  // phase is in_progress and the delegation plan gate must refuse.
+  const t1Contract = writeContract(ctx.root, 'contract-t1');
+  const t2Contract = writeContract(ctx.root, 'contract-t2', { task_id: 't2' });
+  walkToExecutingNoPhaseInProgress(ctx.root, ctx.env, { t1Contract, t2Contract });
   const before = historyLines(ctx.root).length;
 
-  const res = ctx.run(['-d', 'delegate', '--contract', contractFile, '--tier', 'heavy']);
+  const res = ctx.run(['-d', 'delegate', '--contract', t2Contract, '--tier', 'heavy']);
 
   assertGateRefusal(res, 'PLAN_NOT_APPROVED');
   assert.strictEqual(fs.existsSync(runDirOf(ctx.root)), false, 'no run dir is created for the refused dispatch');

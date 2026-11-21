@@ -102,9 +102,11 @@
 //   never satisfies the gate. A declared command that exits non-zero refuses
 //   with VERIFY_FAILED exit 3 — a hand-written log ending in "exit 0" can no
 //   longer smuggle a failing command through `phase evidence` (and therefore
-//   not through `phase close` either). `phase close` requires at least one
-//   accepted task: a phase with zero tasks cannot close (NO_TASKS exit 3);
-//   tasks present but unaccepted keep the landed EVIDENCE_MISSING word.
+//   not through `phase close` either). Evidence follows the tasks: `phase
+//   evidence` on a phase with no accepted task refuses NO_TASKS exit 3 and
+//   records nothing (the phase stays in_progress), so a zero-task phase can
+//   never gain an evidence record and cannot close; tasks present but
+//   unaccepted keep the landed EVIDENCE_MISSING word.
 //
 // H3 — question integrity (code word: QUESTION_UNDECIDED, exit 3)
 //   `plan approve` (and `questions check`) require every question whose
@@ -1076,15 +1078,22 @@ test('H1 evidence gate: phase evidence runs the PHASE file Verification commands
       'close succeeds with a passing declared command and an accepted task',
     );
 
-    // (c) A phase with ZERO tasks cannot close, even with intact evidence.
+    // (c) A phase with ZERO tasks: `phase evidence` itself refuses NO_TASKS
+    //     (evidence follows the tasks — at least one must be accepted first;
+    //     the passing declared command changes nothing), and with no evidence
+    //     record the phase can never close.
     const rootC = mkProject();
     walkToExecuting(rootC, env); // no task registered
     const logC = path.join(rootC, 'verify.log');
     writeFileIfMissing(logC, PASSING_VERIFY_LOG);
     const reportC = path.join(rootC, 'PHASE-REPORT-01.md');
     writeFileIfMissing(reportC, PHASE_REPORT_TEXT);
-    runOk(rootC, env, ['phase', 'evidence', '01', '--verify-log', logC, '--report', reportC], 'phase evidence 01 (declared command passes)');
-    assertGateRefusal(runCli(['phase', 'close', '01'], { cwd: rootC, env }), 'NO_TASKS', 'phase close with zero accepted tasks');
+    assertGateRefusal(
+      runCli(['phase', 'evidence', '01', '--verify-log', logC, '--report', reportC], { cwd: rootC, env }),
+      'NO_TASKS',
+      'phase evidence with zero tasks',
+    );
+    assertGateRefusal(runCli(['phase', 'close', '01'], { cwd: rootC, env }), 'EVIDENCE_MISSING', 'phase close with zero tasks');
   });
 });
 

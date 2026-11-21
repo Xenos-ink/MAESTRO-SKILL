@@ -149,10 +149,14 @@ const ACCEPTANCE_TEST_TEXT = [
 // and the report must be non-empty.
 const CALLER_VERIFY_LOG = 'exit 0 node acceptance/phase-01.test.js\n';
 const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nDelegation gate phase report.\n';
+// The native-route implementer report and the independent review report (the
+// lifecycle a task rides before `phase evidence` can record anything).
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
+const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
 
-function phaseFileText(acceptancePath) {
+function phaseFileText(acceptancePath, id = '01') {
   return [
-    '# PHASE-01 — Demo phase',
+    `# PHASE-${id} — Demo phase`,
     '',
     '## Objective',
     'Prove the phase lifecycle end to end.',
@@ -176,7 +180,7 @@ function phaseFileText(acceptancePath) {
     '- t1: make the acceptance test pass',
     '',
     '## Evidence',
-    '- .maestro/evidence/01/',
+    `- .maestro/evidence/${id}/`,
     '',
   ].join('\n');
 }
@@ -317,6 +321,69 @@ function addTask(root, env, contractFile) {
   runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], `maestro task add 01 t1 (${contractFile})`);
 }
 
+// The no-phase-in_progress walk: a SECOND phase is registered before the
+// freeze (a frozen plan admits no new phase), started — `task add` needs the
+// phase in_progress (M2), so the tasks must live in a phase that is started —
+// and then moved out of in_progress the lifecycle way: t1 is delegated, its
+// report returned, reviewed and accepted, and only then is the phase evidence
+// recorded (the NO_TASKS gate refuses it any earlier). PHASE-01 is never
+// started, so the walk ends executing with NO phase in_progress while the
+// open task t2 still lives in phase 02 (evidence_collected).
+function walkToExecutingNoPhaseInProgress(root, env, { t1Contract, t2Contract }) {
+  const projectDir = path.join(root, '.maestro', 'project');
+  runOk(root, env, ['init'], 'maestro init');
+  writeFileIfMissing(path.join(projectDir, 'GOAL.md'), GOAL_TEXT);
+  runOk(root, env, ['state', 'transition', 'goal_defined', '--reason', 'walk'], 'state -> goal_defined');
+  runOk(root, env, ['state', 'transition', 'analyzing', '--reason', 'walk'], 'state -> analyzing');
+  runOk(root, env, ['state', 'transition', 'planning', '--reason', 'walk'], 'state -> planning');
+  writeFileIfMissing(path.join(projectDir, 'PLAN.md'), PLAN_TEXT);
+  writeFileIfMissing(path.join(projectDir, 'QUESTIONS.md'), QUESTIONS_TEXT);
+  runOk(root, env, ['plan', 'submit'], 'maestro plan submit');
+  runOk(root, env, ['questions', 'check'], 'maestro questions check');
+  runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'walk'], 'state -> questions_open');
+  runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'walk'], 'state -> discussing');
+  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  writeFileIfMissing(path.join(root, 'PHASE-02.md'), phaseFileText('acceptance/phase-02.test.js', '02'));
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
+  writeFileIfMissing(path.join(root, 'acceptance', 'phase-02.test.js'), ACCEPTANCE_TEST_TEXT);
+  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  runOk(root, env, ['phase', 'new', '02', '--file', 'PHASE-02.md'], 'maestro phase new 02');
+  runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'maestro plan approve');
+  runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
+  runOk(root, env, ['state', 'transition', 'executing', '--reason', 'walk'], 'state -> executing');
+  runOk(root, env, ['phase', 'start', '02'], 'maestro phase start 02');
+  runOk(root, env, ['task', 'add', '02', 't1', '--contract', t1Contract], 'maestro task add 02 t1');
+  runOk(root, env, ['task', 'add', '02', 't2', '--contract', t2Contract], 'maestro task add 02 t2');
+  // t1 through the whole lifecycle (native route: no relay, no run dir), so
+  // `phase evidence 02` records after an accepted task — the lifecycle order.
+  runOk(root, env, ['delegate', '--contract', t1Contract, '--tier', 'heavy'], 'maestro delegate t1 (native)');
+  const reportAbs = path.join(root, '.maestro', 'evidence', '02', 't1', 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'maestro task returned t1');
+  const reviewReport = path.join(root, 'review-t1.md');
+  writeFileIfMissing(reviewReport, REVIEW_REPORT_TEXT);
+  runOk(root, env, ['review', 'diff', 't1'], 'maestro review diff t1');
+  runOk(root, env, ['review', 'verify', 't1'], 'maestro review verify t1');
+  runOk(
+    root,
+    env,
+    ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport],
+    'maestro review independent t1',
+  );
+  runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
+  const verifyLog = path.join(root, 'verify.log');
+  fs.writeFileSync(verifyLog, CALLER_VERIFY_LOG);
+  const report = path.join(root, 'PHASE-REPORT-02.md');
+  fs.writeFileSync(report, PHASE_REPORT_TEXT);
+  runOk(
+    root,
+    env,
+    ['phase', 'evidence', '02', '--verify-log', verifyLog, '--report', report],
+    'maestro phase evidence 02',
+  );
+}
+
 // --- the plan gate ----------------------------------------------------------------
 
 // M2 makes a task impossible in state planning (task add needs state executing
@@ -340,28 +407,25 @@ test('heavy delegate in state planning exits 3 PLAN_NOT_APPROVED and no run dir 
 
 // --- the phase-in_progress part of the plan gate -------------------------------------
 
-// `task add` needs the phase in_progress (M2), so the walk starts the phase
-// first, registers the task, and then moves the phase out of in_progress with
-// the landed CLI (in_progress -> evidence_collected) before delegating.
+// `task add` needs the phase in_progress (M2), so the delegated task lives in
+// a SECOND phase: PHASE-02 is registered before the freeze and moved out of
+// in_progress the lifecycle way (t1 accepted, evidence recorded — the only
+// landed transition out of in_progress). With PHASE-01 never started, the
+// mission is executing with NO phase in_progress, and the open task t2 sits
+// in a phase that is no longer in_progress.
 test('heavy delegate while executing but with no phase in_progress exits 3 PLAN_NOT_APPROVED and creates no run dir', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
-  walkToExecuting(ctx.root, ctx.env);
-  const contractFile = writeContract(ctx.root, 'contract-no-phase');
-  addTask(ctx.root, ctx.env, contractFile);
-  const verifyLog = path.join(ctx.root, 'verify.log');
-  fs.writeFileSync(verifyLog, CALLER_VERIFY_LOG);
-  const report = path.join(ctx.root, 'PHASE-REPORT-01.md');
-  fs.writeFileSync(report, PHASE_REPORT_TEXT);
-  runOk(
-    ctx.root,
-    ctx.env,
-    ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', report],
-    'maestro phase evidence 01',
-  );
-  const res = ctx.run(['-d', 'delegate', '--contract', contractFile, '--tier', 'heavy']);
+  const t1Contract = writeContract(ctx.root, 'contract-no-phase');
+  const t2Contract = writeContract(ctx.root, 'contract-no-phase-t2', { task_id: 't2' });
+  walkToExecutingNoPhaseInProgress(ctx.root, ctx.env, { t1Contract, t2Contract });
+  const res = ctx.run(['-d', 'delegate', '--contract', t2Contract, '--tier', 'heavy']);
   assertGateRefusal(res, 'PLAN_NOT_APPROVED');
-  assert.strictEqual(fs.existsSync(runDir(ctx.root)), false, 'no run dir is created for the refused dispatch');
+  assert.strictEqual(
+    fs.existsSync(path.join(ctx.root, '.maestro', 'evidence', '02', 't2', 'run')),
+    false,
+    'no run dir is created for the refused dispatch',
+  );
   assert.ok(!hasDirNamed(ctx.root, '.maestro/evidence', 'run'), 'no run directory anywhere under .maestro/evidence');
   assert.ok(!hasFileNamed(ctx.root, '.maestro/evidence', 'argv.json'), 'the relay was never spawned');
 });
