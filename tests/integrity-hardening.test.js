@@ -240,6 +240,7 @@ const ACCEPTANCE_TEST_TEXT = [
 const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nAll tasks accepted; verification passed.\n';
 const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
 const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
 
 // --- small helpers ---------------------------------------------------------------
 
@@ -379,36 +380,52 @@ function walkToDiscussing(root, env) {
 }
 
 // walkToDiscussing + phase 01 registered (BEFORE freeze: freeze hashes it) +
-// plan approve/freeze. Stops in plan_frozen.
+// plan approve/freeze. Stops in plan_frozen. The PHASE file lives under
+// .maestro/notes/ (audit verify excludes .maestro/) so it never pollutes the
+// close-ready walk's audit set.
 function walkToPlanFrozen(root, env, phaseText) {
   walkToDiscussing(root, env);
-  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseText || phaseFileText('acceptance/phase-01.test.js'));
+  const phaseMd = path.join(root, '.maestro', 'notes', 'PHASE-01.md');
+  writeFileIfMissing(phaseMd, phaseText || phaseFileText('acceptance/phase-01.test.js'));
   writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
-  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  runOk(root, env, ['phase', 'new', '01', '--file', phaseMd], 'maestro phase new 01');
   runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'maestro plan approve');
   runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
 }
 
 // plan_frozen -> executing -> phase 01 in_progress (its acceptance tests hashed).
+// The acceptance test — the walk's one product file — is attributed by a
+// subagent post_tool_use line: the round-2 audit gate accepts only subagent/cli
+// attribution, and an actor-main line is a MAIN_WRITE (N13).
 function walkToExecuting(root, env, phaseText) {
   walkToPlanFrozen(root, env, phaseText);
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'hardening walk'], 'state -> executing');
+  postToolUseWrite(root, env, 'acceptance/phase-01.test.js', 'impl-01');
   runOk(root, env, ['phase', 'start', '01'], 'maestro phase start 01');
 }
 
-// executing + phase in_progress + task t1 accepted + phase evidence recorded:
-// the closest a phase gets to `phase close` without closing. The phase file's
-// declared Verification command (`node acceptance/phase-01.test.js`, a plain
-// node:test file that exits 0) passes, so this walk keeps working once H1
-// makes `phase evidence` run the declared commands itself — the hand-written
-// --verify-log written here is only an attachment, never the gate input (H1).
+// executing + phase in_progress + task t1 delegated (native route), returned,
+// reviewed and accepted + phase evidence recorded: the closest a phase gets to
+// `phase close` without closing, with a clean `maestro audit verify` (every
+// non-product artifact under .maestro/notes/, the acceptance test attributed by
+// the subagent line of walkToExecuting). The phase file's declared Verification
+// command (`node acceptance/phase-01.test.js`, a plain node:test file that
+// exits 0) passes, so this walk keeps working once H1 makes `phase evidence`
+// run the declared commands itself — the hand-written --verify-log written here
+// is only an attachment, never the gate input (H1).
 function walkToCloseReady(root, env) {
   walkToExecuting(root, env);
+  const notes = path.join(root, '.maestro', 'notes');
   const doc = JSON.parse(fs.readFileSync(VALID_CONTRACT, 'utf8'));
-  const contractFile = path.join(root, 'contract-t1.json');
+  const contractFile = path.join(notes, 'contract-t1.json');
   fs.writeFileSync(contractFile, `${JSON.stringify(doc, null, 2)}\n`);
   runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], 'maestro task add 01 t1');
-  const reviewReport = path.join(root, 'review-t1.md');
+  runOk(root, env, ['delegate', '--contract', contractFile, '--tier', 'heavy'], 'maestro delegate t1 (native)');
+  const reportAbs = path.join(root, '.maestro', 'evidence', '01', 't1', 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'maestro task returned t1');
+  const reviewReport = path.join(notes, 'review-t1.md');
   writeFileIfMissing(reviewReport, REVIEW_REPORT_TEXT);
   runOk(root, env, ['review', 'diff', 't1'], 'maestro review diff t1');
   runOk(root, env, ['review', 'verify', 't1'], 'maestro review verify t1');
@@ -419,9 +436,9 @@ function walkToCloseReady(root, env) {
     'maestro review independent t1',
   );
   runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
-  const verifyLog = path.join(root, 'verify.log');
+  const verifyLog = path.join(notes, 'verify.log');
   writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
-  const phaseReport = path.join(root, 'PHASE-REPORT-01.md');
+  const phaseReport = path.join(notes, 'PHASE-REPORT-01.md');
   writeFileIfMissing(phaseReport, PHASE_REPORT_TEXT);
   runOk(
     root,
@@ -514,7 +531,7 @@ const runDirOf = (root, taskId = 't1') => path.join(root, '.maestro', 'evidence'
 
 const HOOK_ENTRY = path.join(REPO_ROOT, 'hooks', 'core', 'maestro-hook.js');
 
-function postToolUseWrite(proj, env, relPath) {
+function postToolUseWrite(proj, env, relPath, agentId) {
   const payload = {
     hook_event_name: 'PostToolUse',
     session_id: 'sess-integrity-1',
@@ -522,6 +539,7 @@ function postToolUseWrite(proj, env, relPath) {
     tool_name: 'Write',
     tool_input: { file_path: path.join(proj, relPath) },
   };
+  if (agentId !== undefined) payload.agent_id = agentId;
   const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'post_tool_use'], {
     cwd: proj,
     env: { ...process.env, ...env },
@@ -886,8 +904,10 @@ test('D7/D8/D9 audit verify: a committed unattributed file, a .git/info/exclude 
     fs.writeFileSync(path.join(rootC, 'src', 'a.js'), contentA);
     fs.writeFileSync(path.join(rootC, 'src', 'b.js'), contentB);
     gitBaseline(rootC);
-    postToolUseWrite(rootC, env, 'src/a.js');
-    postToolUseWrite(rootC, env, 'src/b.js');
+    // Subagent attribution (agent_id): an actor-main line is a MAIN_WRITE,
+    // never an attribution (round 2, N13).
+    postToolUseWrite(rootC, env, 'src/a.js', 'agent-s1');
+    postToolUseWrite(rootC, env, 'src/b.js', 'agent-s1');
 
     const line = lastChangeLine(rootC);
     assert.ok(

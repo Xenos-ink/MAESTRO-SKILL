@@ -78,11 +78,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
 
+const repoRoot = path.resolve(__dirname, '..');
+const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const VALID_CONTRACT = path.join(__dirname, 'fixtures', 'contracts', 'valid.json');
 
 const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
@@ -131,6 +134,8 @@ const PHASE_REPORT_TEXT = '# PHASE-REPORT 01\n\nAll tasks accepted; verification
 const REVIEW_REPORT_TEXT = '# Independent review of t1\n\nNo critical findings.\n';
 
 const PASSING_VERIFY_LOG = 'exit 0 node -e "process.exit(0)"\nexit 0\n';
+
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
 
 const FINAL_AUDIT_REPORT_TEXT =
   '# FINAL AUDIT\n\nIndependent audit of the finished mission; no critical findings are open.\n';
@@ -233,18 +238,47 @@ function phaseFileText(acceptancePath) {
 
 function writeContract(root, name) {
   const doc = JSON.parse(fs.readFileSync(VALID_CONTRACT, 'utf8')); // implementer "kimi"
-  const file = path.join(root, `${name}.json`);
+  const file = path.join(root, '.maestro', 'notes', `${name}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   return file;
+}
+
+// One subagent post_tool_use attribution line for <root>/<relPath> through the
+// real hook entry: the round-2 audit gates of `phase close` and
+// executing -> final_audit accept only subagent/cli attribution, and an
+// actor-main line is a MAIN_WRITE (N13) — so the walk's one product file, the
+// acceptance test, is attributed by a subagent.
+function emitSubagentWrite(root, env, relPath) {
+  const payload = {
+    hook_event_name: 'PostToolUse',
+    session_id: 'sess-final-gates-1',
+    cwd: root,
+    tool_name: 'Write',
+    tool_input: { file_path: path.join(root, relPath), content: 'x\n' },
+    agent_id: 'impl-01',
+  };
+  const res = spawnSync(
+    process.execPath,
+    [HOOK_ENTRY, '--host', 'claude-code', '--event', 'post_tool_use'],
+    { cwd: root, env: { ...process.env, ...env }, input: JSON.stringify(payload), encoding: 'utf8' },
+  );
+  assert.strictEqual(res.status, 0, `post_tool_use hook must succeed: ${res.stderr}`);
 }
 
 // --- the lifecycle walk --------------------------------------------------------------
 
 // initialized -> … -> final_audit through the landed CLI gates, with phase 01
-// accepted: task t1 (contract implementer "kimi") goes through review
-// diff/verify/independent and accept, phase evidence and close.
+// accepted: task t1 (contract implementer "kimi") is delegated through the
+// native route (`maestro delegate` + `maestro task returned`, round-2 N11 —
+// `task accept` refuses NOT_DELEGATED otherwise), then goes through review
+// diff/verify/independent and accept, phase evidence and close. Round-2 walk
+// shape (tests/integrity-hardening2.test.js [A4]): every non-product artifact
+// under .maestro/notes/ (audit verify excludes .maestro/) and the acceptance
+// test attributed by a subagent line, so `phase close` and
+// executing -> final_audit pass their `maestro audit verify` gate.
 function reviewTask(root, env, taskId) {
-  const reportFile = path.join(root, `review-${taskId}.md`);
+  const reportFile = path.join(root, '.maestro', 'notes', `review-${taskId}.md`);
   writeFileIfMissing(reportFile, REVIEW_REPORT_TEXT);
   runOk(root, env, ['review', 'diff', taskId], `review diff ${taskId}`);
   runOk(root, env, ['review', 'verify', taskId], `review verify ${taskId}`);
@@ -252,6 +286,8 @@ function reviewTask(root, env, taskId) {
 }
 
 function walkToFinalAudit(root, env) {
+  const notes = path.join(root, '.maestro', 'notes');
+  fs.mkdirSync(notes, { recursive: true });
   runOk(root, env, ['init'], 'maestro init');
   writeFileIfMissing(path.join(projectDirOf(root), 'GOAL.md'), GOAL_TEXT);
   for (const to of ['goal_defined', 'analyzing', 'planning']) {
@@ -263,20 +299,27 @@ function walkToFinalAudit(root, env) {
   runOk(root, env, ['questions', 'check'], 'questions check');
   runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'final-gates walk'], 'state -> questions_open');
   runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'final-gates walk'], 'state -> discussing');
-  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  const phaseMd = path.join(notes, 'PHASE-01.md');
+  writeFileIfMissing(phaseMd, phaseFileText('acceptance/phase-01.test.js'));
   writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
-  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'phase new 01');
+  runOk(root, env, ['phase', 'new', '01', '--file', phaseMd], 'phase new 01');
   runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'plan approve');
   runOk(root, env, ['plan', 'freeze'], 'plan freeze');
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'final-gates walk'], 'state -> executing');
+  emitSubagentWrite(root, env, 'acceptance/phase-01.test.js');
   runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
   const contractFile = writeContract(root, 'contract-t1');
   runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], 'task add 01 t1');
+  runOk(root, env, ['delegate', '--contract', contractFile, '--tier', 'heavy'], 'maestro delegate t1 (native)');
+  const reportAbs = path.join(root, '.maestro', 'evidence', '01', 't1', 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'maestro task returned t1');
   reviewTask(root, env, 't1');
   runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
-  const verifyLog = path.join(root, 'verify.log');
+  const verifyLog = path.join(notes, 'verify.log');
   writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
-  const phaseReport = path.join(root, 'PHASE-REPORT-01.md');
+  const phaseReport = path.join(notes, 'PHASE-REPORT-01.md');
   writeFileIfMissing(phaseReport, PHASE_REPORT_TEXT);
   runOk(root, env, ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', phaseReport], 'phase evidence 01');
   runOk(root, env, ['phase', 'close', '01'], 'phase close 01');
@@ -286,7 +329,7 @@ function walkToFinalAudit(root, env) {
 // `audit final` with reviewer reviewer-z (≠ the accepted task's implementer
 // kimi) and n open critical findings.
 function recordFinalAudit(root, env, openCritical) {
-  const report = path.join(root, 'final-audit-report.md');
+  const report = path.join(root, '.maestro', 'notes', 'final-audit-report.md');
   writeFileIfMissing(report, FINAL_AUDIT_REPORT_TEXT);
   return runCli(
     ['audit', 'final', '--report', report, '--reviewer', 'reviewer-z', '--open-critical', String(openCritical)],
@@ -371,7 +414,7 @@ test('raw state transition reporting is refused without an audit', () => {
 test('gate: audit final by the implementer of an accepted task is refused', () => {
   inProject((root, env) => {
     walkToFinalAudit(root, env); // task t1 is accepted; its contract implementer is "kimi"
-    const report = path.join(root, 'final-audit-report.md');
+    const report = path.join(root, '.maestro', 'notes', 'final-audit-report.md');
     writeFileIfMissing(report, FINAL_AUDIT_REPORT_TEXT);
     const before = historyLines(root).length;
 

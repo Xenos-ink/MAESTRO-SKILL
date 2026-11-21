@@ -54,6 +54,8 @@ const validContractPath = path.resolve(__dirname, 'fixtures', 'contracts', 'vali
 
 const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
 
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
+
 const PLAN_TEXT = [
   '# PLAN',
   '',
@@ -174,6 +176,18 @@ function addTask(root, env, taskId = 't1') {
   runOk(root, env, ['task', 'add', '01', taskId, '--contract', validContractPath], `maestro task add ${taskId}`);
 }
 
+// Native delegation route (hardening round 2, N11): `maestro delegate` without
+// -d writes the brief, the test writes the report at the evidence path the
+// brief named (as the subagent would), then `maestro task returned` records
+// the return — the only route through which `task accept` stays allowed.
+function delegateAndReturn(root, env, taskId = 't1') {
+  runOk(root, env, ['delegate', '--contract', validContractPath, '--tier', 'heavy'], `maestro delegate ${taskId} (native)`);
+  const reportAbs = path.join(root, '.maestro', 'evidence', '01', taskId, 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', taskId, '--report', reportAbs], `maestro task returned ${taskId}`);
+}
+
 function reviewTask(root, env, taskId, { diff = true, verify = true, independent = true } = {}) {
   const reportFile = path.join(root, `review-${taskId}.md`);
   writeFileIfMissing(reportFile, REVIEW_REPORT_TEXT);
@@ -263,6 +277,7 @@ test('reviewer equal to implementer rejected', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     addTask(root, env, 't1'); // fixture contract declares implementer "kimi"
+    delegateAndReturn(root, env, 't1'); // N11: only a delegated task can be accepted
     reviewTask(root, env, 't1', { independent: false });
     const reportFile = path.join(root, 'review-t1.md');
 
