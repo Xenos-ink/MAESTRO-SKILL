@@ -39,6 +39,9 @@
 //       attributed paths must NOT appear  [code word is an ASSUMPTION]
 //     - exit 1 when at least one change is unattributed, exit 0 when every
 //       change is attributed
+//     - attribution is a SUBAGENT (or cli) line only (hardening round 2,
+//       N13): an actor "main" line is a MAIN_WRITE, never an attribution,
+//       so the positive attributions below carry an agent_id
 //
 //   Test projects: mkProject() gives a fresh git repo; the baseline is
 //   committed with plain `git add -A` + `git -c user.email=… -c user.name=…
@@ -172,10 +175,11 @@ test('audit verify lists a file changed with no attribution', () => {
     writeSrcFile(proj, 'b.js', 'const b = 2;\n');
     gitBaseline(proj);
 
-    // src/a.js is modified behind the hooks' back; src/b.js is attributed.
+    // src/a.js is modified behind the hooks' back; src/b.js is attributed by
+    // a subagent (an actor-main line is a MAIN_WRITE, not an attribution — N13).
     writeSrcFile(proj, 'a.js', 'const a = 1; // unattributed\n');
     writeSrcFile(proj, 'b.js', 'const b = 2; // attributed\n');
-    const hook = postToolUseWrite(proj, env, 'src/b.js');
+    const hook = postToolUseWrite(proj, env, 'src/b.js', 'agent-7');
     assert.strictEqual(hook.status, 0, `post_tool_use failed: ${hook.stderr}`);
 
     const verify = runCli(['audit', 'verify'], { cwd: proj, env });
@@ -203,8 +207,8 @@ test('audit verify exits 0 when every change is attributed', () => {
 
     writeSrcFile(proj, 'a.js', 'const a = 1; // attributed\n');
     writeSrcFile(proj, 'b.js', 'const b = 2; // attributed\n');
-    const hookA = postToolUseWrite(proj, env, 'src/a.js');
-    const hookB = postToolUseWrite(proj, env, 'src/b.js');
+    const hookA = postToolUseWrite(proj, env, 'src/a.js', 'agent-7');
+    const hookB = postToolUseWrite(proj, env, 'src/b.js', 'agent-7');
     assert.strictEqual(hookA.status, 0, `post_tool_use failed: ${hookA.stderr}`);
     assert.strictEqual(hookB.status, 0, `post_tool_use failed: ${hookB.stderr}`);
 

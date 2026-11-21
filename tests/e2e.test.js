@@ -183,6 +183,8 @@ const FINAL_AUDIT_REPORT_TEXT =
 const FINAL_REPORT_TEXT =
   '# FINAL REPORT\n\nThe mission is complete; results, evidence references and known limits are recorded.\n';
 
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
+
 // --- small helpers -------------------------------------------------------------
 
 function sha256Hex(data) {
@@ -378,11 +380,13 @@ function walkToExecuting(root, env, { writeAcceptanceTest = true } = {}) {
   if (writeAcceptanceTest) runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
 }
 
-// Variant of tests/fixtures/contracts/valid.json written into the project.
+// Variant of tests/fixtures/contracts/valid.json written into the project
+// (under .maestro/notes/, which audit verify excludes).
 function writeContract(root, name, patch = {}) {
   const doc = JSON.parse(fs.readFileSync(VALID_CONTRACT, 'utf8'));
   Object.assign(doc, patch);
-  const file = path.join(root, `${name}.json`);
+  const file = path.join(root, '.maestro', 'notes', `${name}.json`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   return file;
 }
@@ -391,10 +395,42 @@ function addTask(root, env, contractFile) {
   runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], `task add 01 t1 (${contractFile})`);
 }
 
+// Native delegation route (hardening round 2, N11), for walks without a relay:
+// `maestro delegate` without -d writes the brief, the test writes the report
+// at the evidence path the brief named (as the subagent would), then
+// `maestro task returned` records the return — the only route through which
+// `task accept` stays allowed.
+function delegateAndReturn(root, env, contractFile, taskId = 't1') {
+  runOk(root, env, ['delegate', '--contract', contractFile, '--tier', 'heavy'], `maestro delegate ${taskId} (native)`);
+  const reportAbs = path.join(root, '.maestro', 'evidence', '01', taskId, 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', taskId, '--report', reportAbs], `maestro task returned ${taskId}`);
+}
+
+// One subagent post_tool_use attribution line for <root>/<relPath> through the
+// real hook entry: the round-2 audit gates of `phase close` and
+// executing -> final_audit accept only subagent/cli attribution, and an
+// actor-main line is a MAIN_WRITE (N13) — so a walk's product files are
+// attributed by subagent lines.
+function emitSubagentWrite(root, env, relPath) {
+  const payload = {
+    hook_event_name: 'PostToolUse',
+    session_id: 'sess-e2e-impl-1',
+    cwd: root,
+    tool_name: 'Write',
+    tool_input: { file_path: path.join(root, relPath), content: 'x\n' },
+    agent_id: 'impl-01',
+  };
+  const res = runHook('claude-code', 'post_tool_use', payload, { cwd: root, env });
+  assert.strictEqual(res.status, 0, `post_tool_use hook must succeed: ${res.stderr}`);
+}
+
 // Record diff + verify + independent unless a flag is false (the accept gate
-// is then tested one artifact at a time).
+// is then tested one artifact at a time). The report lives under
+// .maestro/notes/ so it stays out of the audit verify set.
 function reviewTask(root, env, taskId, { diff = true, verify = true, independent = true } = {}) {
-  const reportFile = path.join(root, `review-${taskId}.md`);
+  const reportFile = path.join(root, '.maestro', 'notes', `review-${taskId}.md`);
   writeFileIfMissing(reportFile, REVIEW_REPORT_TEXT);
   if (diff) runOk(root, env, ['review', 'diff', taskId], `review diff ${taskId}`);
   if (verify) runOk(root, env, ['review', 'verify', taskId], `review verify ${taskId}`);
@@ -544,13 +580,21 @@ test(
     runOk(root, env, ['questions', 'check'], 'questions check');
     runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'e2e walk'], 'state -> questions_open');
     runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'e2e walk'], 'state -> discussing');
-    writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+    // Round-2 walk shape (tests/integrity-hardening2.test.js [A4]): every
+    // non-product artifact under .maestro/notes/ (audit verify excludes
+    // .maestro/) and the acceptance test attributed by a subagent line, so the
+    // audit gates of `phase close` and executing -> final_audit pass.
+    const notes = path.join(root, '.maestro', 'notes');
+    fs.mkdirSync(notes, { recursive: true });
+    const phaseMd = path.join(notes, 'PHASE-01.md');
+    writeFileIfMissing(phaseMd, phaseFileText('acceptance/phase-01.test.js'));
     writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
     // Before freeze: freeze records the sha256 of PLAN.md and every PHASE-NN.md.
-    runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'phase new 01');
+    runOk(root, env, ['phase', 'new', '01', '--file', phaseMd], 'phase new 01');
     runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'plan approve');
     runOk(root, env, ['plan', 'freeze'], 'plan freeze');
     runOk(root, env, ['state', 'transition', 'executing', '--reason', 'e2e walk'], 'state -> executing');
+    emitSubagentWrite(root, env, 'acceptance/phase-01.test.js');
     runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
 
     const contractFile = writeContract(root, 'contract-t1');
@@ -571,16 +615,16 @@ test(
     assert.ok(fs.existsSync(path.join(runDirOf(root), 'stdout.txt')), 'run/stdout.txt keeps the relay output');
     assert.ok(fs.existsSync(path.join(root, 'touched-by-relay.txt')), 'the fake relay touched its file inside the project');
 
-    const reviewReport = path.join(root, 'review-t1.md');
+    const reviewReport = path.join(notes, 'review-t1.md');
     writeFileIfMissing(reviewReport, REVIEW_REPORT_TEXT);
     runOk(root, env, ['review', 'diff', 't1'], 'review diff t1');
     runOk(root, env, ['review', 'verify', 't1'], 'review verify t1');
     runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport], 'review independent t1');
     runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
 
-    const verifyLog = path.join(root, 'verify.log');
+    const verifyLog = path.join(notes, 'verify.log');
     writeFileIfMissing(verifyLog, PASSING_VERIFY_LOG);
-    const phaseReport = path.join(root, 'PHASE-REPORT-01.md');
+    const phaseReport = path.join(notes, 'PHASE-REPORT-01.md');
     writeFileIfMissing(phaseReport, PHASE_REPORT_TEXT);
     runOk(root, env, ['phase', 'evidence', '01', '--verify-log', verifyLog, '--report', phaseReport], 'phase evidence 01');
     runOk(root, env, ['phase', 'close', '01'], 'phase close 01');
@@ -589,7 +633,7 @@ test(
 
     // The independent final audit: reviewer-z differs from the accepted task's
     // implementer (kimi in the contract fixture); 0 open critical findings.
-    const finalAuditReport = path.join(root, 'final-audit-report.md');
+    const finalAuditReport = path.join(notes, 'final-audit-report.md');
     writeFileIfMissing(finalAuditReport, FINAL_AUDIT_REPORT_TEXT);
     runOk(
       root,
@@ -731,7 +775,7 @@ test('gate: independent review by the implementer is refused', () => {
     const contractFile = writeContract(root, 'contract-t1'); // implementer "kimi" (fixture)
     addTask(root, env, contractFile);
     reviewTask(root, env, 't1', { independent: false });
-    const reportFile = path.join(root, 'review-t1.md');
+    const reportFile = path.join(root, '.maestro', 'notes', 'review-t1.md');
     const before = historyLines(root).length;
 
     const res = runCli(['review', 'independent', 't1', '--reviewer', 'kimi', '--report', reportFile], { cwd: root, env });
@@ -746,6 +790,7 @@ test('gate: phase close with tasks accepted but no evidence is refused', () => {
     walkToExecuting(root, env);
     const contractFile = writeContract(root, 'contract-t1');
     addTask(root, env, contractFile);
+    delegateAndReturn(root, env, contractFile); // N11: only a delegated task can be accepted
     reviewTask(root, env, 't1');
     runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
     const before = historyLines(root).length;

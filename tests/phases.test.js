@@ -72,14 +72,19 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
 
+const repoRoot = path.resolve(__dirname, '..');
+const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const validContractPath = path.resolve(__dirname, 'fixtures', 'contracts', 'valid.json');
 
 const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
+
+const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
 
 const PLAN_TEXT = [
   '# PLAN',
@@ -175,9 +180,36 @@ function inProject(fn) {
   return withHome((home, env) => fn(root, env));
 }
 
+// One subagent post_tool_use attribution line for <root>/<relPath> through the
+// real hook entry (hardening round 2): the audit gate of `phase close` accepts
+// only subagent/cli attribution, and an actor-main line is a MAIN_WRITE (N13),
+// so the walk's one product file — the acceptance test — is attributed by a
+// subagent while the phase work is open.
+function emitSubagentWrite(root, env, relPath) {
+  const payload = {
+    hook_event_name: 'PostToolUse',
+    session_id: 'sess-phases-1',
+    cwd: root,
+    tool_name: 'Write',
+    tool_input: { file_path: path.join(root, relPath), content: 'x\n' },
+    agent_id: 'impl-01',
+  };
+  const res = spawnSync(
+    process.execPath,
+    [HOOK_ENTRY, '--host', 'claude-code', '--event', 'post_tool_use'],
+    { cwd: root, env: { ...process.env, ...env }, input: JSON.stringify(payload), encoding: 'utf8' },
+  );
+  assert.strictEqual(res.status, 0, `post_tool_use hook must succeed: ${res.stderr}`);
+}
+
 // Walk a fresh temp project to state=executing with phase 01 registered.
 // opts.writeAcceptanceTest (default true) also puts the acceptance-test file
 // on disk; set false to test the phase start gate.
+// Round-2 walk shape (tests/integrity-hardening2.test.js [A4]): every
+// NON-product artifact lives under .maestro/notes/ (audit verify excludes
+// .maestro/), so the acceptance test is the only product file and is
+// attributed by a subagent post_tool_use line — `phase close` runs
+// `maestro audit verify` and refuses AUDIT_NOT_CLEAN on anything else.
 function walkToExecuting(root, env, { writeAcceptanceTest = true } = {}) {
   const projectDir = path.join(root, '.maestro', 'project');
   runOk(root, env, ['init'], 'maestro init');
@@ -191,18 +223,22 @@ function walkToExecuting(root, env, { writeAcceptanceTest = true } = {}) {
   runOk(root, env, ['questions', 'check'], 'maestro questions check');
   runOk(root, env, ['state', 'transition', 'questions_open', '--reason', 'walk'], 'state -> questions_open');
   runOk(root, env, ['state', 'transition', 'discussing', '--reason', 'walk'], 'state -> discussing');
-  writeFileIfMissing(path.join(root, 'PHASE-01.md'), phaseFileText('acceptance/phase-01.test.js'));
+  const phaseMd = path.join(root, '.maestro', 'notes', 'PHASE-01.md');
+  writeFileIfMissing(phaseMd, phaseFileText('acceptance/phase-01.test.js'));
   if (writeAcceptanceTest) {
     writeFileIfMissing(path.join(root, 'acceptance', 'phase-01.test.js'), ACCEPTANCE_TEST_TEXT);
   }
   // P4 command; runs BEFORE plan freeze so freeze hashes the phase file (§6.3).
-  runOk(root, env, ['phase', 'new', '01', '--file', 'PHASE-01.md'], 'maestro phase new 01');
+  runOk(root, env, ['phase', 'new', '01', '--file', phaseMd], 'maestro phase new 01');
   // `plan approve` performs discussing -> plan_approved itself; `plan freeze`
   // performs plan_approved -> plan_frozen itself. Raw `state transition` calls
   // for those two edges are refused on purpose and never issued here.
   runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words'], 'maestro plan approve');
   runOk(root, env, ['plan', 'freeze'], 'maestro plan freeze');
   runOk(root, env, ['state', 'transition', 'executing', '--reason', 'walk'], 'state -> executing');
+  if (writeAcceptanceTest) {
+    emitSubagentWrite(root, env, 'acceptance/phase-01.test.js');
+  }
 }
 
 function walkToPhaseStarted(root, env) {
@@ -214,10 +250,23 @@ function addTask(root, env, taskId = 't1') {
   runOk(root, env, ['task', 'add', '01', taskId, '--contract', validContractPath], `maestro task add ${taskId}`);
 }
 
+// Native delegation route (hardening round 2, N11): `maestro delegate` without
+// -d writes the brief, the test writes the report at the evidence path the
+// brief named (as the subagent would), then `maestro task returned` records
+// the return — the only route through which `task accept` stays allowed.
+function delegateAndReturn(root, env, taskId = 't1') {
+  runOk(root, env, ['delegate', '--contract', validContractPath, '--tier', 'heavy'], `maestro delegate ${taskId} (native)`);
+  const reportAbs = path.join(root, '.maestro', 'evidence', '01', taskId, 'report.md');
+  fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
+  fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+  runOk(root, env, ['task', 'returned', taskId, '--report', reportAbs], `maestro task returned ${taskId}`);
+}
+
 // Record the review artifacts for a task; each flag skips that artifact so the
-// accept gate can be tested one artifact at a time.
+// accept gate can be tested one artifact at a time. The report lives under
+// .maestro/notes/ so it stays out of the audit verify set.
 function reviewTask(root, env, taskId, { diff = true, verify = true, independent = true } = {}) {
-  const reportFile = path.join(root, `review-${taskId}.md`);
+  const reportFile = path.join(root, '.maestro', 'notes', `review-${taskId}.md`);
   writeFileIfMissing(reportFile, REVIEW_REPORT_TEXT);
   if (diff) runOk(root, env, ['review', 'diff', taskId], `maestro review diff ${taskId}`);
   if (verify) runOk(root, env, ['review', 'verify', taskId], `maestro review verify ${taskId}`);
@@ -252,6 +301,7 @@ test('phase close with all tasks checked but no evidence exits 3 EVIDENCE_MISSIN
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1'); // N11: only a delegated task can be accepted
     reviewTask(root, env, 't1');
     runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
     const res = runCli(['phase', 'close', '01'], { cwd: root, env });
@@ -263,11 +313,12 @@ test('phase close with evidence passes', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1'); // N11: only a delegated task can be accepted
     reviewTask(root, env, 't1');
     runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
-    const verifyLog = path.join(root, 'verify.log');
+    const verifyLog = path.join(root, '.maestro', 'notes', 'verify.log');
     fs.writeFileSync(verifyLog, PASSING_VERIFY_LOG);
-    const report = path.join(root, 'PHASE-REPORT-01.md');
+    const report = path.join(root, '.maestro', 'notes', 'PHASE-REPORT-01.md');
     fs.writeFileSync(report, PHASE_REPORT_TEXT);
     runOk(
       root,
