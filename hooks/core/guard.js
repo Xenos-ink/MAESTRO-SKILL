@@ -3,18 +3,22 @@
 // P9/P14g — PreToolUse product-code guard (master mission §6.9 layer 2).
 // One decision path: normalize -> resolve actor -> collect targets ->
 // classify -> decide.
-//   Tools: a native write tool, an mcp__* tool with a write verb, an unknown
-//   tool whose name carries a write verb AND whose input names a path (D19),
-//   or a shell tool. Anything else is allowed untouched.
+//   Tools: a native write tool, an mcp__* tool whose name contains a write
+//   verb anywhere (substring), an unknown tool whose name carries a write
+//   verb AND whose input names a path (D19), or a shell tool. Anything else
+//   is allowed untouched.
 //   Targets: every path key at any depth of tool_input (guard-paths.js), the
 //   patch headers/envelope of apply_patch text, or the heuristic shell scan
-//   (guard-shell.js). Paths are normalized (NTFS streams, trailing dots and
-//   spaces, case on win32) before classification.
+//   (guard-shell.js; for the main agent it adds the raw-text pass, and a
+//   command array is scanned as a shell-quoted join). Paths are normalized
+//   (NTFS streams, trailing dots and spaces, case on win32) before
+//   classification.
 //   Main context: a target outside <root>/.maestro/ is denied
 //   (MAIN_AGENT_PRODUCT_WRITE). Inside .maestro/ writes are allowed except the
-//   CLI-only set (CLI_ONLY_FILE, every actor). `maestro hooks remove|restore`
-//   and `hooks install --advisory` from a session are denied
-//   (HOOK_SELF_REMOVE).
+//   CLI-only set (CLI_ONLY_FILE, every actor). A write-tool target that is an
+//   existing file with more than one hard link is denied (HARDLINK_TARGET,
+//   every actor). Hook management other than `maestro hooks status|install`
+//   (without --advisory) is denied in a session (HOOK_SELF_REMOVE).
 //   The actor is resolved once (resolveActor): subagent:<agent_id> when the
 //   payload carries agent_id; else cli:<engine>:<run_id> when
 //   sha256(MAESTRO_EXECUTOR_TOKEN) equals the token_sha256 of a run in
@@ -28,6 +32,7 @@
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
 // escape is appended to <root>/.maestro/audit/guard.log by the caller.
 
+const fs = require('node:fs');
 const path = require('node:path');
 
 const { appendJsonl, sha256 } = require('../../lib/core/fsx.js');
@@ -39,8 +44,9 @@ const { scanShell } = require('./guard-shell.js');
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
-const MCP_WRITE_VERB =
-  /(?:^|[_-])(?:write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save)/i;
+// A case-insensitive substring, wherever the verb sits in the name
+// (fileWrite, overwrite_file, writeFile, edit.file).
+const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save/i;
 const WRITE_LIKE_NAME = /(write|edit|patch|replace|create|delete|remove|move|rename|insert|append)/i;
 const NULL_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', 'nul', '$null']);
 const PROVIDER_PATH = /^(?:env|variable|function|alias):/i; // PowerShell non-file drives
@@ -80,11 +86,16 @@ function writeTargets(tool, input, cwd) {
   return raw.map((p) => ({ abs: path.resolve(cwd, p), label: p }));
 }
 
-// Heuristic write targets of a shell command (guard-shell.js).
-function shellTargets(command, cwd) {
-  const { selfRemove, targets } = scanShell(command);
+// Heuristic write targets of a shell command (guard-shell.js); `raw` adds
+// the raw-text pass (main agent).
+function shellTargets(command, cwd, raw) {
+  const { selfRemove, targets } = scanShell(command, { raw });
   const out = [];
+  const seen = new Set(); // both passes and dual rules report a target more than once
   for (const t of targets) {
+    const label = typeof t === 'string' ? t : t.label;
+    if (seen.has(label)) continue;
+    seen.add(label);
     if (typeof t !== 'string') out.push(t);
     else if (t !== '' && !NULL_SINKS.has(t.toLowerCase()) && !PROVIDER_PATH.test(t)) {
       out.push({ abs: path.resolve(cwd, t), label: t });
@@ -93,12 +104,28 @@ function shellTargets(command, cwd) {
   return { selfRemove, targets: out };
 }
 
+// A command array (Codex argv) as one shell line: an element holding
+// whitespace or a shell metacharacter is double-quoted (\ " $ ` escaped), so
+// an apostrophe in a file name cannot open a quote that hides the rest.
+const SHELL_META = /[\s'"`$;&|<>(){}*?#~!^%]/;
+function shellJoin(argv) {
+  return argv
+    .filter((v) => typeof v === 'string')
+    .map((v) => (v === '' ? '""' : SHELL_META.test(v) ? `"${v.replace(/["\\$`]/g, '\\$&')}"` : v))
+    .join(' ');
+}
+
 function shellCommand(input) {
-  return inputText(input.command) || inputText(input.cmd);
+  for (const value of [input.command, input.cmd]) {
+    const text = Array.isArray(value) ? shellJoin(value) : value;
+    if (typeof text === 'string' && text !== '') return text;
+  }
+  return null;
 }
 
 // {selfRemove, targets: [{abs|null, label}]}; throws on a malformed payload.
-function collectTargets(payload, root) {
+// `raw` (main agent) adds the raw-text pass of the shell scan.
+function collectTargets(payload, root, { raw = false } = {}) {
   const tool = payload.tool_name;
   const input = payload.tool_input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -108,9 +135,20 @@ function collectTargets(payload, root) {
   if (toolClass(tool, input) === 'shell') {
     const command = shellCommand(input);
     if (command === null) throw new Error(`${tool}: tool_input has no command`);
-    return shellTargets(command, cwd);
+    return { shell: true, ...shellTargets(command, cwd, raw) };
   }
-  return { selfRemove: false, targets: writeTargets(tool, input, cwd) };
+  return { shell: false, selfRemove: false, targets: writeTargets(tool, input, cwd) };
+}
+
+// True when `abs` (resolved with fs.realpathSync.native) is an existing file
+// with more than one hard link: a write through it may change another file.
+function hardLinked(abs) {
+  try {
+    const st = fs.statSync(fs.realpathSync.native(abs));
+    return st.isFile() && st.nlink > 1;
+  } catch {
+    return false; // absent: no link to follow
+  }
 }
 
 // Absolute target paths of a guarded tool call (for the audit line).
@@ -181,11 +219,11 @@ function evaluate(payload, root, env = process.env) {
 }
 
 function judge(payload, root, env, actor) {
-  const { selfRemove, targets } = collectTargets(payload, root);
+  const { shell, selfRemove, targets } = collectTargets(payload, root, { raw: actor.kind === 'main' });
   if (selfRemove) {
     return deny(
       'HOOK_SELF_REMOVE',
-      '`maestro hooks remove`, `hooks restore` and `hooks install --advisory` must be run by the owner from their own terminal, not from an agent session.',
+      'only `maestro hooks status` and `maestro hooks install` (without --advisory) may run in a session; any other hook management (remove, restore, --advisory, escaped or indirect forms) is run by the owner from their own terminal.',
       [],
     );
   }
@@ -193,6 +231,14 @@ function judge(payload, root, env, actor) {
   const cliOnly = kinds.filter((t) => t.kind === 'cli_only').map((t) => t.label);
   if (cliOnly.length) {
     return deny('CLI_ONLY_FILE', `${cliOnly.join(', ')} is written only by the maestro CLI and hooks; use the matching maestro command.`, cliOnly);
+  }
+  const linked = shell ? [] : targets.filter((t) => t.abs !== null && hardLinked(t.abs)).map((t) => t.label);
+  if (linked.length) {
+    return deny(
+      'HARDLINK_TARGET',
+      `${linked.join(', ')} has more than one hard link, so a write through it can change another file (product code); remove the link or delegate the change.`,
+      linked,
+    );
   }
   const product = kinds.filter((t) => t.kind === 'product').map((t) => t.label);
   if (product.length === 0) return { decision: 'allow' };
