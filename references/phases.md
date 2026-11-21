@@ -25,10 +25,16 @@ Register every phase during planning, before the freeze:
 
 Acceptance tests are written before the phase is executed, not after.
 `maestro phase start NN` refuses with `TESTS_MISSING` unless every path under
-"Acceptance tests" exists on disk, with `TESTS_INVALID` when a path lies under `.maestro/`
-(acceptance tests are product files), and it records their sha256. `maestro phase close NN`
-re-hashes them: a test changed since the start refuses `TESTS_CHANGED`, so a test cannot be
-weakened to make the phase pass.
+"Acceptance tests" exists on disk, and with `TESTS_INVALID` when a path lies under
+`.maestro/` (acceptance tests are product files). The path is judged by where the file
+really is: it is resolved with the real-path call of the operating system (symbolic links,
+junctions and 8.3 short names such as `MAESTR~1` followed), and the resolved file must lie
+inside the project and outside `.maestro/`, else `TESTS_INVALID`. The CLI records the
+sha256 of that resolved file. `maestro phase evidence NN` re-hashes the tests before it runs
+the verification commands and again after they ran, and `maestro phase close NN` re-hashes
+them once more: a test changed (or re-pointed elsewhere) since the start refuses
+`TESTS_CHANGED`, so a test can be neither weakened to make the phase pass nor swapped just
+for the evidence run and put back before the close.
 
 The plan freeze covers the PHASE files: after `maestro plan freeze`, a change to PLAN.md or
 to any `.maestro/project/phases/PHASE-NN.md` (or a phase file added or removed) refuses the
@@ -54,7 +60,9 @@ The tests are product files, so an executor writes them, never you. Plan it this
 2. One contract per atomic task; `maestro task add NN <task-id> --contract <file>` (only
    while the mission is executing and phase NN is in_progress, else `PLAN_NOT_APPROVED`).
 3. Delegate, collect, review, accept each task ([review-gate.md](review-gate.md)), all
-   while the phase is in_progress.
+   while the phase is in_progress. Every task goes through `maestro delegate` (on the native
+   route followed by `maestro task returned <task-id> --report <the report path the brief
+   names>`); `maestro task accept` refuses `NOT_DELEGATED` otherwise.
 4. A phase is never complete because all tasks are checked. When every task is accepted,
    write the phase report from `templates/PHASE-REPORT.md` (Results, Tasks, Evidence
    references, Deviations, Known limits).
@@ -69,11 +77,16 @@ The tests are product files, so an executor writes them, never you. Plan it this
    ```
 
    Any command that exits non-zero refuses `VERIFY_FAILED` and records nothing (the log is
-   kept for diagnosis). The `--verify-log` you pass is stored only as the attachment
-   `verify.caller.log`; it never satisfies the gate.
-6. `maestro phase close NN`; it requires the freeze intact, the acceptance tests unchanged
-   (`TESTS_CHANGED`), every task of the phase accepted and the intact CLI-run evidence
-   (`EVIDENCE_MISSING`), and at least one task (`NO_TASKS`).
+   kept for diagnosis). An acceptance test that differs from its start hash, before or after
+   the run, refuses `TESTS_CHANGED` and records nothing. The `--verify-log` you pass is
+   stored only as the attachment `verify.caller.log`; it never satisfies the gate.
+6. `maestro audit verify`, then `maestro phase close NN`; the close requires the freeze
+   intact, the acceptance tests unchanged (`TESTS_CHANGED`), every task of the phase
+   accepted and the intact CLI-run evidence (`EVIDENCE_MISSING`), at least one task
+   (`NO_TASKS`), and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: any
+   `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path, or verify could not run). The
+   acceptance tests themselves are product files, so their audit lines must come from the
+   executor that wrote them.
 
 This is stricter than orvex: a closed checklist proves nothing, and neither does a log you
 wrote; only the verification the CLI re-ran does.

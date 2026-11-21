@@ -2,6 +2,7 @@
 
 What the CLI verifies on its own, and what it cannot prove. Read this before you tell the
 owner that something is "guaranteed". Source: `lib/core/history.js`, `lib/core/phases.js`,
+`lib/core/review.js`, `lib/core/gates-phases.js`,
 `lib/core/gates-plan.js`, `lib/core/audit.js`, `lib/core/archive.js`,
 `lib/delegation/dispatch.js`, `hooks/install.js`.
 
@@ -9,18 +10,21 @@ owner that something is "guaranteed". Source: `lib/core/history.js`, `lib/core/p
 
 | Check | Where | Refusal |
 |---|---|---|
-| `state.json`, the `history.jsonl` hash chain and `phases.json` agree: every CLI write of `phases.json` records the sha256 of the bytes it wrote in `state.json` (`phases_sha256`) and in its own history event | every stateful command, first | `TAMPER_DETECTED` |
+| `state.json`, the `history.jsonl` hash chain and `phases.json` agree: every CLI write of `phases.json` records the sha256 of the bytes it wrote in `state.json` (`phases_sha256`) and in its own history event; `state.json` `history_seq` equals the seq of the last history line (= the line count), so dropped trailing lines are caught | every stateful command, first | `TAMPER_DETECTED` |
 | PLAN.md and every PHASE-NN.md still match the hashes `maestro plan freeze` recorded (a phase file added or removed counts too) | every transition into executing, `maestro phase start`, `maestro phase evidence`, `maestro phase close` | `PLAN_CHANGED_AFTER_FREEZE` |
-| no acceptance test lives under `.maestro/` | `maestro phase start` | `TESTS_INVALID` |
-| the acceptance tests still match the hashes taken at `maestro phase start` | `maestro phase close` | `TESTS_CHANGED` |
+| no acceptance test lives under `.maestro/` or outside the project, judged by its real path (`fs.realpathSync.native`: symlinks, junctions, 8.3 short names); the resolved file is what gets hashed | `maestro phase start` | `TESTS_INVALID` |
+| the acceptance tests still resolve to, and match, the files hashed at `maestro phase start` | `maestro phase evidence` (before and after it runs the commands), `maestro phase close` | `TESTS_CHANGED` |
 | the phase's verification commands pass, run by the CLI itself; a caller's `--verify-log` is only an attachment | `maestro phase evidence` | `VERIFY_FAILED` |
 | at least one task, every task accepted | `maestro phase close` | `NO_TASKS`, `EVIDENCE_MISSING` |
+| the task came back from `maestro delegate` (status `returned`, set only by the CLI route on completion or by `maestro task returned` with the brief on disk and the report the brief named) | `maestro task accept`, `maestro task returned` | `NOT_DELEGATED`, `REPORT_INVALID` |
+| `maestro audit verify` is clean: no `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path (a verify that cannot run counts as not clean) | `maestro phase close`, `executing -> final_audit` | `AUDIT_NOT_CLEAN` |
 | a question marked resolved has its decision in `decisions.jsonl` | `maestro questions check`, `maestro plan approve` | `QUESTION_UNDECIDED` |
 | task and review work only while executing with the task's phase in_progress | `maestro task add`, `maestro review ...`, `maestro task accept` | `PLAN_NOT_APPROVED` |
 | an archive is used only if an `ARCHIVED` record in `.maestro/audit/audit.jsonl` names its sha256 | `maestro restore` | `ARCHIVE_UNRECORDED` |
 | the hook backup still has the sha256 recorded at install | `maestro hooks restore` | `BACKUP_TAMPERED` |
 | the relay root is not inside the project, and the relay matches its `UPSTREAM.json` sha256 | `maestro delegate` (CLI path) | `RELAY_ROOT_INSIDE_PROJECT`, `RELAY_UNVERIFIED` |
-| every changed path (committed since `maestro init`, working tree, git-ignored files modified since then) has an audit line recording its current content sha256 | `maestro audit verify` | `UNATTRIBUTED` (exit 1) |
+| every changed path (committed since `maestro init`, working tree, git-ignored files modified since then) has a non-`main` audit line recording its current content sha256; a line by actor `main` is never an attribution; no tracked file is flagged skip-worktree or assume-unchanged | `maestro audit verify` | `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` (exit 1) |
+| an honored relay-root override is shown, not only recorded | `maestro delegate` (CLI path) output | `RELAY ROOT OVERRIDE: <path>` line |
 
 ## Limits
 
@@ -29,10 +33,40 @@ owner that something is "guaranteed". Source: `lib/core/history.js`, `lib/core/p
 `phases_sha256`, an archive's `item_sha` and its `ARCHIVED` line, an audit line's content
 sha256) produces files that verify. No secret is possible on a local disk that the same
 user can read, so the chain is tamper-evident against mistakes and casual edits, not
-tamper-proof against a determined process. The same holds for `state.json` fields outside
-the chain (`frozen`, `audit_baseline`) and for the host records under `.maestro/host/`:
-the guard denies direct writes to them, but a shell or an interpreter can still rewrite
-them.
+tamper-proof against a determined process. `history_seq` catches a truncated history whose
+last sha was copied back into `state.json`, but not one where `history_seq` was edited
+too. The same holds for `state.json` fields outside the chain (`frozen`, `audit_baseline`,
+`history_seq`) and for the host records under `.maestro/host/`: the guard denies direct
+writes to them, but a shell or an interpreter can still rewrite them. A `state.json`
+written by an earlier version without `history_seq` is refused `TAMPER_DETECTED`.
+
+**Interpreters and variable paths are not seen before the fact.** A write made by
+`node -e`, `python -c`, a script, or a shell command whose target is built from a variable
+or a command substitution reaches the disk; the guard judges only the spelling it can read
+([prevention-layers.md](prevention-layers.md)). What closes the gap after the fact is the
+audit: such a write has no attribution, so `maestro phase close` and the move to
+final_audit refuse `AUDIT_NOT_CLEAN` until a delegated executor rewrites the file or it is
+reverted. The same holds for a file changed and then hidden with
+`git update-index --skip-worktree|--assume-unchanged` (`HIDDEN_FROM_GIT`).
+
+**`maestro task returned` proves a delegation, not who wrote the report.** It needs a task
+that `maestro delegate` moved to delegated and the report at the path its brief named, but
+that path is under `.maestro/evidence/`, which you can write. What makes the report evidence
+is the rest of the gate: the product changes must be attributed to a subagent or a CLI run
+(`AUDIT_NOT_CLEAN` otherwise), and the review is your own `maestro review diff|verify` plus
+an independent reviewer.
+
+**An audit line's actor comes from the host.** A line counts as an attribution when its
+actor is a subagent (the host's `agent_id`) or a CLI run (the executor token). A host that
+puts an `agent_id` on a main-agent call, or does not mark subagents at all, weakens that
+distinction. A change the owner makes through `MAESTRO_ALLOW_MAIN_WRITE` is recorded with
+actor `main` and reported `MAIN_WRITE`; it blocks the close until it is reverted or
+rewritten by an executor.
+
+**The PHASE file contents are the owner's.** The CLI hashes the acceptance tests and runs
+the verification commands the owner-approved PHASE file names. It cannot judge whether those
+commands actually exercise the tests (a verification command `node -e "process.exit(0)"`
+passes), so read the PHASE file's Verification commands before the owner approves the plan.
 
 **Writes by other processes during a delegation window are attributed to that run.** A CLI
 run's audit line lists every file whose content changed between the snapshot taken just
@@ -52,11 +86,21 @@ words, and you record it with `maestro review independent` or `maestro audit fin
 **Content attribution has its own limits.** Git-ignored files count only when their
 modification time is after the `maestro init` baseline (minus a 2-second tolerance for
 coarse filesystem clocks); a forged timestamp hides one. A project without git has no
-`maestro audit verify`.
+`maestro audit verify`, so its audit gate cannot pass: `maestro phase close` refuses
+`AUDIT_NOT_CLEAN` there (fail closed). A line appended to `.maestro/audit/changes.jsonl` by
+a shell or an interpreter, with a subagent actor and the file's real content sha256,
+verifies like one the hook wrote.
+
+**Archives can be forged by recomputation, and replayed.** An archive whose every hash
+and `ARCHIVED` record were recomputed by a process restores like a real one, and an older
+recorded archive copied to a newer file name is picked first. Restore from the files only
+when the history chain and `maestro status` agree with what you remember of the mission.
 
 **The relay root override exists for tests.** `MAESTRO_RELAY_ROOT` outside the project is
-honored and recorded as `relay_root_override` in `run/dispatch.json` and in the delegate
-audit line; it is verified against its own `UPSTREAM.json` only when it has one. Treat any
-`relay_root_override` in real evidence as a finding.
+honored, recorded as `relay_root_override` in `run/dispatch.json` and in the delegate
+audit line, and printed in the delegate output as `RELAY ROOT OVERRIDE: <path>`; it is
+verified against its own `UPSTREAM.json` only when it has one. A relay under that root is
+trusted code: whatever it writes is attributed to the CLI run, and no gate refuses it.
+Treat any printed override or `relay_root_override` in real evidence as a finding.
 
 The tool-policy limits of the guard are in [prevention-layers.md](prevention-layers.md).

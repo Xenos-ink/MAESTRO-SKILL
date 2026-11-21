@@ -104,12 +104,12 @@ performs it.
 | 9 | Split into independent phases | Done in step 4; now enter execution | `maestro state transition executing --reason "..."` |
 | 10 | Select the phase objective | Acceptance tests must already be on disk | `maestro phase start 01` |
 | 11 | Create atomic tasks | One 9-field JSON contract per task | `maestro contract check <file> --tier heavy`, `maestro task add 01 t1 --contract <file>` |
-| 12 | Delegate | Tier rules below | `maestro delegate --contract <file> --tier light` (or specialized, heavy) |
+| 12 | Delegate | Every task, tier rules below. Native route: launch the subagent with the brief, then record its return | `maestro delegate --contract <file> --tier light` (or specialized, heavy); native: `maestro task returned t1 --report <the report path the brief names>` |
 | 13 | Collect results and artifacts | Read the summary and paths only | `maestro evidence show t1` |
 | 14 | Main agent review | Run the gates through the CLI, then delegate a review task to an independent reviewer and record its report | `maestro review diff t1`, `maestro review verify t1`, `maestro review independent t1 --reviewer <id> --report <file>` |
-| 15 | Evidence passed? | Yes: accept. No: rework and delegate again | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
-| 16 | Record phase completion | Write the PHASE-REPORT; the CLI runs the PHASE file's verification commands itself (your own log is only an attachment) | `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
-| 17 | All phases done? | No: next phase (step 10). Yes: final audit | `maestro state transition final_audit --reason "..."` |
+| 15 | Evidence passed? | Yes: accept (refused `NOT_DELEGATED` for a task that never came back from `maestro delegate`). No: rework and delegate again | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
+| 16 | Record phase completion | Write the PHASE-REPORT; the CLI runs the PHASE file's verification commands itself (your own log is only an attachment). The close needs a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`) | `maestro audit verify`, `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
+| 17 | All phases done? | No: next phase (step 10). Yes: final audit, which also needs a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`) | `maestro state transition final_audit --reason "..."` |
 | 18 | Final independent audit | A reviewer that implemented no accepted task writes its report; record it (copied to `.maestro/project/FINAL-AUDIT.md`). Leaving final_audit needs this record with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`) | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
 | 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`; the report must exist and be non-empty before archiving (`REPORT_MISSING`) | (written in state reporting) |
 | 20 | Archive the session | Only from reporting: writes and verifies the final archive, then performs reporting → archived; on `ARCHIVE_FAILED` the mission stays in reporting, so run it again | `maestro archive --reason final` |
@@ -143,14 +143,16 @@ Details: [references/questions.md](references/questions.md).
 A phase is an independent, verifiable objective, not a list of files or tasks. Each PHASE
 file has Objective, Scope, Out of scope, Owned files, Acceptance tests, Verification
 commands, Atomic tasks, Evidence; its status lives in the CLI, never in the markdown.
-Acceptance tests are written before the phase runs, outside `.maestro/` (`maestro phase
-start` refuses with `TESTS_MISSING` or `TESTS_INVALID` otherwise, and hashes them; a test
-changed afterwards makes the close refuse `TESTS_CHANGED`). A phase is never complete
+Acceptance tests are written before the phase runs, inside the project and outside
+`.maestro/`, judged by their real path (links, junctions and 8.3 names resolved):
+`maestro phase start` refuses with `TESTS_MISSING` or `TESTS_INVALID` otherwise, and
+hashes them; a test changed afterwards makes `maestro phase evidence` (before and after its
+run) and `maestro phase close` refuse `TESTS_CHANGED`. A phase is never complete
 because every task is checked: `maestro phase evidence` runs the PHASE file's verification
 commands itself (`VERIFY_FAILED`), and `maestro phase close` needs at least one task, every
-task accepted and that evidence (`NO_TASKS`, `EVIDENCE_MISSING`). After the freeze, PLAN.md
-and the PHASE files must not change (`PLAN_CHANGED_AFTER_FREEZE`). Details:
-[references/phases.md](references/phases.md).
+task accepted, that evidence and a clean `maestro audit verify` (`NO_TASKS`,
+`EVIDENCE_MISSING`, `AUDIT_NOT_CLEAN`). After the freeze, PLAN.md and the PHASE files must
+not change (`PLAN_CHANGED_AFTER_FREEZE`). Details: [references/phases.md](references/phases.md).
 
 ## Delegation
 
@@ -171,15 +173,22 @@ and the PHASE files must not change (`PLAN_CHANGED_AFTER_FREEZE`). Details:
   Allowed Scope, Forbidden Scope, Required Artifacts, Verification Commands, Expected Output
   Format, Completion Criteria ([references/contract.md](references/contract.md) maps them to
   the JSON keys). Always fill `implementer`, so the reviewer independence check works.
+- Every task goes through `maestro delegate`. `maestro task accept` refuses
+  `NOT_DELEGATED` unless the task came back from a delegation (status `returned`, set
+  only by the CLI route on completion or by `maestro task returned`).
 - Native launch: `maestro delegate` writes `brief.md` and prints its path, the subagent class
   and the report path. Start your host's native subagent with an instruction like "Read
   `<brief path>` and follow it exactly; write the full report to `<report path>`; reply with
-  at most 20 lines." Do not paste the brief into your own context.
+  at most 20 lines." Do not paste the brief into your own context. When it replies, record
+  the return: `maestro task returned <task-id> --report <report path>`; the CLI accepts only
+  the report path the brief named, and only for a task `maestro delegate` delegated.
 - CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>]`, or any
   delegate after a bare `maestro -d` in this session. The vendored relay runs the engine
-  (default from the wizard, or `--cli`). Engines: claude, codex, kimi, opencode, zcode only.
-  A failed or interrupted run exits 1 with status, exit code, stderr tail and run path:
-  report it, never swallow it.
+  (default from the wizard, or `--cli`) and marks the task returned on completion. Engines:
+  claude, codex, kimi, opencode, zcode only. A failed or interrupted run exits 1 with
+  status, exit code, stderr tail and run path: report it, never swallow it. A printed
+  `RELAY ROOT OVERRIDE` line means the run did not use the vendored relay: report it as a
+  finding.
 - Pre-plan research (steps 3 and 4) has no registered task yet: launch a light native
   subagent directly with a short read-only brief under `.maestro/session/briefs/` and a
   report path under `.maestro/session/analysis/`.
@@ -196,7 +205,8 @@ reviewer (a different agent from the implementer, given the diff and the contrac
 read-only) writes its report to a file, which you record with `maestro review independent`.
 Never write that report yourself: reviewer ids are self-declared, so only a report produced
 by another executor is evidence. Failed: `maestro task rework` and delegate the correction.
-Passed: `maestro task accept`. Every review step and the acceptance need state executing
+Passed: `maestro task accept` (the task must have come back from `maestro delegate`, else
+`NOT_DELEGATED`). Every review step and the acceptance need state executing
 and the task's phase in_progress (`PLAN_NOT_APPROVED`). Review one task's diff before the
 next task changes the working tree. Details: [references/review-gate.md](references/review-gate.md).
 
@@ -235,7 +245,9 @@ Details and the key names: [references/memory.md](references/memory.md).
 
 Three layers keep you out of the product code: behavioral (this doctrine), tool policy (the
 PreToolUse guard denies your writes outside `.maestro/`), audit (every change attributed to
-its executor; `maestro audit verify` lists unattributed changes). They are not a sandbox:
+its executor; `maestro audit verify` lists `UNATTRIBUTED`, `MAIN_WRITE` and
+`HIDDEN_FROM_GIT` paths, and a clean result gates `maestro phase close` and the move to
+final_audit with `AUDIT_NOT_CLEAN`). They are not a sandbox:
 shell, MCP and unmonitored tools can still write. Never claim complete prevention. If the
 guard denies you, delegate; never use the owner's escape hatch `MAESTRO_ALLOW_MAIN_WRITE`
 yourself. Details and every honest limit:
