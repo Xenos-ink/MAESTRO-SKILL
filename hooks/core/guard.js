@@ -36,7 +36,8 @@
 //   an executor, the phase of its run), else PLAN_NOT_APPROVED.
 //   Owner escape MAESTRO_ALLOW_MAIN_WRITE=1 lifts MAIN_AGENT_PRODUCT_WRITE only.
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
-// escape is appended to <root>/.maestro/audit/guard.log by the caller.
+// escape is appended to <root>/.maestro/audit/guard.log by the caller when
+// <root>/.maestro/ exists (never created by the hook).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -294,8 +295,12 @@ function guardLogPath(root) {
   return path.join(paths.maestroDir(root), 'audit', 'guard.log');
 }
 
-// One JSON line per guard event (deny, escape, kill switch, fail-closed).
+// One JSON line per guard event (deny, escape, kill switch, fail-closed),
+// written only under an existing <root>/.maestro/ (audit2 F4): the hook never
+// creates a .maestro directory, which would make a project root out of a
+// directory that had none.
 function logGuard(root, entry) {
+  if (!fs.existsSync(paths.maestroDir(root))) return;
   appendJsonl(guardLogPath(root), { ts: new Date().toISOString(), ...entry });
 }
 

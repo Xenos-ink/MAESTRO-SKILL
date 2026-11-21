@@ -4,6 +4,11 @@
 command on PATH, run `node <skill directory>/bin/maestro.js`. The registry loads every
 command from `lib/commands/`.
 
+Every command acts on the project root: the nearest ancestor of the current directory
+whose `.maestro/` holds `project/state.json` or `project/history.jsonl` (what `maestro init`
+creates), else the git toplevel, else the current directory. The hooks use the same rule
+for the session directory. A bare or partial `.maestro/` directory never makes a root.
+
 ## Flags
 
 | Flag | Meaning |
@@ -78,7 +83,7 @@ ones. A second run never asks.
 |---|---|
 | `maestro phase new <NN> --file <PHASE.md>` | validates the sections, copies to `.maestro/project/phases/PHASE-NN.md`, status pending |
 | `maestro phase start <NN>` | needs state executing, the freeze intact and every acceptance test on disk, its real path (links, junctions, 8.3 names resolved) inside the project and outside `.maestro/`; records the sha256 of each resolved file; status in_progress |
-| `maestro phase evidence <NN> --verify-log <f> --report <f>` | re-checks the acceptance-test hashes, runs the PHASE file's verification commands itself, re-checks the hashes again (`TESTS_CHANGED`), and stores that log as `verify.log` (refused `VERIFY_FAILED` on any non-zero exit); stores the report, and your log only as the attachment `verify.caller.log`; status evidence_collected |
+| `maestro phase evidence <NN> --verify-log <f> --report <f>` | re-checks the acceptance-test hashes, runs the PHASE file's verification commands itself, re-checks the hashes again (`TESTS_CHANGED`), and stores that log as `verify.log` (refused `VERIFY_FAILED` on any non-zero exit); a passing run for a phase with no accepted task is refused `NO_TASKS` and records nothing (the phase stays in_progress); stores the report, and your log only as the attachment `verify.caller.log`; status evidence_collected |
 | `maestro phase close <NN>` | needs the freeze intact, the acceptance tests unchanged since start, every task accepted and the intact CLI-run evidence, at least one task, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`); status accepted |
 | `maestro contract check <file> [--tier light or specialized or heavy]` | validates a contract; reads no state |
 | `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract; only in state executing with phase NN in_progress |
@@ -90,7 +95,7 @@ ones. A second run never asks.
 
 | Command | Does |
 |---|---|
-| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction and the report path for `maestro task returned`; CLI (heavy with `-d`): checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay; on completion the task is returned; an honored `MAESTRO_RELAY_ROOT` is printed as `RELAY ROOT OVERRIDE: <path>` |
+| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | checks `--cli <key>` against the five supported engines on both routes (exit 2 `UNSUPPORTED_ENGINE`, nothing written, even without `-d`); validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction and the report path for `maestro task returned`; CLI (heavy with `-d`): checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay; on completion the task is returned; an honored `MAESTRO_RELAY_ROOT` is printed as `RELAY ROOT OVERRIDE: <path>` |
 | `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out) as `diff.patch` with sha256; never touches the index or the working tree. Every `review` subcommand needs state executing and the task's phase in_progress |
 | `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
 | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |
@@ -144,7 +149,7 @@ Gate refusals (exit 3):
 | `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
 | `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
-| `NO_TASKS` | phase close | the phase has no task; it closes only with at least one accepted task |
+| `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |
 | `TASK_EXISTS` | task add | task id already registered |
 | `CONTRACT_INVALID` | contract check, task add, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
