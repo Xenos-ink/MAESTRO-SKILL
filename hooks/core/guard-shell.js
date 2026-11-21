@@ -68,8 +68,10 @@ const ALIASES = {
 // by unique `--long` prefix, `--opt=value`, and inside a short cluster such
 // as `-vt DIR` or `-tDIR`). `targets`: the options whose values are written.
 // `pos`: which positional arguments are written — 'all' always, 'first'/'last'
-// only when no target option was given. `slash`: cmd switches (/H /J /D) are
-// not arguments. `join`: an option whose values are joined to each target
+// only when no target option was given, 'second' likewise (the destination of
+// `robocopy src dst` / `xcopy src dst`; the cwd when only a source is given).
+// `slash`: the pattern of cmd switches (/H /J /D, /MIR /LOG:f) that are not
+// arguments. `join`: an option whose values are joined to each target
 // (New-Item -Path p -Name n writes p/n). `linkType`/`linkEnds`: when the
 // item type names a link, both ends are written. PowerShell values are also
 // split on ','.
@@ -77,11 +79,15 @@ const PS_PATH = ['-path', '-literalpath', '-pspath', '-lp'];
 const PS_FILTERS = ['-filter', '-include', '-exclude'];
 const GNU_DIR = ['-t', '--target-directory', '-S', '--suffix'];
 const LINK_TYPE = /^(?:hard|sym|junc)/i;
+const CMD_SWITCH = /^\/[a-z?]$/i;
+const WIN_SWITCH = /^\/[a-z?][\w+-]*(?::.*)?$/i; // /y /MIR /E /LOG+:x /EXCLUDE:a+b (not /dir/x)
 const RULES = {
   tee: { pos: 'all' },
   rm: { pos: 'all' },
   ln: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'all' },
-  mklink: { slash: true, pos: 'all' },
+  mklink: { slash: CMD_SWITCH, pos: 'all' },
+  robocopy: { slash: WIN_SWITCH, pos: 'second' },
+  xcopy: { slash: WIN_SWITCH, pos: 'second' },
   truncate: { params: ['-s', '--size', '-r', '--reference'], pos: 'all' },
   // cp -l / --link / -al make hard links: both ends are written (R6).
   cp: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'last', link: (a) => /^-[a-zA-Z]*l/.test(a) || (a.length > 3 && '--link'.startsWith(a)) },
@@ -245,7 +251,7 @@ function parseArgs(args, rule) {
       positional.push(...args.slice(i + 1));
       break;
     }
-    if (rule.slash && /^\/[a-z?]$/i.test(a)) continue;
+    if (rule.slash && rule.slash.test(a)) continue;
     if (a.length < 2 || a[0] !== '-') {
       positional.push(a);
       continue;
@@ -273,7 +279,11 @@ function ruleTargets(rule, args) {
   const values = (keys) => (keys || []).flatMap((key) => named[key] || []);
   let out = values(rule.targets);
   if (rule.pos === 'all' || (rule.link && args.some(rule.link))) out.push(...positional);
-  else if (out.length === 0 && positional.length) out.push(rule.pos === 'first' ? positional[0] : positional[positional.length - 1]);
+  else if (out.length === 0 && positional.length) {
+    if (rule.pos === 'first') out.push(positional[0]);
+    else if (rule.pos === 'second') out.push(positional[1] || '.');
+    else out.push(positional[positional.length - 1]);
+  }
   const names = rule.join ? values([rule.join]) : [];
   if (names.length) out = out.length ? out.flatMap((p) => names.map((n) => `${p}/${n}`)) : names;
   if (rule.linkType && values(rule.linkType).some((t) => LINK_TYPE.test(t))) out.push(...values(rule.linkEnds), ...positional);
@@ -356,8 +366,41 @@ function gitTamper(args) {
   return null;
 }
 
+// Archive extraction (audit2 F2): the directory the members are written into,
+// the cwd ('.') when none is named.
+//   tar   only when extracting (-x in a short cluster or the old-style first
+//         word, --extract, --get): every -C / --directory value
+//   unzip every -d value
+//   Expand-Archive  -DestinationPath, else the positional after the archive
+const TAR_RULE = { params: ['-C', '--directory'] };
+const UNZIP_RULE = { params: ['-d'] };
+const EXPAND_RULE = { ps: true, params: [...PS_PATH, '-destinationpath'] };
+const tarExtracts = (a, i) =>
+  /^-[a-zA-Z]*x/.test(a) || (i === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a)) || (a.length > 4 && ['--extract', '--get'].some((o) => o.startsWith(a.split('=')[0])));
+function tarTargets(args) {
+  if (!args.some(tarExtracts)) return [];
+  const { named } = parseArgs(args, TAR_RULE);
+  const dirs = [...(named['-C'] || []), ...(named['--directory'] || [])];
+  return dirs.length ? dirs : ['.'];
+}
+const unzipTargets = (args) => (args.length ? parseArgs(args, UNZIP_RULE).named['-d'] || ['.'] : []);
+function expandArchiveTargets(args) {
+  const { named, positional } = parseArgs(args, EXPAND_RULE);
+  if (named['-destinationpath']) return named['-destinationpath'].flatMap((t) => t.split(','));
+  const archiveNamed = PS_PATH.some((key) => named[key]);
+  return [positional[archiveNamed ? 0 : 1] || '.'];
+}
+
 // Commands read by a function instead of a RULES entry.
-const SPECIAL = { git: gitTargets, sed: sedTargets, dd: ddTargets, fsutil: fsutilTargets };
+const SPECIAL = {
+  git: gitTargets,
+  sed: sedTargets,
+  dd: ddTargets,
+  fsutil: fsutilTargets,
+  tar: tarTargets,
+  unzip: unzipTargets,
+  'expand-archive': expandArchiveTargets,
+};
 
 // Wrappers: the inner command line, null when there is none, or a pseudo
 // target when the inner command cannot be read (fail closed).

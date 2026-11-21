@@ -78,7 +78,12 @@ The tests are product files, so an executor writes them, never you. Plan it this
 
    Any command that exits non-zero refuses `VERIFY_FAILED` and records nothing (the log is
    kept for diagnosis). An acceptance test that differs from its start hash, before or after
-   the run, refuses `TESTS_CHANGED` and records nothing. The `--verify-log` you pass is
+   the run, refuses `TESTS_CHANGED` and records nothing. A passing run for a phase with no
+   accepted task refuses `NO_TASKS` and records nothing (no `verify.log` either): the phase
+   stays in_progress, so you can still add, delegate and accept its tasks. Record the
+   evidence only after the tasks are accepted; every task step (`task add`, `delegate`,
+   `task returned`, review, `task accept`) needs the phase in_progress, so a task left open
+   when the evidence is recorded can no longer be finished. The `--verify-log` you pass is
    stored only as the attachment `verify.caller.log`; it never satisfies the gate.
 6. `maestro audit verify`, then `maestro phase close NN`; the close requires the freeze
    intact, the acceptance tests unchanged (`TESTS_CHANGED`), every task of the phase

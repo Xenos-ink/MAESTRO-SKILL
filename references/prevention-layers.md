@@ -31,9 +31,15 @@ pre_tool_use hook.
   and the stricter verdict wins.
 - Main context (no subagent id in the payload): a target outside `.maestro/` is denied with
   `MAIN_AGENT_PRODUCT_WRITE`. The `.maestro/` boundary is the project root's own
-  `.maestro/` only: the hooks take the outermost ancestor of the session directory that
-  has a `.maestro/` as the project root, so a nested `src/.maestro/` (even with the session
-  directory inside `src/`) is product code.
+  `.maestro/` only. The hooks and the CLI share one root rule: the nearest ancestor of the
+  session directory whose `.maestro/` is a project's (it holds `project/state.json` or
+  `project/history.jsonl`, as `maestro init` makes it), else the git toplevel, else the
+  session directory. A bare or partial `.maestro/` (a planted `src/.maestro/`, even with
+  the session directory inside `src/`) is not a root, and any `.maestro/` strictly between
+  the root and a target is part of the target's path, so it is product code. A project
+  nested inside another project (a monorepo parent with its own `.maestro/`) is judged at
+  the nested project when the session directory is inside it: its plan gate and its
+  CLI-only files apply, never the enclosing project's.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
   `project/memory.json`, `project/phases.json`, `project/audit-ignore` (what the audit's
@@ -71,6 +77,14 @@ pre_tool_use hook.
     (destination, or the `-t <dir>`), `mv` (source and destination), `ln` (both ends);
     GNU options are also read in a cluster (`-vt <dir>`, `-Dt <dir>`, `-tDIR`) and as an
     abbreviated long option (`--targ=<dir>`);
+  - `robocopy <src> <dst>` and `xcopy <src> [<dst>]`: the second positional argument is the
+    destination (the session directory when `xcopy` names none); `/MIR`, `/E`, `/Y`,
+    `/LOG:f` and other `/` switches are not arguments;
+  - archive extraction: `tar` when extracting (`-x` in an option cluster or the old-style
+    first word such as `xf`, `--extract`, `--get`) writes every `-C`/`--directory` value,
+    else the session directory; `unzip` writes its `-d` value, else the session directory;
+    `Expand-Archive` writes its `-DestinationPath`, else the positional after the archive,
+    else the session directory;
   - `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `Set-Item`, `Remove-Item`,
     `Copy-Item` (destination), `Move-Item` and `Rename-Item` (source and destination), with
     the path parameters `-Path`, `-LiteralPath`, `-PSPath`, `-LP`, `-FilePath`,
@@ -143,7 +157,8 @@ pre_tool_use hook.
 - False denials. Because of the over-approximation you may be denied an unusual but
   harmless shell command (a commit message holding `;` or `>`, a `--reason` holding them in
   a chained command line, an inline script with `=>` or `>`, a `hooks` path next to a
-  `$(…)`, a maestro argument holding `$` or a glob). Run a maestro command with such text as
+  `$(…)`, a maestro argument holding `$` or a glob, a listing such as `unzip -l a.zip`,
+  which is read as an extraction into the session directory). Run a maestro command with such text as
   its own tool call. Do not rephrase it to slip past the scan: use a read-only command, the
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
 - Hook removal is also refused by the CLI itself (it holds however the command line was
@@ -169,8 +184,10 @@ pre_tool_use hook.
   every hook off (logged). `maestro hooks install --advisory` records an advisory flag in
   `.maestro/host/<host>.json`, but the guard does not read it: it still enforces.
 
-Every deny and every escape is a line in `.maestro/audit/guard.log`. When the guard denies
-you, the answer is a delegation, never a workaround.
+Every deny and every escape is a line in `.maestro/audit/guard.log`, written only when the
+project root already has a `.maestro/`: the hook never creates one (a payload without a
+session directory, or one outside any project, is still judged, just not logged). When
+the guard denies you, the answer is a delegation, never a workaround.
 
 ## Layer 3: audit policy
 
@@ -228,7 +245,9 @@ wrappers (`zsh -c`, `eval`, `iex`, `bash <<< '...'`, `echo '...' | bash`, `power
 without `-c`/`-Command`/`-EncodedCommand`, `-File`), `sed 's/x/y/w f'`, `patch`, and git
 commands that rewrite files but are not listed (`merge`, `rebase`, `pull`, `cherry-pick`,
 `revert`, `clean`, `rm`, `mv`, `am`, `checkout-index`, `update-index` without the hiding
-flags, an alias defined with `-c alias.x=`) get through and are caught, if at all, by
+flags, an alias defined with `-c alias.x=`), archive creation and other archivers (`tar -c`
+and its `-f` file, `zip`, `Compress-Archive`, `7z`, `gunzip`, `bsdtar` by that name), and
+`robocopy /LOG:<file>` get through and are caught, if at all, by
 `maestro audit verify` later. It does not
 follow `cd` or expand variables or command substitutions: a relative target is resolved
 against the session directory, so such a command (`D=..; echo x > .maestro/$D/src/a.js`)
@@ -241,6 +260,20 @@ CLI executor gets the segment pass, which a comment or an escaped quote can stil
 desynchronize. Hard links are checked for Write/Edit-class targets and for shell write
 targets under `.maestro/`; a link created by an interpreter is not seen until such a write
 touches it, and a shell write through a link whose name the scan cannot read gets through.
+
+The project root is chosen from the session directory by a file test, not by proof. A
+process that can write product files (a subagent while the phase is in progress, or an
+interpreter) can create `<dir>/.maestro/project/state.json` inside the project; a later
+session whose directory is inside `<dir>` then treats `<dir>` as its root, so
+`<dir>/.maestro/**` is no longer product code for it and the enclosing project's plan gate
+no longer applies there. The main agent cannot plant it with a guarded write (the target
+is product code of the enclosing project), and `maestro audit verify` at the enclosing
+root lists the planted files and every later write under `<dir>` as changed paths
+(`UNATTRIBUTED` unless an audit line recorded their content). A target in a nested project addressed from
+the enclosing project's directory (not from inside the nested one) is judged as the
+enclosing project's product code, so a subagent of an executing enclosing project may
+write it; the nested project's history chain detects a changed `state.json`,
+`history.jsonl` or `phases.json` (`TAMPER_DETECTED`).
 
 Interpreter-level writes combined with interpreter-level forging cannot be prevented
 without a sandbox. A process the main agent starts (`node -e`, `python -c`, a script) can
