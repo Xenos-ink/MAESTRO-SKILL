@@ -16,12 +16,20 @@
 //                 a redirect or a write command from the scan.
 // Interpreters such as `node -e` or `python -c` stay opaque.
 //
-// scanShell(command, {raw}) -> {selfRemove, targets}
+// scanShell(command, {raw}) -> {selfRemove, hookEntry, gitTamper, targets}
 //   selfRemove  in-session hook management other than the allowlisted
 //               `maestro hooks status` / `maestro hooks install` (without
-//               --advisory) (HOOK_SELF_REMOVE)
+//               --advisory), and (main agent) any maestro invocation with a
+//               dynamic argument, piped input or xargs (HOOK_SELF_REMOVE)
+//   hookEntry   (main agent) the command names hooks/core/maestro-hook.js
+//               (HOOK_ENTRY_INVOKED)
+//   gitTamper   a label when the command rewrites how git reports the tree:
+//               git replace, git config that sets a key, index-hiding flags,
+//               core.fsmonitor/core.hooksPath, GIT_CONFIG* (GIT_TAMPER)
 //   targets     write targets: path strings as written, or {abs: null, label}
 //               for a write whose files cannot be named (git checkout <ref>)
+// One static maestro invocation (main agent) is not scanned further: its
+// quoted argument values are data (staticMaestro).
 
 const { patchPaths } = require('./guard-paths.js');
 
@@ -75,7 +83,8 @@ const RULES = {
   ln: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'all' },
   mklink: { slash: true, pos: 'all' },
   truncate: { params: ['-s', '--size', '-r', '--reference'], pos: 'all' },
-  cp: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'last' },
+  // cp -l / --link / -al make hard links: both ends are written (R6).
+  cp: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'last', link: (a) => /^-[a-zA-Z]*l/.test(a) || (a.length > 3 && '--link'.startsWith(a)) },
   mv: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'all' },
   install: {
     params: [...GNU_DIR, '-m', '--mode', '-o', '--owner', '-g', '--group'],
@@ -263,7 +272,7 @@ function ruleTargets(rule, args) {
   const { named, positional } = parseArgs(args, rule);
   const values = (keys) => (keys || []).flatMap((key) => named[key] || []);
   let out = values(rule.targets);
-  if (rule.pos === 'all') out.push(...positional);
+  if (rule.pos === 'all' || (rule.link && args.some(rule.link))) out.push(...positional);
   else if (out.length === 0 && positional.length) out.push(rule.pos === 'first' ? positional[0] : positional[positional.length - 1]);
   const names = rule.join ? values([rule.join]) : [];
   if (names.length) out = out.length ? out.flatMap((p) => names.map((n) => `${p}/${n}`)) : names;
@@ -309,6 +318,42 @@ function gitTargets(args) {
   const sub = args[i];
   const writes = own(GIT_WRITES, sub);
   return writes && writes(args.slice(i + 1)) ? [pseudo(`git ${sub}`)] : [];
+}
+
+// Round 3 R1/R2 (GIT_TAMPER): git commands that change how git reports the
+// tree — `git replace`, a `git config` that sets anything (only --get*,
+// --list/-l, `get`, `list` or a single key read are reads), the index flags
+// that hide changes, and core.fsmonitor / core.hooksPath given with -c or
+// --config-env. Returns a label or null.
+const TAMPER_KEY = /^core\.(?:fsmonitor|hookspath)(?:=|$)/i;
+const INDEX_HIDING = ['--skip-worktree', '--assume-unchanged', '--really-refresh'];
+const CONFIG_SCOPE = ['--global', '--system', '--local', '--worktree', '--show-origin', '--show-scope', '--null', '-z', '--includes', '--no-includes'];
+
+function configWrites(rest) {
+  if (rest.some((a) => a.startsWith('--get') || a === '--list' || a === '-l')) return false;
+  const positional = rest.filter((a) => !a.startsWith('-'));
+  if (['get', 'list'].includes(positional[0])) return false;
+  if (rest.some((a) => a.startsWith('-') && !CONFIG_SCOPE.includes(a))) return true;
+  return positional.length !== 1;
+}
+
+function gitTamper(args) {
+  let i = 0;
+  while (i < args.length && args[i].startsWith('-')) {
+    const a = args[i];
+    if ((a === '-c' || a === '--config-env') && TAMPER_KEY.test(args[i + 1] || '')) return `git ${a} ${args[i + 1]}`;
+    if (a.startsWith('--config-env=') && TAMPER_KEY.test(a.slice('--config-env='.length))) return `git ${a}`;
+    i += GIT_VALUE_OPTIONS.includes(a) ? 2 : 1;
+  }
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  if (sub === 'replace') return 'git replace';
+  if (sub === 'config' && configWrites(rest)) return 'git config (sets a key)';
+  if (sub === 'update-index') {
+    const flag = rest.find((a) => INDEX_HIDING.includes(a));
+    if (flag) return `git update-index ${flag}`;
+  }
+  return null;
 }
 
 // Commands read by a function instead of a RULES entry.
@@ -367,20 +412,177 @@ function hookManagement(text) {
   return !(m && MAESTRO_BIN.test(baseName(m[1])) && !/advisory|remove|restore/i.test(m[2]));
 }
 
+// --- maestro invocations (round 3 R4, and the quoted-data exemption) ---------------
+//
+// A quote-aware reading of one command line into simple commands of words
+// {value, dynamic}. A word is dynamic when the shell may compute it rather
+// than take it literally: outside quotes any of $ ` * ? [ ] ( ) { } + , @ % ^ #
+// or a backslash before anything but a path character; inside double quotes
+// $ ` or a backslash; anywhere a typographic quote (PowerShell reads those as
+// quotes) or an unterminated quote. ; & | < > and newlines outside quotes are
+// operators; a command after a single | gets its input piped.
+
+const DYNAMIC_BARE = /[$`*?[\](){}+,@%^#]/;
+const DYNAMIC_DQ = /[$`\\]/;
+const TYPO_QUOTES = /[\u2018-\u201f]/;
+
+function invocationWords(text) {
+  const commands = [];
+  let cur = { words: [], piped: false };
+  let word = null;
+  let dynamic = false;
+  let operators = false;
+  const flush = () => {
+    if (word !== null) cur.words.push({ value: word, dynamic });
+    word = null;
+    dynamic = false;
+  };
+  const end = (piped) => {
+    flush();
+    commands.push(cur);
+    cur = { words: [], piped };
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'") {
+      let close = text.indexOf("'", i + 1);
+      if (close < 0) {
+        close = text.length;
+        dynamic = true;
+      }
+      word = (word || '') + text.slice(i + 1, close);
+      i = close;
+    } else if (c === '"') {
+      let close = i + 1;
+      while (close < text.length && text[close] !== '"') close += text[close] === '\\' ? 2 : 1;
+      if (close >= text.length) dynamic = true;
+      const body = text.slice(i + 1, close);
+      if (DYNAMIC_DQ.test(body)) dynamic = true;
+      word = (word || '') + body;
+      i = close;
+    } else if (c === ' ' || c === '\t' || c === '\r') {
+      flush();
+    } else if (';&|<>\n'.includes(c)) {
+      operators = true;
+      const piped = c === '|' && text[i + 1] !== '|';
+      if ((c === '&' || c === '|') && text[i + 1] === c) i++;
+      end(piped);
+    } else {
+      if (DYNAMIC_BARE.test(c) || (c === '\\' && !/[A-Za-z0-9_.-]/.test(text[i + 1] || ''))) dynamic = true;
+      word = (word || '') + c;
+    }
+  }
+  end(false);
+  if (TYPO_QUOTES.test(text)) for (const cmd of commands) for (const w of cmd.words) w.dynamic = true;
+  return { commands: commands.filter((cmd) => cmd.words.length), operators };
+}
+
+// True when `pattern` (a word holding * ? or [ and at least one literal
+// letter or digit, so `*` or a `***` patch line is no name) can match one of
+// `names`.
+function globMatches(pattern, names) {
+  const base = baseName(pattern);
+  if (!/[*?[]/.test(base) || !/[A-Za-z0-9]/.test(base.replace(/\[[^\]]*\]/g, ''))) return false;
+  let re = '';
+  for (let i = 0; i < base.length; i++) {
+    const c = base[i];
+    if (c === '*') re += '.*';
+    else if (c === '?') re += '.';
+    else if (c === '[') {
+      const close = base.indexOf(']', i + 1);
+      if (close < 0) re += '\\[';
+      else {
+        re += `[${base.slice(i + 1, close).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`;
+        i = close;
+      }
+    } else re += c.replace(/[.+^${}()|\\]/g, '\\$&');
+  }
+  try {
+    const rx = new RegExp(`^${re}$`, 'i');
+    return names.some((n) => rx.test(n));
+  } catch {
+    return true; // an unreadable pattern: assume it matches
+  }
+}
+
+// A glob counts as naming a program only where a program is named: the
+// command word, or the word right after a runner (`node m*`, `xargs m*`), so
+// `ls *` or a `*** Add File:` patch line names nothing.
+const RUNNERS = new Set(['node', 'xargs', 'env', 'sudo', 'npx', 'command', 'exec', 'nohup', 'time']);
+const programAt = (words, k) => k === 0 || RUNNERS.has(commandName(words[k - 1].value));
+const globNames = (words, k, names) => programAt(words, k) && globMatches(words[k].value, names);
+
+const MAESTRO_NAMES = ['maestro', 'maestro.js', 'maestro.cmd', 'maestro.ps1', 'maestro.mjs', 'maestro.exe'];
+const namesMaestro = (words, k) => {
+  const v = words[k].value;
+  return MAESTRO_BIN.test(baseName(v)) || MAESTRO_BIN.test(baseName(v.replace(/\\/g, ''))) || globNames(words, k, MAESTRO_NAMES);
+};
+
+// True when a command of `text` names the maestro CLI (maestro, bin/maestro.js,
+// or a glob in a program position that matches either) together with a
+// dynamic word, with input piped into it, or under xargs: its arguments are
+// not what the guard reads.
+function dynamicMaestro(text) {
+  return invocationWords(text).commands.some((cmd) => {
+    const at = cmd.words.findIndex((w, k) => namesMaestro(cmd.words, k));
+    if (at < 0) return false;
+    return cmd.piped || cmd.words.some((w) => w.dynamic) || cmd.words.slice(0, at).some((w) => commandName(w.value) === 'xargs');
+  });
+}
+
+// For a command line that is exactly ONE static maestro invocation —
+// `maestro ...` or `node <path>/maestro.js ...`, no operator, redirect or
+// dynamic word anywhere — {selfRemove}: its quoted argument values are data,
+// so no other scan applies; selfRemove is hook management outside the
+// allowlist (`hooks status`, `hooks install` without --advisory). Else null.
+function staticMaestro(text) {
+  const { commands, operators } = invocationWords(text);
+  if (operators || commands.length !== 1) return null;
+  const words = commands[0].words;
+  if (words.some((w) => w.dynamic)) return null;
+  let at = -1;
+  if (MAESTRO_BIN.test(baseName(words[0].value))) at = 0;
+  else if (commandName(words[0].value) === 'node' && words[1] && /\.(?:js|mjs)$/i.test(words[1].value) && MAESTRO_BIN.test(baseName(words[1].value))) at = 1;
+  if (at < 0) return null;
+  const args = words.slice(at + 1).map((w) => w.value.replace(/[\\'"`^]/g, '').toLowerCase());
+  const j = args.findIndex((a) => !a.startsWith('-'));
+  if (j < 0 || args[j] !== 'hooks') return { selfRemove: false };
+  const rest = args.slice(j + 1);
+  const sub = rest.find((a) => !a.startsWith('-'));
+  const allowed = ['status', 'install'].includes(sub) && !rest.some((a) => /advisory|remove|restore/.test(a));
+  return { selfRemove: !allowed };
+}
+
+// Round 3 R3 (HOOK_ENTRY_INVOKED): the text names the hook entry
+// maestro-hook.js (quotes, backticks, carets and backslashes removed first),
+// or runs a glob in a program position that matches it (`node m*`).
+function hookEntryNamed(text) {
+  if (/maestro-hook/i.test(text.replace(/[`^'"\\]/g, ''))) return true;
+  return invocationWords(text).commands.some((cmd) => cmd.words.some((w, k) => globNames(cmd.words, k, ['maestro-hook.js', 'maestro-hook'])));
+}
+
 // --- scan ----------------------------------------------------------------------
 
 function scanCommand(words, ctx, depth, raw) {
   let start = 0;
   for (;;) {
     const w = words[start];
-    if (w !== undefined && (ASSIGNMENT.test(w) || PREFIX_WORDS.has(w.toLowerCase()))) start++;
-    else if (w !== undefined && PS_VARIABLE.test(w) && words[start + 1] === '=') start += 2;
-    else break;
+    if (w !== undefined && (ASSIGNMENT.test(w) || PREFIX_WORDS.has(w.toLowerCase()))) {
+      if (/^GIT_CONFIG/i.test(w)) ctx.gitTamper = ctx.gitTamper || `${w.split('=')[0]}=`;
+      start++;
+    } else if (w !== undefined && PS_VARIABLE.test(w) && words[start + 1] === '=') {
+      if (/^\$env:GIT_CONFIG/i.test(w)) ctx.gitTamper = ctx.gitTamper || `${w} =`;
+      start += 2;
+    } else break;
   }
   words = words.slice(start);
   if (words.length === 0) return;
   const name = commandName(words[0]);
   const args = words.slice(1);
+  if (name === 'git') ctx.gitTamper = ctx.gitTamper || gitTamper(args);
+  if (['export', 'set', 'setx', 'set-item', 'si'].includes(name) && args.some((a) => /^(?:env:)?GIT_CONFIG/i.test(a))) {
+    ctx.gitTamper = ctx.gitTamper || `${name} GIT_CONFIG*`;
+  }
   const wrapper = own(WRAPPERS, name);
   if (wrapper) {
     const inner = wrapper(args);
@@ -402,16 +604,31 @@ function scanText(text, ctx, depth, raw) {
     ctx.targets.push(pseudo('deeply nested shell wrapper'));
     return;
   }
+  if (ctx.main && !raw && dynamicMaestro(text)) ctx.selfRemove = true;
   if (raw) text = flatten(text);
   if (hookManagement(text)) ctx.selfRemove = true;
+  if (ctx.main && hookEntryNamed(text)) ctx.hookEntry = true;
   const { commands, redirects } = lex(text, raw);
   ctx.targets.push(...redirects);
   for (const words of commands) scanCommand(words, ctx, depth, raw);
 }
 
-// `raw` adds the raw pass (the guard asks for it for the main agent).
+const result = (ctx) => ({ selfRemove: ctx.selfRemove, hookEntry: ctx.hookEntry, gitTamper: ctx.gitTamper, targets: ctx.targets });
+
+// `raw` adds the raw pass and the main-agent rules (the guard asks for it for
+// the main agent): the dynamic-maestro and hook-entry checks, and the
+// exemption of ONE static maestro invocation, whose quoted argument values
+// are data (a --reason holding `>` or `;` is not a redirect or a chain).
 function scanShell(command, { raw = false } = {}) {
-  const ctx = { selfRemove: false, applyPatch: false, targets: [] };
+  const ctx = { main: raw, selfRemove: false, hookEntry: false, gitTamper: null, applyPatch: false, targets: [] };
+  if (raw) {
+    const lone = staticMaestro(command);
+    if (lone) {
+      ctx.selfRemove = lone.selfRemove;
+      ctx.hookEntry = hookEntryNamed(command);
+      return result(ctx);
+    }
+  }
   scanText(command, ctx, 0, false);
   if (raw) scanText(command, ctx, 0, true);
   if (ctx.applyPatch) {
@@ -419,7 +636,7 @@ function scanShell(command, { raw = false } = {}) {
     const found = patchPaths(command);
     ctx.targets.push(...(found.length ? found : [pseudo('apply_patch')]));
   }
-  return { selfRemove: ctx.selfRemove, targets: ctx.targets };
+  return result(ctx);
 }
 
 module.exports = { scanShell };

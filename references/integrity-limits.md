@@ -16,14 +16,15 @@ owner that something is "guaranteed". Source: `lib/core/history.js`, `lib/core/p
 | the acceptance tests still resolve to, and match, the files hashed at `maestro phase start` | `maestro phase evidence` (before and after it runs the commands), `maestro phase close` | `TESTS_CHANGED` |
 | the phase's verification commands pass, run by the CLI itself; a caller's `--verify-log` is only an attachment | `maestro phase evidence` | `VERIFY_FAILED` |
 | at least one task, every task accepted | `maestro phase close` | `NO_TASKS`, `EVIDENCE_MISSING` |
-| the task came back from `maestro delegate` (status `returned`, set only by the CLI route on completion or by `maestro task returned` with the brief on disk and the report the brief named) | `maestro task accept`, `maestro task returned` | `NOT_DELEGATED`, `REPORT_INVALID` |
-| `maestro audit verify` is clean: no `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path (a verify that cannot run counts as not clean) | `maestro phase close`, `executing -> final_audit` | `AUDIT_NOT_CLEAN` |
+| the task came back from `maestro delegate` (status `returned`, set only by the CLI route on completion or by `maestro task returned` with the brief on disk and the report the brief named); `maestro task rework` clears the record, so a reworked task is delegated again before it can be accepted (delegating a reviewed task again also clears its old review) | `maestro task accept`, `maestro task returned` | `NOT_DELEGATED`, `REPORT_INVALID` |
+| `maestro audit verify` is clean: no `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding (a verify that cannot run counts as not clean) | `maestro phase close`, `executing -> final_audit`, `maestro audit final`, `final_audit -> reporting`, `reporting -> archived` | `AUDIT_NOT_CLEAN` |
+| hook removal or weakening (`maestro hooks remove`, `hooks restore`, `hooks install --advisory`) runs outside an agent session (no non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE`, `MAESTRO_EXECUTOR_TOKEN`), unless the owner sets `MAESTRO_OWNER_TERMINAL=1` (logged) | `maestro hooks ...` | `OWNER_TERMINAL_REQUIRED` |
 | a question marked resolved has its decision in `decisions.jsonl` | `maestro questions check`, `maestro plan approve` | `QUESTION_UNDECIDED` |
 | task and review work only while executing with the task's phase in_progress | `maestro task add`, `maestro review ...`, `maestro task accept` | `PLAN_NOT_APPROVED` |
 | an archive is used only if an `ARCHIVED` record in `.maestro/audit/audit.jsonl` names its sha256 | `maestro restore` | `ARCHIVE_UNRECORDED` |
 | the hook backup still has the sha256 recorded at install | `maestro hooks restore` | `BACKUP_TAMPERED` |
 | the relay root is not inside the project, and the relay matches its `UPSTREAM.json` sha256 | `maestro delegate` (CLI path) | `RELAY_ROOT_INSIDE_PROJECT`, `RELAY_UNVERIFIED` |
-| every changed path (committed since `maestro init`, working tree, git-ignored files modified since then) has a non-`main` audit line recording its current content sha256; a line by actor `main` is never an attribution; no tracked file is flagged skip-worktree or assume-unchanged | `maestro audit verify` | `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` (exit 1) |
+| every changed path has a non-`main` audit line recording its current content sha256; a line by actor `main` is never an attribution; no tracked file is flagged skip-worktree or assume-unchanged. Changed means, first, different from the content snapshot `maestro init` wrote to `.maestro/audit/snapshot.json` (sha256 of every file outside `.git/`, the root's `.maestro/` and the `.maestro/project/audit-ignore` entries, default `node_modules/`; size and mtime for a file over 20 MB), which does not ask git; and second, git's view (committed since `maestro init`, working tree, git-ignored files modified since then) run with replace refs, fsmonitor, the untracked cache, hooks, the system config and `GIT_CONFIG*` environment config all disabled | `maestro audit verify` | `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT`, `SNAPSHOT_INVALID` (exit 1) |
 | an honored relay-root override is shown, not only recorded | `maestro delegate` (CLI path) output | `RELAY ROOT OVERRIDE: <path>` line |
 
 ## Limits
@@ -44,10 +45,37 @@ written by an earlier version without `history_seq` is refused `TAMPER_DETECTED`
 `node -e`, `python -c`, a script, or a shell command whose target is built from a variable
 or a command substitution reaches the disk; the guard judges only the spelling it can read
 ([prevention-layers.md](prevention-layers.md)). What closes the gap after the fact is the
-audit: such a write has no attribution, so `maestro phase close` and the move to
-final_audit refuse `AUDIT_NOT_CLEAN` until a delegated executor rewrites the file or it is
-reverted. The same holds for a file changed and then hidden with
-`git update-index --skip-worktree|--assume-unchanged` (`HIDDEN_FROM_GIT`).
+audit: such a write has no attribution, so `maestro phase close`, the move to
+final_audit, `maestro audit final`, the move to reporting and the final archive refuse
+`AUDIT_NOT_CLEAN` until a delegated executor rewrites the file or it is reverted. The same
+holds for a file changed and then hidden from git: with
+`git update-index --skip-worktree|--assume-unchanged` (`HIDDEN_FROM_GIT`), behind a
+`git replace` ref, or behind a `core.fsmonitor` hook that reports no change. The content
+snapshot sees those files without asking git, and the audit's own git calls ignore replace
+refs and fsmonitor.
+
+**Interpreter-level writes plus interpreter-level forging are not preventable without a
+sandbox.** The guard denies the main agent's visible spellings of the forging steps:
+running `hooks/core/maestro-hook.js` itself (`HOOK_ENTRY_INVOKED`), writing the CLI-only
+files (`CLI_ONLY_FILE`), and the git commands that hide changes (`GIT_TAMPER`). A process
+it starts (`node -e`, a script) is opaque: it can write product code and then spawn the
+hook entry with a forged payload (the hook takes the actor from its stdin), append a line
+to `changes.jsonl` with a subagent actor and the real content sha256, or rewrite
+`.maestro/audit/snapshot.json` together with `audit_baseline.snapshot_sha256` in
+`state.json`. All of these then verify. Only a sandbox or OS permissions would stop it.
+
+**The content snapshot has its own bounds.** A file under an `audit-ignore` entry is
+compared through git only; a file over 20 MB is compared by size and modification time,
+so a rewrite that restores both is seen through git only. A project initialized before
+round 3 has no pinned snapshot and is compared through git only. The snapshot is taken
+once, at `maestro init`.
+
+**The owner-terminal rule rests on environment markers.** `maestro hooks remove`,
+`hooks restore` and `hooks install --advisory` refuse `OWNER_TERMINAL_REQUIRED` in an agent
+session however the command line was spelled, because the CLI checks its own environment.
+Claude Code's markers are known; those for the other hosts are best effort, and a process
+that starts the CLI with a cleared environment (or with `MAESTRO_OWNER_TERMINAL=1`) is
+judged an owner terminal. Every use of the escape is logged to `.maestro/audit/guard.log`.
 
 **`maestro task returned` proves a delegation, not who wrote the report.** It needs a task
 that `maestro delegate` moved to delegated and the report at the path its brief named, but
@@ -89,7 +117,8 @@ coarse filesystem clocks); a forged timestamp hides one. A project without git h
 `maestro audit verify`, so its audit gate cannot pass: `maestro phase close` refuses
 `AUDIT_NOT_CLEAN` there (fail closed). A line appended to `.maestro/audit/changes.jsonl` by
 a shell or an interpreter, with a subagent actor and the file's real content sha256,
-verifies like one the hook wrote.
+verifies like one the hook wrote; so does a line the real hook entry wrote from a payload
+an interpreter fed it.
 
 **Archives can be forged by recomputation, and replayed.** An archive whose every hash
 and `ARCHIVED` record were recomputed by a process restores like a real one, and an older

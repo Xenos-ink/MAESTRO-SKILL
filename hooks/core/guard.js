@@ -15,10 +15,16 @@
 //   classification.
 //   Main context: a target outside <root>/.maestro/ is denied
 //   (MAIN_AGENT_PRODUCT_WRITE). Inside .maestro/ writes are allowed except the
-//   CLI-only set (CLI_ONLY_FILE, every actor). A write-tool target that is an
-//   existing file with more than one hard link is denied (HARDLINK_TARGET,
-//   every actor). Hook management other than `maestro hooks status|install`
-//   (without --advisory) is denied in a session (HOOK_SELF_REMOVE).
+//   CLI-only set (CLI_ONLY_FILE, every actor). A write-tool target, or a
+//   shell write target under .maestro/, that is an existing file with more
+//   than one hard link is denied (HARDLINK_TARGET, every actor). Hook
+//   management other than `maestro hooks status|install` (without
+//   --advisory) is denied in a session (HOOK_SELF_REMOVE).
+//   Round 3, main agent only: a command naming hooks/core/maestro-hook.js
+//   (HOOK_ENTRY_INVOKED), a maestro invocation with a dynamic argument
+//   (HOOK_SELF_REMOVE), and git replace / git config that sets a key / index
+//   hiding flags / core.fsmonitor / core.hooksPath (GIT_TAMPER) are denied;
+//   one static maestro invocation is allowed with its quoted text as data.
 //   The actor is resolved once (resolveActor): subagent:<agent_id> when the
 //   payload carries agent_id; else cli:<engine>:<run_id> when
 //   sha256(MAESTRO_EXECUTOR_TOKEN) equals the token_sha256 of a run in
@@ -89,7 +95,7 @@ function writeTargets(tool, input, cwd) {
 // Heuristic write targets of a shell command (guard-shell.js); `raw` adds
 // the raw-text pass (main agent).
 function shellTargets(command, cwd, raw) {
-  const { selfRemove, targets } = scanShell(command, { raw });
+  const { selfRemove, hookEntry, gitTamper, targets } = scanShell(command, { raw });
   const out = [];
   const seen = new Set(); // both passes and dual rules report a target more than once
   for (const t of targets) {
@@ -101,7 +107,7 @@ function shellTargets(command, cwd, raw) {
       out.push({ abs: path.resolve(cwd, t), label: t });
     }
   }
-  return { selfRemove, targets: out };
+  return { selfRemove, hookEntry, gitTamper, targets: out };
 }
 
 // A command array (Codex argv) as one shell line: an element holding
@@ -137,7 +143,7 @@ function collectTargets(payload, root, { raw = false } = {}) {
     if (command === null) throw new Error(`${tool}: tool_input has no command`);
     return { shell: true, ...shellTargets(command, cwd, raw) };
   }
-  return { shell: false, selfRemove: false, targets: writeTargets(tool, input, cwd) };
+  return { shell: false, selfRemove: false, hookEntry: false, gitTamper: null, targets: writeTargets(tool, input, cwd) };
 }
 
 // True when `abs` (resolved with fs.realpathSync.native) is an existing file
@@ -219,11 +225,26 @@ function evaluate(payload, root, env = process.env) {
 }
 
 function judge(payload, root, env, actor) {
-  const { shell, selfRemove, targets } = collectTargets(payload, root, { raw: actor.kind === 'main' });
+  const main = actor.kind === 'main';
+  const { shell, selfRemove, hookEntry, gitTamper, targets } = collectTargets(payload, root, { raw: main });
+  if (main && hookEntry) {
+    return deny(
+      'HOOK_ENTRY_INVOKED',
+      'the main agent must not run hooks/core/maestro-hook.js itself; the host runs the hook entry (a hand-fed payload would forge an audit attribution).',
+      [],
+    );
+  }
   if (selfRemove) {
     return deny(
       'HOOK_SELF_REMOVE',
-      'only `maestro hooks status` and `maestro hooks install` (without --advisory) may run in a session; any other hook management (remove, restore, --advisory, escaped or indirect forms) is run by the owner from their own terminal.',
+      'only `maestro hooks status` and `maestro hooks install` (without --advisory) may run in a session; any other hook management (remove, restore, --advisory, escaped or indirect forms) and any maestro invocation with a dynamic argument (glob, $, backticks, $( ), concatenation, piped input, xargs) is run by the owner from their own terminal.',
+      [],
+    );
+  }
+  if (main && gitTamper) {
+    return deny(
+      'GIT_TAMPER',
+      `${gitTamper} changes how git reports the working tree (replace refs, config, index flags, fsmonitor, hooks path); the owner runs it from their own terminal.`,
       [],
     );
   }
@@ -232,7 +253,12 @@ function judge(payload, root, env, actor) {
   if (cliOnly.length) {
     return deny('CLI_ONLY_FILE', `${cliOnly.join(', ')} is written only by the maestro CLI and hooks; use the matching maestro command.`, cliOnly);
   }
-  const linked = shell ? [] : targets.filter((t) => t.abs !== null && hardLinked(t.abs)).map((t) => t.label);
+  // A write-tool target, or a shell write target under .maestro/, that is an
+  // existing file with more than one hard link (R6: a shell write through a
+  // .maestro-side name of a product file's link).
+  const linked = kinds
+    .filter((t) => t.abs !== null && (!shell || t.kind === 'maestro') && hardLinked(t.abs))
+    .map((t) => t.label);
   if (linked.length) {
     return deny(
       'HARDLINK_TARGET',
