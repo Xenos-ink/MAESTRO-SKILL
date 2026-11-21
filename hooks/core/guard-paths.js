@@ -2,7 +2,7 @@
 
 // P14g — path side of the product-code guard (hooks/core/guard.js):
 //   - the CLI-only set of master mission §6.4 (*) plus the red-team additions
-//     (project/phases.json, host/**, evidence/<phase>/<task>/run/**);
+//     (project/phases.json, host/**, evidence/**/run*/**);
 //   - normalization of Windows path forms before classification (NTFS
 //     alternate data streams "::$DATA" / ":stream", trailing dots and spaces
 //     on every segment, case-insensitive on win32);
@@ -22,7 +22,9 @@ const CLI_ONLY_FILES = [
   'session/active-runs.json',
 ];
 const CLI_ONLY_DIRS = ['archive', 'audit', 'host'];
-const RUN_DIR = /^evidence\/[^/]+\/[^/]+\/run(?:\/|$)/; // raw relay output
+// Raw relay output: a run* directory at any depth under evidence/ (run/, and
+// the renamed earlier output run-<id>-previous/).
+const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;
 
 // Keys whose string values (at any depth of tool_input) name a target path;
 // `files` may also hold an array of path strings.
