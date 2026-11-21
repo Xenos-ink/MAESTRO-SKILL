@@ -51,13 +51,21 @@ LIMITATION. Use that only with the owner's agreement.
 
 ```
 contract -> maestro contract check -> maestro task add -> maestro delegate
-  native: brief.md written, launch the subagent yourself
-  CLI:    relay runs the engine, run/ evidence written
+  native: brief.md written, launch the subagent yourself,
+          then maestro task returned <task-id> --report <the report the brief names>
+  CLI:    relay runs the engine, run/ evidence written, task returned on completion
 -> executor's working tree changes + report
 -> maestro review diff / maestro review verify (you run them) -> independent review
 -> failed: maestro task rework + delegate the correction
 -> passed: maestro task accept
 ```
+
+Every task goes through `maestro delegate`; there is no route to an accepted task around
+it. `maestro task accept` refuses `NOT_DELEGATED` unless the task reached `returned`, and
+only the two routes above set it. The audit backs this up: `maestro phase close` and
+`executing -> final_audit` refuse `AUDIT_NOT_CLEAN` while any product change is not
+attributed to a delegated executor (a subagent or a CLI run), so a change you made yourself
+through a shell blocks the phase.
 
 `maestro delegate --contract <file> --tier light|specialized|heavy [--mode write|read-only]
 [--cli <key>] [--timeout <t>] [--accept-limitation]` checks, in order: the history chain,
@@ -79,6 +87,14 @@ path `.maestro/evidence/<NN>/<task>/report.md`. Launch your host's native subage
 Choose the model by the class and the user's preferences. Do not read the brief back into
 your own context: you wrote the contract, the brief is its rendering plus the Karpathy rules.
 
+When the subagent has replied, record the return:
+`maestro task returned <task-id> --report .maestro/evidence/<NN>/<task>/report.md`. The CLI
+moves the task delegated -> returned and records the report's sha256. It refuses
+`NOT_DELEGATED` when the task was not delegated by `maestro delegate` or its brief is
+missing, `REPORT_INVALID` for any path other than the one the brief named, and
+`EVIDENCE_MISSING` for a missing or empty report. Without this step the task can be
+reviewed but never accepted.
+
 ### CLI implementer (`-d`)
 
 Enabled per call (`maestro -d delegate ...`) or for the session by a bare `maestro -d`
@@ -94,14 +110,17 @@ The relay is the vendored `delegates/skills/<key>-delegate/scripts/relay.mjs`; b
 file is written its sha256 is checked against `delegates/UPSTREAM.json` (`RELAY_UNVERIFIED`,
 exit 3, nothing spawned). The `MAESTRO_RELAY_ROOT` override exists for tests: a root inside
 the project is never honored (`RELAY_ROOT_INSIDE_PROJECT`), one outside it is verified
-against its own `UPSTREAM.json` when it has one and recorded as `relay_root_override` in
-`dispatch.json` and the delegate audit line.
+against its own `UPSTREAM.json` when it has one, recorded as `relay_root_override` in
+`dispatch.json` and the delegate audit line, and printed in the delegate output as
+`RELAY ROOT OVERRIDE: <path>`. In a real mission that line is a finding: the run's
+attribution came from a relay outside the vendored copy (see
+[integrity-limits.md](integrity-limits.md)).
 
 Evidence in `.maestro/evidence/<NN>/<task>/run/`: `result.json` (the relay's), `stdout.txt`,
 `stderr.txt`, `dispatch.json` (run id, engine, argv, git HEAD before and after, exit code,
 limitation). A previous run is kept as `run-<id>-previous`.
 
-- Success: the task moves to `returned`; an audit line is written with actor
+- Success: the task moves to `returned` (no `maestro task returned` needed); an audit line is written with actor
   `cli:<key>:<run-id>`; the printed summary is at most 20 lines and names the evidence path.
 - Any status other than `completed`, or no `result.json` (`INTERRUPTED`): exit 1, with the
   status, the exit code, the last 10 stderr lines and the run path. The task stays

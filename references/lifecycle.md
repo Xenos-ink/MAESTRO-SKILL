@@ -28,7 +28,7 @@ The CLI keeps one mission state in `.maestro/project/state.json`. In order:
 | 7 | plan_approved | Owner approved | `maestro plan approve --by owner --note "<owner words>"` (gate: zero open questions; only this command performs the move) |
 | 8 | plan_frozen | Final plan frozen | `maestro plan freeze` (records sha256 of PLAN.md and every PHASE-NN.md; only this command performs the move) |
 | 9 | executing | Phases run | `maestro state transition executing --reason "..."` (gate: a registered PHASE-NN.md declares acceptance tests, else `NO_PHASES`) |
-| 10 | final_audit | All phases done | `maestro state transition final_audit --reason "..."` (gate: every registered phase is `accepted`, else `PHASES_NOT_ACCEPTED`) |
+| 10 | final_audit | All phases done | `maestro state transition final_audit --reason "..."` (gate: every registered phase is `accepted`, else `PHASES_NOT_ACCEPTED`; then a clean `maestro audit verify`, else `AUDIT_NOT_CLEAN`) |
 | 11 | reporting | Final report | `maestro state transition reporting --reason "..."` (gate: a final audit recorded by `maestro audit final` since entering final_audit, else `AUDIT_MISSING`; 0 open critical findings, else `AUDIT_OPEN_CRITICAL`) |
 | 12 | archived | Session archived (terminal) | `maestro archive --reason final` (gate: `.maestro/project/FINAL-REPORT.md` exists and is non-empty, else `REPORT_MISSING`; writes and verifies the final archive, then performs the move) |
 
@@ -49,8 +49,9 @@ plan_approved -> planning, final_audit -> executing. Everything else is refused 
 - Existing mission: hooks inject the status or the restore; without them run
   `maestro restore` and `maestro status`. Continue from the recorded step.
 - Every command first verifies the history hash chain and `phases.json` against the sha256
-  its last CLI write recorded; `TAMPER_DETECTED` (exit 3) means `state.json`,
-  `history.jsonl` or `phases.json` was edited by hand. Stop and tell the owner. The check
+  its last CLI write recorded, and the history's line count against `state.json`
+  `history_seq` (so dropped trailing lines are caught); `TAMPER_DETECTED` (exit 3) means
+  `state.json`, `history.jsonl` or `phases.json` was edited by hand. Stop and tell the owner. The check
   catches hand edits, not code that recomputes the hashes
   ([integrity-limits.md](integrity-limits.md)).
 
@@ -135,27 +136,41 @@ Known gaps).
 Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
 [contract.md](contract.md) and [review-gate.md](review-gate.md):
 
-1. `maestro phase start NN` (acceptance tests on disk, hashed).
+1. `maestro phase start NN` (acceptance tests on disk, real path inside the project and
+   outside `.maestro/`, hashed).
 2. For each atomic task: contract file, `maestro contract check <file> --tier <tier>`,
    `maestro task add NN <task-id> --contract <file>`.
-3. `maestro delegate --contract <file> --tier <tier>` and launch the executor.
+3. Every task goes through `maestro delegate --contract <file> --tier <tier>`; there is no
+   other way to an accepted task.
+   - CLI route (`-d`, heavy): the relay runs the engine and the task moves to `returned`
+     when it completes.
+   - Native route: launch the subagent with the brief; when it has written its report,
+     `maestro task returned <task-id> --report <the report path the brief names>`
+     (`.maestro/evidence/NN/<task-id>/report.md`). It is refused `NOT_DELEGATED` when the
+     task was not delegated or has no brief, `REPORT_INVALID` for any other path and
+     `EVIDENCE_MISSING` for an empty report.
 4. `maestro evidence show <task-id>` (summary and paths only).
 5. `maestro review diff <task-id>`, `maestro review verify <task-id>`, independent reviewer,
    `maestro review independent <task-id> --reviewer <id> --report <file>`.
-6. `maestro task accept <task-id>`, or `maestro task rework <task-id> --reason "..."` and
-   delegate again.
+6. `maestro task accept <task-id>` (refused `NOT_DELEGATED` when the task never came back
+   from a delegation), or `maestro task rework <task-id> --reason "..."` and delegate again.
 7. All tasks accepted: write the PHASE-REPORT, then
-   `maestro phase evidence NN --verify-log <f> --report <f>`. The CLI runs the PHASE file's
-   "Verification commands" itself and stores that log as `.maestro/evidence/NN/verify.log`,
-   the only log the gate reads; any non-zero exit refuses `VERIFY_FAILED` and records no
-   evidence. The `--verify-log` you pass is still required but kept only as the attachment
-   `verify.caller.log`. Then `maestro phase close NN`: it needs at least one task registered
-   for the phase (`NO_TASKS`) and every one of them accepted (`EVIDENCE_MISSING`), so a phase
-   never closes with zero accepted tasks.
+   `maestro phase evidence NN --verify-log <f> --report <f>`. The CLI re-checks the
+   acceptance-test hashes (`TESTS_CHANGED`), runs the PHASE file's "Verification commands"
+   itself, re-checks the hashes again, and stores that log as
+   `.maestro/evidence/NN/verify.log`, the only log the gate reads; any non-zero exit refuses
+   `VERIFY_FAILED` and records no evidence. The `--verify-log` you pass is still required but
+   kept only as the attachment `verify.caller.log`. Then run `maestro audit verify` and
+   `maestro phase close NN`: it needs at least one task registered for the phase
+   (`NO_TASKS`), every one of them accepted (`EVIDENCE_MISSING`), so a phase never closes
+   with zero accepted tasks, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: an
+   `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path).
 
 ### 17. All phases done?
 
-No: start the next phase. Yes: `maestro state transition final_audit --reason "..."`.
+No: start the next phase. Yes: `maestro state transition final_audit --reason "..."`. The
+gate runs `maestro audit verify` again: any product change since the last phase close that
+no delegated executor made refuses it with `AUDIT_NOT_CLEAN`.
 
 ### 18. Final independent audit
 
@@ -199,3 +214,7 @@ first: once the mission is archived, `maestro archive --reason final` is refused
   owner's decision.
 - Pre-plan research subagents (steps 3 and 4) are not recorded by `maestro delegate`,
   because no task exists yet.
+- A change the owner made with `MAESTRO_ALLOW_MAIN_WRITE` is recorded with actor `main`,
+  which `maestro audit verify` reports as `MAIN_WRITE`; it blocks `maestro phase close` and
+  the move to final_audit until a delegated executor rewrites the file (or the owner
+  reverts it). Tell the owner before they use the escape hatch.

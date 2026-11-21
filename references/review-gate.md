@@ -20,8 +20,14 @@ evidence is recorded).
 When all three are recorded the task moves to `reviewed`. Then:
 
 - `maestro task accept <task-id>`: refused with `REVIEW_INCOMPLETE` (naming the missing
-  record) or `VERIFY_FAILED` (the stored log does not end with `exit 0`). A record whose file
-  changed since it was stored counts as missing.
+  record), `VERIFY_FAILED` (the stored log does not end with `exit 0`) or `NOT_DELEGATED`
+  (the task never came back from a delegation). A record whose file changed since it was
+  stored counts as missing. A task comes back from a delegation only through
+  `maestro delegate`: the CLI route marks it `returned` when the relay completes; on the
+  native route you run `maestro task returned <task-id> --report <the report path the
+  brief names>` once the subagent has written that report (refused `NOT_DELEGATED` without
+  the delegation and its brief, `REPORT_INVALID` for any other path). Reviewing a task you
+  never delegated is possible, accepting it is not.
 - `maestro task rework <task-id> --reason "<what failed>"`: clears the review records; the
   task must be delegated and reviewed again.
 
@@ -38,8 +44,13 @@ When all three are recorded the task moves to `reviewed`. Then:
 3. **Attribution.** `maestro audit verify` lists changed paths whose current content no
    audit line attributes (`UNATTRIBUTED <path>`): changes committed since `maestro init`,
    the working tree, and git-ignored files modified since then. A file rewritten after its
-   audit line no longer matches the recorded content sha256 and is listed again. An
-   unexplained change blocks acceptance.
+   audit line no longer matches the recorded content sha256 and is listed again. An audit
+   line by actor `main` is never an attribution: a path whose current content only such a
+   line records is listed `MAIN_WRITE <path>`. A tracked file flagged skip-worktree or
+   assume-unchanged in the git index (hidden from `git status`) is listed
+   `HIDDEN_FROM_GIT <path>`. An unexplained change blocks acceptance, and the CLI enforces it
+   where it matters most: `maestro phase close` and `executing -> final_audit` run the same
+   check and refuse `AUDIT_NOT_CLEAN` on any finding.
 4. **The independent review, through a delegation.** Obtain it as a review task, never by
    writing it yourself: delegate to a reviewer that is not the implementer (a specialized
    native subagent, read-only, or a different CLI engine in read-only mode) a brief that
