@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-22
+
+Uninstall: remove MAESTRO from every project and the machine in one
+confirmed command; plus a link check that no longer fails on redacted npm
+output.
+
+### Added
+
+- `maestro uninstall [--dry-run] [--yes] [--keep-config] [--project-data]`:
+  removes MAESTRO hooks from every recorded project and the current one
+  (other hooks untouched), unlinks the command, removes the skill (through
+  the skills CLI, or by deleting the validated skill folder), deletes the
+  global config unless `--keep-config`, and deletes the current project's
+  `.maestro/` only with `--project-data`. It lists every path first, asks
+  for confirmation unless `--yes`, refuses without a terminal and without
+  `--yes`, and runs only from the owner's terminal. The project registry is
+  `MAESTRO_HOME/projects.json`, written by `maestro hooks install` and
+  pruned by `maestro hooks remove`.
+
+### Fixed
+
+- `maestro link` (and `maestro update` step 2) reported a false
+  `link failed` when the npm prefix path contained a UUID- or token-shaped
+  segment, because npm redacts such segments in its output as `***`; the
+  prefix now comes from `npm_config_prefix` when set, and redacted output
+  gives a clear warning instead of a failure.
+
 ## [0.2.0] - 2026-11-22
 
 Install and update: the `maestro` command reaches PATH, runs after install,
