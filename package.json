@@ -1,6 +1,27 @@
 {
   "name": "maestro-skill",
   "version": "0.1.0",
+  "description": "An agent skill and CLI that make the main coding agent an orchestrator and reviewer that plans, delegates every task and accepts work only on evidence.",
+  "keywords": [
+    "agent-skill",
+    "claude-code",
+    "orchestrator",
+    "delegation",
+    "subagents",
+    "hooks",
+    "codex",
+    "kimi",
+    "opencode",
+    "zcode"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xenos-ink/MAESTRO-SKILL.git"
+  },
+  "homepage": "https://github.com/Xenos-ink/MAESTRO-SKILL#readme",
+  "bugs": {
+    "url": "https://github.com/Xenos-ink/MAESTRO-SKILL/issues"
+  },
   "bin": {
     "maestro": "bin/maestro.js"
   },

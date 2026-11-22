@@ -2,76 +2,180 @@
 
 [العربية](README.ar.md)
 
-MAESTRO is an installable agent skill plus a small Node CLI. It turns the main agent of a
-coding host (Claude Code, Codex, Kimi Code, ZCode, OpenCode) into an orchestrator,
-architect and reviewer that never writes or edits product code itself. The agent sets the
-goal, negotiates the plan with you through `QUESTIONS.md`, splits the work into verifiable
-phases, delegates each atomic task under a 9-field contract to a subagent or a CLI
-implementer, reviews the real diff and test results itself, and archives the session in a
-form it can restore after a context compaction.
+## What it is
 
-What it contains:
+MAESTRO is an agent skill with a small Node CLI. It makes the main agent of a coding host
+an orchestrator, architect and reviewer. The main agent never edits product code itself.
+It plans the work, negotiates open decisions with you in `QUESTIONS.md`, and splits the
+work into verifiable phases. It delegates every task: to native subagents by default, or
+to an external coding CLI with `-d`. It accepts a task only on evidence: the real diff,
+checks the CLI runs itself, and an independent review.
 
-- the doctrine: [SKILL.md](SKILL.md) and [references/](references/);
-- the `maestro` CLI (`bin/maestro.js`, `lib/`): Node 18 or later, no dependencies;
-- project-level hooks for five hosts (`hooks/`), with a read-only doctor;
-- a vendored, hash-pinned subset of
-  [delegate-skills](https://github.com/amElnagdy/delegate-skills) for CLI delegation
-  (`delegates/`);
-- templates for the plan, questions, phases, contracts and reports (`templates/`);
-- tests (`tests/`, `node --test`).
+## How it works
+
+Every step is a gate. The CLI refuses to skip one.
+
+1. Goal: the agent writes the goal, the constraints and testable success criteria.
+2. Plan: light subagents analyze the repository; the agent writes `PLAN.md` and one file
+   per phase.
+3. Questions: decisions that need you go into `QUESTIONS.md`, each with a reason, three
+   options with pros and cons, and a slot for your own answer.
+4. Approval: you answer, the plan is revised, and you approve it in your own words.
+5. Frozen plan: the plan and the phase files are hashed; no new phase after this.
+6. Phases: a phase starts only when its acceptance tests already exist on disk.
+7. Delegate: each atomic task goes to an executor under a 9-field contract.
+8. Review on evidence: the CLI stores the real diff and runs the verification commands
+   itself; an independent reviewer (not the implementer) writes a report.
+9. Phase close: needs every task accepted, verification run by the CLI, and a clean
+   `maestro audit verify`.
+10. Final audit: an independent reviewer audits the whole result.
+11. Report: the agent writes `FINAL-REPORT.md`.
+12. Archive: the session is archived and the archive is verified.
+
+Every state change is one hash-chained line in `.maestro/project/history.jsonl`. Details:
+[references/lifecycle.md](references/lifecycle.md).
+
+## Requirements
+
+- Node.js 18 or later. The CLI has no dependencies.
+- git. The audit gate needs it: in a project without git, `maestro audit verify` cannot
+  pass, so a phase cannot close.
+- Optional, for `-d`: one or more of the coding CLIs `claude`, `codex`, `kimi`, `opencode`,
+  `zcode`. These are the only supported engines. They come from the vendored copy of
+  delegate-skills v0.5.0.
 
 ## Install
 
-1. Copy or clone this directory into your host's skills directory, as `maestro`. For Claude
-   Code that is `~/.claude/skills/maestro/` (all projects) or `.claude/skills/maestro/`
-   (one project). Other hosts: put it where the host loads skills; a host without skill
-   support can be pointed at `SKILL.md` directly.
-2. In that directory run the tests: `npm test`.
-3. Optional: put the CLI on PATH with `npm link` (or `npm install -g .`). Otherwise call it
-   as `node <skill directory>/bin/maestro.js`; the doctrine accepts both.
-4. In each project you work on: `maestro init`, then `maestro -h` to install the hooks for
-   the host (`MAESTRO_HOST`, default `claude-code`), or
-   `maestro hooks install --host <id>`. Check with `maestro doctor`.
+Clone the repository into your host's skills directory, in a folder named `maestro`.
 
-The first bare `maestro` runs a one-time wizard. It lists only the supported CLIs really
-installed on the machine, asks for the default one, and records each engine's read-only
-class separately from your choice. It never asks again (`maestro config --reset-wizard`
-resets it). The global store is `~/.maestro/` (or `MAESTRO_HOME`).
+Claude Code, all projects (macOS, Linux, Git Bash):
 
-## Usage
+```
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+```
 
-In a session: `/maestro`, optionally with flags, then describe the work. From a terminal:
-`maestro` with the same flags.
+Claude Code, all projects (Windows PowerShell):
 
-| Command | Behaviour |
+```
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
+```
+
+Claude Code, one project (run in the project root):
+
+```
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
+```
+
+Kimi Code keeps skills in `~/.kimi-code/skills/`:
+
+```
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
+```
+
+Codex, OpenCode, ZCode: clone into the host's skills directory if it has one. Otherwise
+tell the agent to read `SKILL.md` from the folder you cloned. These hosts were not
+live-tested.
+
+Then run the tests in the skill folder (here the Claude Code one). There is nothing to
+install first.
+
+```
+cd ~/.claude/skills/maestro
+npm test
+```
+
+Optional: put `maestro` on your PATH.
+
+```
+npm link
+```
+
+Without it, call the CLI as `node <skill folder>/bin/maestro.js`. The skill accepts both.
+The installed hooks call the skill folder by its absolute path, so run `maestro -h` again
+if you move the folder.
+
+## Quick start
+
+In the project you want to work on:
+
+```
+maestro init
+maestro -h
+maestro doctor
+```
+
+- `maestro init` creates `.maestro/` in the project root.
+- `maestro -h` installs the project hooks for the current host (`MAESTRO_HOST`, default
+  `claude-code`). For another host use
+  `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode>`.
+- `maestro doctor` reports the hook state for every host and checks the vendored files.
+
+The first bare `maestro` (with or without flags) runs a one-time wizard. It lists only the
+supported CLIs installed on your machine and asks for the default one. It never asks again;
+`maestro config --reset-wizard` resets it. Without a terminal, run
+`maestro config wizard --json`, then `maestro config wizard --answer default-cli=<key>`
+(`<key>` is a listed engine, or `none`).
+
+Then, in the agent session, type `/maestro`, `/maestro -d` or `/maestro -h` and describe
+the work.
+
+| Command | Effect |
 |---|---|
 | `maestro` | orchestration with native subagents |
-| `maestro -d` | also enable CLI delegation for heavy tasks |
-| `maestro -h` | install and run the project hooks |
+| `maestro -d` | heavy tasks (coding, refactoring, bug fixes, tests) go to a coding CLI |
+| `maestro -h` | install the project hooks |
 | `maestro -d -h` | both |
-| `maestro -h -d` | the same; order and repetition do not matter |
+| `maestro -h -d` | the same as `-d -h`; order and repetition do not matter |
 
-`--help` (or `maestro help`) prints the usage; `-h` always means hooks. An unknown flag is
-refused with a clear message.
+`-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
+refused with a clear message. Every command: [references/cli.md](references/cli.md).
 
-The lifecycle the agent follows, with a gate at each step:
-initialize or restore, goal and constraints, analyze the repository, plan, QUESTIONS.md,
-discussion, your approval, freeze, phases with acceptance tests written first, atomic tasks,
-delegation, collection of evidence, review by the main agent, accept or rework, final
-independent audit, final report, archive. Every state transition is a hash-chained line in
-`.maestro/project/history.jsonl`. Details: [references/lifecycle.md](references/lifecycle.md);
-every command: [references/cli.md](references/cli.md).
+## What is enforced
 
-Delegation has three tiers that never mix: light (economical subagent: search, summaries),
-specialized (specialized subagent: architecture, security review, test design) and heavy
-(coding, refactoring, bug fixing, writing tests: a native subagent, or with `-d` a CLI
-implementer among claude, codex, kimi, opencode and zcode).
+- Product-code guard: with hooks installed, a write by the main agent outside `.maestro/`
+  is denied before it runs.
+- Gates: no product-code work before the plan is approved and frozen, no phase without
+  acceptance tests on disk, no plan change after the freeze. A refused step exits with
+  code 3.
+- Acceptance on evidence: the CLI stores the real diff and runs the verification commands
+  itself. The reviewer must differ from the implementer. A task is accepted only if it came
+  back from a delegation.
+- Attribution: `maestro audit verify` lists every changed file that no executor accounts
+  for. A clean result is required to close a phase, enter the final audit, and archive.
+- Compaction: before a compaction the hooks write an archive of the session and verify its
+  hash. At the next session start the session is restored from the newest verified archive.
+- Hook removal: `maestro hooks remove` and `maestro hooks restore` are refused inside an
+  agent session. The owner runs them from their own terminal.
 
-## Success criteria
+## Limits
 
-Each row of the approved goal's success table and the tests that prove it. Run them all
-with `npm test`.
+- Hooks are not a sandbox. The guard reads command text. A write through an interpreter,
+  such as `node -e` or `python -c`, is not blocked; `maestro audit verify` finds it
+  afterwards.
+- Kimi Code 2.5.3 does not load project hooks. On Kimi you get the doctrine and the CLI
+  only, with no guard.
+- ZCode has no PreCompact hook. Its archive is written at Stop, so work after the last
+  Stop before a compaction is not in it.
+- Codex and OpenCode are contract-tested only. They were not run live.
+- The OpenCode plugin is experimental: guard and audit only, no automatic archive or
+  restore.
+- The plan-approval gate records your words; it cannot prove a human approved.
+
+Full list: [references/prevention-layers.md](references/prevention-layers.md) and
+[references/integrity-limits.md](references/integrity-limits.md).
+
+## Tests
+
+```
+npm test
+```
+
+This runs 242 tests with the built-in Node test runner. Records of the live runs on
+Claude Code and Kimi Code are in [tests/live/](tests/live/).
+
+## Verification
+
+Each success criterion of the approved goal, and the test files that prove it.
 
 | Criterion | What is proven | Test files |
 |---|---|---|
@@ -88,58 +192,13 @@ with `npm test`.
 | Security | a main-agent write to a product file is denied; a write under `.maestro/` is allowed; unattributed changes are listed | `tests/guard.test.js`, `tests/audit.test.js` |
 | Context | executor output is stored in files and only a summary plus references enters the context | `tests/dispatch.test.js`, `tests/evidence.test.js` |
 
-The doctrine itself is checked by `tests/doctrine.test.js` (every command it names exists,
-the hooks table matches the installer, every limit is documented). The vendored
-delegate-skills hashes are checked by `tests/delegates-vendor.test.js` and
-`node scripts/verify-delegates.js`.
+## Credits
 
-## Known limits
+- Session management follows the approach of [orvex](https://github.com/Xenos-ink/orvex).
+- CLI delegation uses a pinned, hash-verified copy of
+  [delegate-skills](https://github.com/amElnagdy/delegate-skills) (MIT, see
+  [delegates/LICENSE](delegates/LICENSE)).
+- The working rules follow
+  [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
 
-- Codex and OpenCode are contract-tested only; they have not been run live.
-- The OpenCode plugin is experimental: guard and audit only, no automatic archive or
-  restore (`maestro restore` by hand).
-- ZCode has no PreCompact hook, so the archive is the rolling checkpoint written at Stop;
-  work after the last Stop before a compaction is not in it. ZCode has no SessionEnd either.
-- Kimi Code ignores the PreCompact return value and has no compact source at SessionStart;
-  restore runs at the next SessionStart when a newer archive exists. Codex uses the same
-  check, and needs two manual steps the installer prints.
-- Kimi Code 2.5.3 does not load project hooks (live-verified 2026-11-18): it reads hooks
-  only from the user config `~/.kimi-code/config.toml`, so the `.kimi-code/local.toml` that
-  `maestro hooks install --host kimi-code` writes is never run and a Kimi session has no
-  guard and no hook audit lines. The installer prints a WARNING. Installing user-scope hooks
-  is your decision; MAESTRO does not write the user config.
-- An active-run record in `.maestro/session/active-runs.json` is left behind if `maestro
-  delegate` is killed hard, and its executor token stays valid until the record is removed;
-  concurrent dispatches update that file without a lock.
-- No native PostCompact event is wired; restore runs at SessionStart.
-- Hook prevention is not a sandbox. The guard's shell scan is a heuristic, MCP tools without
-  a known write verb pass, and a deleted hook config disables it. The audit
-  (`maestro audit verify`) finds such changes afterwards. See
-  [references/prevention-layers.md](references/prevention-layers.md).
-- The plan-approval gate records the owner's words but cannot prove a human approved.
-- On hosts that do not mark subagents in the hook payload the guard treats every agent as
-  the main agent.
-- `maestro hooks install --advisory` is recorded but the guard does not read it yet.
-- The CLI gates `final_audit -> reporting` (a recorded final audit with 0 open critical
-  findings) and `reporting -> archived` (a non-empty FINAL-REPORT.md), but it cannot judge
-  their content: the open-critical count is declared when the audit is recorded, so the
-  doctrine makes the agent check the audit and the report. After the plan freeze no phase
-  can be added, so a final-audit finding that needs code goes back to you.
-- Live runs on Claude Code, Kimi and ZCode are a separate integration step; until they are
-  recorded, every host is contract-tested only, except the Kimi finding above.
-
-## Repository layout
-
-| Path | Content |
-|---|---|
-| `SKILL.md`, `references/` | the doctrine the agent follows |
-| `bin/maestro.js`, `lib/cli/`, `lib/commands/` | the CLI and its commands |
-| `lib/core/` | state machine, history, memory, questions, plan, phases, contract, evidence, review, archive, audit |
-| `lib/delegation/` | tiers, engine matrix, discovery, relay dispatch |
-| `hooks/` | hook core, guard, installer, doctor, per-host adapter notes |
-| `delegates/` | vendored delegate-skills subset (do not edit) |
-| `templates/` | PLAN, QUESTIONS, PHASE, CONTRACT, PHASE-REPORT, FINAL-REPORT |
-| `tests/` | `node --test` suites |
-
-Lineage (orvex, delegate-skills, Karpathy guidelines) and license notes:
-[references/lineage.md](references/lineage.md).
+Details: [references/lineage.md](references/lineage.md).
