@@ -50,25 +50,25 @@ Clone the repository into your host's skills directory, in a folder named `maest
 
 Claude Code, all projects (macOS, Linux, Git Bash):
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
 ```
 
 Claude Code, all projects (Windows PowerShell):
 
-```
+```powershell
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
 ```
 
 Claude Code, one project (run in the project root):
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
 ```
 
 Kimi Code keeps skills in `~/.kimi-code/skills/`:
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
 ```
 
@@ -79,14 +79,14 @@ live-tested.
 Then run the tests in the skill folder (here the Claude Code one). There is nothing to
 install first.
 
-```
+```bash
 cd ~/.claude/skills/maestro
 npm test
 ```
 
 Optional: put `maestro` on your PATH.
 
-```
+```bash
 npm link
 ```
 
@@ -96,9 +96,22 @@ if you move the folder.
 
 ## Quick start
 
-In the project you want to work on:
+Start with the one-time wizard: the first bare `maestro` (with or without flags) runs it,
+and `maestro -h` installs the hooks only after it is done. In a terminal, `maestro` asks
+once for the default CLI. Without a terminal — inside an agent session — it stops with
+exit 1 and prints the two headless commands:
 
+```bash
+maestro config wizard --json
+maestro config wizard --answer default-cli=<key>
 ```
+
+`<key>` is a listed engine, or `none`. The wizard lists only the supported CLIs installed
+on your machine and never asks again; `maestro config --reset-wizard` resets it.
+
+Then, in the project you want to work on:
+
+```bash
 maestro init
 maestro -h
 maestro doctor
@@ -110,14 +123,8 @@ maestro doctor
   `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode>`.
 - `maestro doctor` reports the hook state for every host and checks the vendored files.
 
-The first bare `maestro` (with or without flags) runs a one-time wizard. It lists only the
-supported CLIs installed on your machine and asks for the default one. It never asks again;
-`maestro config --reset-wizard` resets it. Without a terminal, run
-`maestro config wizard --json`, then `maestro config wizard --answer default-cli=<key>`
-(`<key>` is a listed engine, or `none`).
-
-Then, in the agent session, type `/maestro`, `/maestro -d` or `/maestro -h` and describe
-the work.
+Finally, in the agent session, type `/maestro`, `/maestro -d` or `/maestro -h` and
+describe the work.
 
 | Command | Effect |
 |---|---|
@@ -166,7 +173,7 @@ Full list: [references/prevention-layers.md](references/prevention-layers.md) an
 
 ## Tests
 
-```
+```bash
 npm test
 ```
 

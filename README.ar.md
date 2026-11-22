@@ -48,25 +48,25 @@
 
 في Claude Code لكل المشاريع (ماك ولينكس و Git Bash):
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
 ```
 
 في Claude Code لكل المشاريع (PowerShell على ويندوز):
 
-```
+```powershell
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
 ```
 
 في Claude Code لمشروع واحد (شغّله في جذر المشروع):
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
 ```
 
 بيئة Kimi Code تحفظ المهارات في المجلد `~/.kimi-code/skills/`:
 
-```
+```bash
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
 ```
 
@@ -74,14 +74,14 @@ git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/mae
 
 بعد ذلك شغّل الاختبارات داخل مجلد المهارة (هنا مجلد Claude Code). لا يوجد شيء يلزم تثبيته قبلها.
 
-```
+```bash
 cd ~/.claude/skills/maestro
 npm test
 ```
 
 اختياريًا: اجعل الأمر `maestro` متاحًا في مسار النظام.
 
-```
+```bash
 npm link
 ```
 
@@ -89,9 +89,18 @@ npm link
 
 ## البدء السريع
 
-في المشروع الذي تريد العمل عليه:
+ابدأ بمعالج الإعداد لمرة واحدة: أول تشغيل للأمر `maestro` وحده (بأعلام أو بدونها) يفتح المعالج، والأمر `maestro -h` لا يثبّت الخطافات إلا بعد إتمامه. في طرفية تفاعلية يسألك `maestro` مرة واحدة عن الأداة الافتراضية. وبدون طرفية (داخل جلسة وكيل) يتوقف برمز الخروج ١ ويطبع الأمرين غير التفاعليين:
 
+```bash
+maestro config wizard --json
+maestro config wizard --answer default-cli=<key>
 ```
+
+المفتاح `<key>` أحد المحركات المعروضة، أو `none`. يعرض المعالج أدوات البرمجة المدعومة المثبتة فعلًا على جهازك فقط، ولا يسأل مرة ثانية أبدًا، والأمر `maestro config --reset-wizard` يعيد ضبطه.
+
+بعد ذلك، في المشروع الذي تريد العمل عليه:
+
+```bash
 maestro init
 maestro -h
 maestro doctor
@@ -101,9 +110,7 @@ maestro doctor
 - الأمر `maestro -h` يثبّت خطافات المشروع للبيئة الحالية (من المتغير `MAESTRO_HOST`، والافتراضي `claude-code`). ولبيئة أخرى استخدم `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode>`.
 - الأمر `maestro doctor` يعرض حالة الخطافات لكل بيئة ويفحص الملفات المضمّنة.
 
-أول تشغيل للأمر `maestro` وحده (بأعلام أو بدونها) يفتح معالج إعداد لمرة واحدة. يعرض أدوات البرمجة المدعومة المثبتة فعلًا على جهازك فقط، ويسألك عن الأداة الافتراضية. لا يسأل مرة ثانية أبدًا، والأمر `maestro config --reset-wizard` يعيد ضبطه. وإذا لم تكن هناك طرفية تفاعلية فشغّل `maestro config wizard --json` ثم `maestro config wizard --answer default-cli=<key>` (والمفتاح أحد المحركات المعروضة، أو `none`).
-
-بعد ذلك اكتب في جلسة الوكيل `/maestro` أو `/maestro -d` أو `/maestro -h` ثم صف العمل المطلوب.
+أخيرًا اكتب في جلسة الوكيل `/maestro` أو `/maestro -d` أو `/maestro -h` ثم صف العمل المطلوب.
 
 | الأمر | الأثر |
 |---|---|
@@ -137,7 +144,7 @@ maestro doctor
 
 ## الاختبارات
 
-```
+```bash
 npm test
 ```
 

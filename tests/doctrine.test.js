@@ -38,13 +38,13 @@
 //               lists instead of spawning `maestro hooks install --host <id>
 //               --dry-run` — the same source of truth, deterministic, and
 //               explicitly allowed by the phase contract.
-//   README      Every success-criteria row of the approved GOAL.md
-//               (.orvex/mission/artifacts/GOAL.md, or .orvex/mission/GOAL.md
-//               in the main tree — same approved table) appears in a README.md
-//               section (heading or body) that also names at least one test
-//               file that exists under tests/ (written <name>.test.js or
-//               tests/<name>.test.js). A single mapping table covering all
-//               rows satisfies this.
+//   README      Every success-criteria row of the approved GOAL.md — the 12
+//               rows pinned in GOAL_SUCCESS_ROWS below, because .orvex/ (the
+//               build workspace that held GOAL.md) is not shipped in a clean
+//               clone — appears in a README.md section (heading or body) that
+//               also names at least one test file that exists under tests/
+//               (written <name>.test.js or tests/<name>.test.js). A single
+//               mapping table covering all rows satisfies this.
 //   Limits      references/prevention-layers.md lists each honest limit of
 //               master mission §6.9, checked per blank-line-separated
 //               paragraph: the shell scan is a heuristic; MCP write verbs
@@ -102,18 +102,24 @@ function readRepoFile(rel) {
   }
 }
 
-// GOAL.md sits in .orvex/mission/artifacts/ in worktrees and directly under
-// .orvex/mission/ in the main tree; both carry the same approved table.
-function readGoal() {
-  for (const rel of ['.orvex/mission/artifacts/GOAL.md', '.orvex/mission/GOAL.md']) {
-    try {
-      return fs.readFileSync(repoPath(rel), 'utf8');
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err;
-    }
-  }
-  throw new Error('the approved goal was not found (.orvex/mission/artifacts/GOAL.md or .orvex/mission/GOAL.md)');
-}
+// The success-criteria rows of the approved GOAL.md (first column of the table
+// under the "معايير النجاح" heading). Pinned here as a constant because GOAL.md
+// lives under .orvex/, a build-workspace folder that is not shipped in a clean
+// clone; the test must be self-contained and never read .orvex/.
+const GOAL_SUCCESS_ROWS = [
+  'Flags',
+  'Wizard',
+  'Planning',
+  'Questions',
+  'Phases',
+  'Delegation',
+  'Review',
+  'Memory',
+  'Hooks',
+  'History',
+  'Security',
+  'Context',
+];
 
 function referenceFiles() {
   let entries;
@@ -202,31 +208,6 @@ function wiredEvents(cell) {
   const found = new Set();
   for (const m of cell.matchAll(EVENT_TOKEN_RE)) found.add(NORMALIZED.get(m[1].toLowerCase()));
   return [...found];
-}
-
-// The success-criteria rows of the approved GOAL.md: first column of the
-// table under the "معايير النجاح" heading (header and separator skipped).
-function goalSuccessRows() {
-  const goal = readGoal();
-  const all = goal.split('\n');
-  const start = all.findIndex((l) => l.includes('معايير النجاح'));
-  assert.ok(start !== -1, 'GOAL.md must contain the success-criteria section (معايير النجاح)');
-  const rows = [];
-  for (let i = start + 1; i < all.length; i += 1) {
-    if (/^## /.test(all[i])) break;
-    if (!/^\s*\|/.test(all[i])) continue;
-    const cells = all[i].split('|');
-    if (cells.length < 2) continue;
-    const first = cells[1].trim();
-    if (first === '' || first === 'المجال' || isSeparatorRow([first])) continue;
-    rows.push(first);
-  }
-  assert.strictEqual(
-    rows.length,
-    12,
-    `the GOAL.md success table must have 12 rows; parsed ${rows.length} (${rows.join(', ')})`,
-  );
-  return rows;
 }
 
 function readmeSections(text) {
@@ -340,11 +321,10 @@ test('references/hooks.md host table matches install.js event lists', () => {
 });
 
 test('every success-criteria row of GOAL.md is cited in README', () => {
-  const rows = goalSuccessRows();
   const sections = readmeSections(readRepoFile('README.md'));
   const testFileRe = /([A-Za-z0-9][A-Za-z0-9_-]*\.test\.js)/g;
 
-  const missing = rows.filter((row) => {
+  const missing = GOAL_SUCCESS_ROWS.filter((row) => {
     const nameRe = new RegExp(`\\b${row}\\b`);
     return !sections.some((sec) => {
       const body = sec.body.join('\n');
