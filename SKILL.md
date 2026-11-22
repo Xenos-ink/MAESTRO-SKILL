@@ -278,7 +278,9 @@ Details: [references/karpathy.md](references/karpathy.md).
 Hooks are installed per project with `maestro -h` (host from `MAESTRO_HOST`, else
 claude-code) or `maestro hooks install --host <id>`; check them with `maestro doctor`.
 Hosts: claude-code, codex, kimi-code, zcode, opencode. Removing hooks is the owner's job
-from their own terminal; the guard denies it inside a session. A host without hooks gets
+from their own terminal; the guard denies it inside a session. Updating MAESTRO is the
+owner's action too: they run `maestro update` from their own terminal; never run it (or
+`maestro link`/`maestro unlink`) in a session. A host without hooks gets
 this doctrine and the CLI only: run `maestro restore` and `maestro archive --reason compact`
 yourself. Host table and limits: [references/hooks.md](references/hooks.md).
 

@@ -16,10 +16,11 @@ for the session directory. A bare or partial `.maestro/` directory never makes a
 | `-d`, `--delegate` | CLI delegation for heavy tasks (this call; bare `maestro -d` records it for the session) |
 | `-h`, `--hooks` | install the project hooks (bare `maestro -h`) |
 | `--help` | usage; `maestro help` prints the same |
+| `--version` | prints `maestro <VERSION>`; `maestro version` prints the same |
 
 Flags come before the command. Order and repetition do not matter: `-d -h`, `-h -d` and
 `-d -d -h` are the same. An unknown flag exits 2 with
-`maestro: unknown flag "<x>". Known: -d, -h, --help`; a cluster such as `-dh` is refused
+`maestro: unknown flag "<x>". Known: -d, -h, --help, --version`; a cluster such as `-dh` is refused
 with the hint "use -d -h". `-h` never means help.
 
 ## Exit codes
@@ -119,6 +120,22 @@ ones. A second run never asks.
 
 Hosts: claude-code, codex, kimi-code, zcode, opencode.
 
+### Install and update
+
+These commands act on the skill folder, the folder that holds the running
+`bin/maestro.js`, never on the current directory. External programs (npm, npx, git) are
+spawned without `shell: true`: on Windows npm and npx run as node plus npm's own
+`npm-cli.js`/`npx-cli.js`, and only a `.cmd` program goes through an explicit
+`cmd.exe /d /s /c` with fixed, quoted arguments. npm honours its own environment
+(`npm_config_prefix`, `npm_config_cache`, ...).
+
+| Command | Does |
+|---|---|
+| `maestro version` | prints `maestro <VERSION>` (the skill folder's `VERSION`); not gated |
+| `maestro link` | runs `npm link` inside the skill folder (a global symlink, so the command always points at the folder), checks that the global package resolves to it and prints the npm bin directory that received the `maestro` shim (`<prefix>` on Windows, `<prefix>/bin` elsewhere); exit 1 if npm fails or the link points elsewhere |
+| `maestro unlink` | `npm unlink -g maestro-skill`: removes the global `maestro` command |
+| `maestro update [--dry-run]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing runs). Five steps, one line each, `step N: <name>: ok, skipped or failed (<detail>)`: 1 update the skill (`git pull --ff-only` in a git checkout; else `npx -y skills update maestro -g -y` when `~/.agents/.skill-lock.json` lists maestro; else failed with the reinstall command); 2 link (as `maestro link`); 3 verify (`bin/maestro.js --help` and `scripts/verify-delegates.js` exit 0); 4 refresh hooks (only when the current project has `.maestro/`: re-runs the updated skill's `hooks install` for each host whose config already has MAESTRO entries, else skipped); 5 report `maestro <old> -> <new>`. A failed step stops the run with exit 1. `--dry-run` prints the steps with `would` and changes nothing |
+
 ## Code words
 
 Gate refusals (exit 3):
@@ -146,7 +163,7 @@ Gate refusals (exit 3):
 | `NOT_DELEGATED` | task accept, task returned | the task never came back from `maestro delegate` (accept), or was not delegated / has no brief naming the report (returned) |
 | `REPORT_INVALID` | task returned | `--report` is not the evidence report the delegate brief named |
 | `AUDIT_NOT_CLEAN` | phase close, executing -> final_audit, audit final, final_audit -> reporting, reporting -> archived | `maestro audit verify` reports an `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding, or could not run |
-| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
+| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory, update | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
 | `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
 | `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |
@@ -193,3 +210,4 @@ Other words:
 | `MAESTRO_RELAY_ROOT` | relay directory override (tests); never honored inside the project; verified against its `UPSTREAM.json` when it has one; recorded as `relay_root_override` and printed by `maestro delegate` |
 | `MAESTRO_DISCOVERED_FIXTURE` | discovery fixture instead of probing PATH (tests) |
 | `MAESTRO_FAULT=archive-write` or `archive-verify` | archive fault injection (tests) |
+| `MAESTRO_NPX` | the npx program `maestro update` runs for the skills-CLI route (default `npx`; tests) |
