@@ -7,6 +7,9 @@
 // This script records {schema, argv, cwd} as JSON to the path in env
 // FAKE_NPX_OUT and exits 0 without touching anything else — the update run
 // then continues to its later steps as if `npx skills update` had succeeded.
+// Setting FAKE_NPX_EXIT=<n> exits with that code instead (tests/uninstall.
+// test.js uses 1 to make `maestro uninstall` step 3 fail) — the argv is still
+// recorded first.
 // House rules (tests/fixtures/README.md): a fixture is a read-only input;
 // the only write goes to FAKE_NPX_OUT, which always lives in a temp dir.
 
@@ -28,3 +31,6 @@ fs.writeFileSync(
     2,
   )}\n`,
 );
+
+const exitCode = Number.parseInt(process.env.FAKE_NPX_EXIT || '0', 10);
+process.exit(Number.isInteger(exitCode) ? exitCode : 0);

@@ -195,6 +195,26 @@ maestro update --dry-run  # print what each step would do; changes nothing
 
 أي خطوة تفشل توقف التشغيل برمز الخروج ١ وتذكر رقم الخطوة. والأمر `maestro unlink` يلغي ربط الخطوة الثانية.
 
+### إلغاء التثبيت
+
+أمر واحد يزيل المهارة وكل ما يتعلق بها. شغّله من طرفيتك أنت (داخل جلسة وكيل يرفض بالرمز `OWNER_TERMINAL_REQUIRED` ولا يغيّر شيئًا)، ويُفضَّل أن تشغّله داخل مشروع:
+
+```bash
+maestro uninstall --dry-run   # print the plan and the steps with "would"; changes nothing
+maestro uninstall             # print the plan, ask for confirmation, then remove
+maestro uninstall --yes       # no question (needed when there is no terminal)
+```
+
+يطبع أولًا الخطة: كل مشروع ستُزال خطافاته وكل مجلد سيُحذف. وبدون `--yes` يطلب التأكيد؛ وإن لم تكن هناك طرفية يرفض بالرمز `CONFIRMATION_REQUIRED` ولا يغيّر شيئًا. ثم ينفّذ خمس خطوات، سطرًا واحدًا لكل خطوة (`step N: <name>: ok|skipped|failed`):
+
+١. الخطافات: يزيل خطافات MAESTRO من كل مشروع سجّله الأمر `maestro hooks install` (في الملف `~/.maestro/projects.json`) وما زال موجودًا، ومن المشروع الحالي أيضًا. أما مدخلات الخطافات الأخرى في تلك الإعدادات فتبقى كما هي.
+٢. فك الربط: مثل `maestro unlink` تمامًا (يزيل الأمر العام `maestro`).
+٣. المهارة: `npx -y skills remove maestro -g -y` إن كانت أداة skills هي التي ثبّتتها؛ وإلا يحذف مجلد المهارة بنفسه، لكن فقط إن كان المجلد يحوي `SKILL.md` فيه `name: maestro` والملف `bin/maestro.js` (وإلا يرفض بالرمز `NOT_A_MAESTRO_FOLDER` قبل أن يغيّر أي شيء). ولا يحذف أبدًا المجلد الرئيسي للمستخدم ولا جذر نظام الملفات.
+٤. الإعدادات: يحذف `~/.maestro` (أي `MAESTRO_HOME`). والخيار `--keep-config` يُبقيه.
+٥. بيانات المشروع: يبقى مجلد `.maestro/` في كل مشروع (الخطط والسجل والأدلة والأرشيفات). والخيار `--project-data` يحذف مجلد `.maestro/` للمشروع الحالي فقط.
+
+أي خطوة تفشل توقف التشغيل برمز الخروج ١ ويذكر السطر الأخير رقم الخطوة (`maestro: uninstall stopped at step N`)؛ والتشغيل الكامل ينتهي بالسطر `maestro: uninstalled`.
+
 ### حل المشكلات
 
 - الرسالة `maestro: command not found`: نفّذ الخطوة الثانية، أو افتح طرفية جديدة حتى يُعاد تحميل مسار النظام. وإن استمرت المشكلة فالمجلد الذي طبعه `maestro link` ليس ضمن مسار النظام: أضِفه إليه.

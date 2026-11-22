@@ -90,6 +90,11 @@ maestro doctor [--json]
 - Install refuses the home directory and a filesystem root.
 - `maestro hooks remove` is denied by the guard inside a session (`HOOK_SELF_REMOVE`): the
   owner runs it from their own terminal.
+- Project registry: every successful install (also bare `maestro -h`) records the project
+  in `<MAESTRO_HOME>/projects.json`, `{"projects": [{"root": "<project root>", "hosts":
+  [...]}]}`, one entry per project and each host once. `maestro hooks remove` drops the
+  host, and the entry when no host is left. `maestro uninstall` reads it to remove the
+  hooks of every recorded project that still exists.
 - `maestro doctor` is read-only: per host one of `installed`, `not-installed`, `broken`,
   `foreign-contaminated`, `backup-pending`, plus the vendored delegate-skills hash status.
 
