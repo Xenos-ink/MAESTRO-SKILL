@@ -93,6 +93,16 @@ function main(argv, env) {
   }
 }
 
+// A host that closes its end of the pipe early must not crash the hook with an
+// unhandled EPIPE (which would replace the verdict's exit code with 1): stop
+// writing and keep out.code. Any other stream error is rethrown.
+function onStreamError(err) {
+  if (err && err.code === 'EPIPE') return;
+  throw err;
+}
+process.stdout.on('error', onStreamError);
+process.stderr.on('error', onStreamError);
+
 let out;
 try {
   out = main(process.argv.slice(2), process.env);
