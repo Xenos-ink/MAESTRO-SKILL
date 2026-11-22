@@ -11,7 +11,8 @@ MAESTRO is an agent skill with a small Node CLI. It makes the main agent of a co
 an orchestrator, architect and reviewer. The main agent never edits product code itself.
 It plans the work, negotiates open decisions with you in `QUESTIONS.md`, and splits the
 work into verifiable phases. It delegates every task: to native subagents by default, or
-to an external coding CLI with `-d`. It accepts a task only on evidence: the real diff,
+to an external coding CLI with `-d`. Without `-d` no external CLI runs at all; with
+the project hooks (`-h`) the guard enforces it. It accepts a task only on evidence: the real diff,
 checks the CLI runs itself, and an independent review.
 
 ## How it works

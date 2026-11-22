@@ -26,6 +26,9 @@
 //   gitTamper   a label when the command rewrites how git reports the tree:
 //               git replace, git config that sets a key, index-hiding flags,
 //               core.fsmonitor/core.hooksPath, GIT_CONFIG* (GIT_TAMPER)
+//   engineRun   the engine or delegate script a command launches (an engine
+//               CLI, a package runner or Start-Process of one, node running a
+//               delegate relay), or null (CLI_DELEGATION_DISABLED without -d)
 //   targets     write targets: path strings as written, or {abs: null, label}
 //               for a write whose files cannot be named (git checkout <ref>)
 // One static maestro invocation (main agent) is not scanned further: its
@@ -604,6 +607,45 @@ function hookEntryNamed(text) {
   return invocationWords(text).commands.some((cmd) => cmd.words.some((w, k) => globNames(cmd.words, k, ['maestro-hook.js', 'maestro-hook'])));
 }
 
+// --- engine CLI launches (CLI_DELEGATION_DISABLED) ------------------------------
+//
+// The five engines of the vendored delegate-skills copy. A launch is the
+// engine program with any argument other than a bare version/help query, the
+// engine through a package runner or Start-Process, or node/bun/deno running
+// a delegate script. The guard denies it while the session has no -d.
+
+const ENGINES = new Set(['claude', 'codex', 'kimi', 'opencode', 'zcode']);
+const INFO_ARGS = new Set(['--version', '-v', '-V', '--help', '-h']);
+const ENGINE_PACKAGE = /^(claude|codex|kimi|opencode|zcode)(?:-|$)/;
+const DELEGATE_SCRIPT = /[\w.-]+-delegate[\\/]+scripts[\\/]|(?:^|[\\/])(?:relay|dispatch)\.mjs$/i;
+const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
+const DLX_RUNNERS = new Set(['pnpm', 'yarn']);
+const SCRIPT_RUNNERS = new Set(['node', 'bun', 'deno']);
+const STARTERS = new Set(['start-process', 'saps', 'start']);
+
+const firstOperand = (args) => args.find((a) => !a.startsWith('-'));
+// `@openai/codex@1.2` -> `codex`; `@anthropic-ai/claude-code` -> `claude-code`.
+const packageName = (spec) => spec.replace(/^@[^/]+\//, '').replace(/@.*$/, '').toLowerCase();
+
+function engineLaunch(name, args) {
+  if (ENGINES.has(name)) return args.every((a) => INFO_ARGS.has(a)) && args.length > 0 ? null : name;
+  if (PACKAGE_RUNNERS.has(name) || (DLX_RUNNERS.has(name) && args[0] === 'dlx')) {
+    const spec = firstOperand(DLX_RUNNERS.has(name) ? args.slice(1) : args);
+    const m = spec && ENGINE_PACKAGE.exec(packageName(spec));
+    return m ? m[1] : null;
+  }
+  if (STARTERS.has(name)) {
+    const i = args.findIndex((a) => /^-f(?:i(?:l(?:e(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?$/i.test(a));
+    const target = i >= 0 ? args[i + 1] : firstOperand(args);
+    return target && ENGINES.has(commandName(target)) ? commandName(target) : null;
+  }
+  if (SCRIPT_RUNNERS.has(name)) {
+    const script = firstOperand(args);
+    return script && DELEGATE_SCRIPT.test(script) ? baseName(script) : null;
+  }
+  return DELEGATE_SCRIPT.test(name) ? name : null;
+}
+
 // --- scan ----------------------------------------------------------------------
 
 function scanCommand(words, ctx, depth, raw) {
@@ -622,6 +664,7 @@ function scanCommand(words, ctx, depth, raw) {
   if (words.length === 0) return;
   const name = commandName(words[0]);
   const args = words.slice(1);
+  ctx.engineRun = ctx.engineRun || engineLaunch(name, args);
   if (name === 'git') ctx.gitTamper = ctx.gitTamper || gitTamper(args);
   if (['export', 'set', 'setx', 'set-item', 'si'].includes(name) && args.some((a) => /^(?:env:)?GIT_CONFIG/i.test(a))) {
     ctx.gitTamper = ctx.gitTamper || `${name} GIT_CONFIG*`;
@@ -656,14 +699,20 @@ function scanText(text, ctx, depth, raw) {
   for (const words of commands) scanCommand(words, ctx, depth, raw);
 }
 
-const result = (ctx) => ({ selfRemove: ctx.selfRemove, hookEntry: ctx.hookEntry, gitTamper: ctx.gitTamper, targets: ctx.targets });
+const result = (ctx) => ({
+  selfRemove: ctx.selfRemove,
+  hookEntry: ctx.hookEntry,
+  gitTamper: ctx.gitTamper,
+  engineRun: ctx.engineRun,
+  targets: ctx.targets,
+});
 
 // `raw` adds the raw pass and the main-agent rules (the guard asks for it for
 // the main agent): the dynamic-maestro and hook-entry checks, and the
 // exemption of ONE static maestro invocation, whose quoted argument values
 // are data (a --reason holding `>` or `;` is not a redirect or a chain).
 function scanShell(command, { raw = false } = {}) {
-  const ctx = { main: raw, selfRemove: false, hookEntry: false, gitTamper: null, applyPatch: false, targets: [] };
+  const ctx = { main: raw, selfRemove: false, hookEntry: false, gitTamper: null, engineRun: null, applyPatch: false, targets: [] };
   if (raw) {
     const lone = staticMaestro(command);
     if (lone) {

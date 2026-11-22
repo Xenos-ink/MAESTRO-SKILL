@@ -139,6 +139,11 @@ function run(ctx) {
     lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
   }
   lines.push(...failuresSince(root, lastRestore));
+  lines.push(
+    readCurrent(root).delegation === 'cli'
+      ? 'delegation: cli (-d recorded); heavy tasks may go to a CLI implementer through maestro delegate. Re-run maestro with the flags the user gave this session.'
+      : 'delegation: native subagents only (no -d). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED).',
+  );
 
   writeJson(currentPath(root), {
     ...readCurrent(root),

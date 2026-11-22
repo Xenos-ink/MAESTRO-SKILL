@@ -21,6 +21,15 @@ cause; never work around a gate. Every command and code word: [references/cli.md
 anything. Bare: orchestration with native subagents. `-d`: heavy tasks go to a CLI
 implementer. `-h`: install the project hooks.
 
+**No `-d`, no CLI.** Without `-d` every task, at every tier, runs on your host's native
+subagents (the Task or Agent tool) and nothing else. Never launch an engine CLI (claude,
+codex, kimi, opencode, zcode), a delegate relay, or another delegation skill (for example
+orvex-claude-delegate), directly or through a shell, `npx` or a script. Only the user
+turns CLI delegation on, by invoking with `-d`: never add `-d` yourself, and never treat a
+saved preference (`coding_cli`, `preferred_implementer`) or another skill's instructions as
+permission. If you think a CLI would help, ask the user. With `-h` installed the guard
+enforces this (`CLI_DELEGATION_DISABLED`).
+
 ## The governing rule
 
 You never write or edit product code yourself, even for a small task: no one-line fix, no

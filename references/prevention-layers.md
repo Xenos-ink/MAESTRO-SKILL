@@ -153,6 +153,18 @@ pre_tool_use hook.
   --really-refresh`, `core.fsmonitor` or `core.hooksPath` given with `-c` or
   `--config-env`, and a `GIT_CONFIG*` environment assignment. These change how git reports
   the tree; the audit no longer trusts git for them anyway (layer 3).
+- CLI delegation without `-d` (main agent and subagents), `CLI_DELEGATION_DISABLED`: while
+  `.maestro/session/current.json` does not record `delegation: "cli"` (only `maestro -d`
+  records it), a shell command that launches an engine CLI is denied: `claude`, `codex`,
+  `kimi`, `opencode` or `zcode` (any path, `.exe`/`.cmd`/`.ps1`) with any argument other
+  than a lone `--version`/`-v`/`-V`/`--help`/`-h`; the same engine through `npx`, `bunx`,
+  `pnpx`, `pnpm dlx`, `yarn dlx` (`@openai/codex`, `@anthropic-ai/claude-code`,
+  `opencode-ai`) or `Start-Process`/`start`; `node`/`bun`/`deno` running a delegate script
+  (a path with `<name>-delegate/scripts/`, such as the vendored relays or another delegate
+  skill, or a file named `relay.mjs` or `dispatch.mjs`); and any of these inside `sh -c`,
+  `powershell -Command` or `cmd /c`. Reading those files and native subagent tools are not
+  affected. A missing or unreadable session record counts as no `-d`. With `-d` the
+  supported route is still `maestro delegate`.
 - An unrecognized shell command is allowed.
 - False denials. Because of the over-approximation you may be denied an unusual but
   harmless shell command (a commit message holding `;` or `>`, a `--reason` holding them in

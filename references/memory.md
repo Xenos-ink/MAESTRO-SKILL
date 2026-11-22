@@ -34,7 +34,7 @@ Use these names so every session finds them.
 | Type | Key | Example value |
 |---|---|---|
 | User Preferences | `preferred_implementer` | `codex` |
-| User Preferences | `coding_cli` | `codex` (all coding through this CLI with `-d`) |
+| User Preferences | `coding_cli` | `codex` (the engine used when the session has `-d`; it never turns `-d` on) |
 | User Preferences | `default_subagent` | `economical` |
 | User Preferences | `required_mcp` | `<mcp-name>,<mcp-name>` (comma-separated) |
 | User Preferences | `research_subagent` | `economical` |
