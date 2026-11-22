@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-11-22
+
+Piping: the `maestro` command and the hook entry point survive readers that
+close the pipe early.
+
+### Fixed
+
+- Piping `maestro` output into a reader that closes early (`maestro | head -1`,
+  PowerShell `| Select-Object -First 1`) no longer crashes with an unhandled
+  EPIPE error and a stack trace; the command stops writing and exits with its
+  own exit code. The hook entry point got the same handling, so a host closing
+  the pipe early cannot replace a hook verdict's exit code.
+
 ## [0.3.0] - 2026-11-22
 
 Uninstall: remove MAESTRO from every project and the machine in one
