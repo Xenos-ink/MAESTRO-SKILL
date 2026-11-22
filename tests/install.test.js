@@ -654,9 +654,12 @@ test('doctor never writes (mtime and bytes unchanged) and reports each state', (
     const res = runCli(['doctor', '--json'], { cwd: proj, env });
     assert.strictEqual(res.status, 0, `doctor --json failed: ${res.stderr}`);
     const report = JSON.parse(res.stdout);
-    assert.ok(Array.isArray(report), 'doctor --json prints a JSON array of per-host facts');
+    assert.ok(report && typeof report === 'object', 'doctor --json prints a JSON object');
+    assert.ok(Array.isArray(report.hosts), 'doctor --json carries a hosts array of per-host facts');
+    assert.ok(report.command && typeof report.command === 'object', 'doctor --json carries a command object');
+    assert.strictEqual(typeof report.command.state, 'string', 'the command object reports a state');
     const states = {};
-    for (const entry of report) {
+    for (const entry of report.hosts) {
       assert.ok(entry && typeof entry === 'object', 'each doctor entry is an object');
       assert.strictEqual(typeof entry.host, 'string', 'each doctor entry names its host');
       assert.strictEqual(typeof entry.state, 'string', 'each doctor entry reports a state');
