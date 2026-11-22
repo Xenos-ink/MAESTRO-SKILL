@@ -26,6 +26,13 @@ flag: without `-d` every tier runs on a native subagent; with `-d` only the heav
 to a CLI implementer. Light and specialized never go to a CLI. Never mix the two choices:
 do not pick a CLI because a task is hard, and do not pick a tier because a CLI is available.
 
+Without `-d` no CLI runs at all: not through `maestro delegate`, not by launching an engine
+(claude, codex, kimi, opencode, zcode) or a relay yourself, and not through another
+delegation skill. Only the user enables `-d`; a saved preference such as `coding_cli`
+chooses the engine for when `-d` is on and never turns it on. With hooks installed the
+guard denies such a launch with `CLI_DELEGATION_DISABLED`
+([prevention-layers.md](prevention-layers.md)).
+
 Choosing a CLI engine is also separate from its permissions. The wizard records which
 engines are installed and the default one; the read-only class of each engine comes from
 the matrix below and never from the user's choice.

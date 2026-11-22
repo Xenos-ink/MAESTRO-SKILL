@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-11-22
+
+Without `-d`, no external engine CLI runs.
+
+### Fixed
+
+- A session started with `-h` but without `-d` could still delegate to
+  an external engine: SKILL.md only said heavy work goes to a CLI "with
+  -d", and the guard did not watch engine launches. The guard now denies,
+  with `CLI_DELEGATION_DISABLED`, any shell command of the main agent or
+  a subagent that launches claude, codex, kimi, opencode or zcode
+  (directly, through npx/bunx/pnpm dlx/yarn dlx or Start-Process), or a
+  delegate relay script, while the session has no `-d`.
+
+### Changed
+
+- SKILL.md and references/delegation-tiers.md state the rule outright:
+  without `-d` every task runs on native subagents; only the user turns
+  `-d` on, and a saved preference such as `coding_cli` never does.
+- The session-start context names the delegation mode.
+
 ## [0.3.2] - 2026-11-22
 
 Windows: the `maestro` command runs again instead of opening in an

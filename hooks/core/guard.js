@@ -34,6 +34,11 @@
 //   caller). Subagents and executors share the product-write rule
 //   (productWriteAllowed): lifecycle executing AND a phase in_progress (for
 //   an executor, the phase of its run), else PLAN_NOT_APPROVED.
+//   While the session record has no -d (delegation is not "cli"), a shell
+//   command of the main agent or a subagent that launches an engine CLI
+//   (claude, codex, kimi, opencode, zcode, directly or through a package
+//   runner or Start-Process) or a delegate relay script is denied
+//   (CLI_DELEGATION_DISABLED).
 //   Owner escape MAESTRO_ALLOW_MAIN_WRITE=1 lifts MAIN_AGENT_PRODUCT_WRITE only.
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
 // escape is appended to <root>/.maestro/audit/guard.log by the caller when
@@ -48,6 +53,7 @@ const state = require('../../lib/core/state.js');
 const { readActiveRuns } = require('../../lib/core/audit.js');
 const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell } = require('./guard-shell.js');
+const { delegationEnabled } = require('../../lib/commands/session.js');
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
@@ -96,7 +102,7 @@ function writeTargets(tool, input, cwd) {
 // Heuristic write targets of a shell command (guard-shell.js); `raw` adds
 // the raw-text pass (main agent).
 function shellTargets(command, cwd, raw) {
-  const { selfRemove, hookEntry, gitTamper, targets } = scanShell(command, { raw });
+  const { selfRemove, hookEntry, gitTamper, engineRun, targets } = scanShell(command, { raw });
   const out = [];
   const seen = new Set(); // both passes and dual rules report a target more than once
   for (const t of targets) {
@@ -108,7 +114,7 @@ function shellTargets(command, cwd, raw) {
       out.push({ abs: path.resolve(cwd, t), label: t });
     }
   }
-  return { selfRemove, hookEntry, gitTamper, targets: out };
+  return { selfRemove, hookEntry, gitTamper, engineRun, targets: out };
 }
 
 // A command array (Codex argv) as one shell line: an element holding
@@ -144,7 +150,7 @@ function collectTargets(payload, root, { raw = false } = {}) {
     if (command === null) throw new Error(`${tool}: tool_input has no command`);
     return { shell: true, ...shellTargets(command, cwd, raw) };
   }
-  return { shell: false, selfRemove: false, hookEntry: false, gitTamper: null, targets: writeTargets(tool, input, cwd) };
+  return { shell: false, selfRemove: false, hookEntry: false, gitTamper: null, engineRun: null, targets: writeTargets(tool, input, cwd) };
 }
 
 // True when `abs` (resolved with fs.realpathSync.native) is an existing file
@@ -227,7 +233,7 @@ function evaluate(payload, root, env = process.env) {
 
 function judge(payload, root, env, actor) {
   const main = actor.kind === 'main';
-  const { shell, selfRemove, hookEntry, gitTamper, targets } = collectTargets(payload, root, { raw: main });
+  const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
   if (main && hookEntry) {
     return deny(
       'HOOK_ENTRY_INVOKED',
@@ -246,6 +252,13 @@ function judge(payload, root, env, actor) {
     return deny(
       'GIT_TAMPER',
       `${gitTamper} changes how git reports the working tree (replace refs, config, index flags, fsmonitor, hooks path); the owner runs it from their own terminal.`,
+      [],
+    );
+  }
+  if (engineRun && actor.kind !== 'executor' && !delegationEnabled(root)) {
+    return deny(
+      'CLI_DELEGATION_DISABLED',
+      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on, by starting the session with \`maestro -d\`; a saved preference such as coding_cli does not.`,
       [],
     );
   }
