@@ -251,6 +251,38 @@ It runs five steps and prints one line per step (`step N: <name>: ok|skipped|fai
 A failed step stops the run with exit 1 and names the step. `maestro unlink` undoes the
 link of step 2.
 
+### Uninstall
+
+One command removes the skill and everything related to it. Run it from your own terminal
+(inside an agent session it refuses with `OWNER_TERMINAL_REQUIRED` and changes nothing),
+preferably inside a project:
+
+```bash
+maestro uninstall --dry-run   # print the plan and the steps with "would"; changes nothing
+maestro uninstall             # print the plan, ask for confirmation, then remove
+maestro uninstall --yes       # no question (needed when there is no terminal)
+```
+
+It first prints the plan: every project whose hooks it removes and every folder it
+deletes. Without `--yes` it asks for confirmation; with no terminal it refuses with
+`CONFIRMATION_REQUIRED` and changes nothing. Then it runs five steps, one line each
+(`step N: <name>: ok|skipped|failed`):
+
+1. Hooks: removes the MAESTRO hooks of every project `maestro hooks install` recorded
+   (in `~/.maestro/projects.json`) that still exists, plus the current project. Other
+   hook entries in those configs stay.
+2. Unlink: the same as `maestro unlink` (removes the global `maestro` command).
+3. Skill: `npx -y skills remove maestro -g -y` if the skills CLI installed it; otherwise
+   it deletes the skill folder itself, but only if that folder holds `SKILL.md` with
+   `name: maestro` and `bin/maestro.js` (else it refuses with `NOT_A_MAESTRO_FOLDER`
+   before changing anything). It never deletes the home directory or a filesystem root.
+4. Config: deletes `~/.maestro` (`MAESTRO_HOME`). `--keep-config` keeps it.
+5. Project data: each project's `.maestro/` (plans, history, evidence, archives) is kept.
+   `--project-data` deletes the current project's `.maestro/` only.
+
+A failed step stops the run with exit 1 and the last line names the step
+(`maestro: uninstall stopped at step N`); a full run ends with `maestro: uninstalled`.
+
 ### Troubleshooting
 
 - `maestro: command not found`: run step 2, or open a new terminal so PATH is reloaded. If
