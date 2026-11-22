@@ -13,31 +13,119 @@ checks the CLI runs itself, and an independent review.
 
 ## How it works
 
-Every step is a gate. The CLI refuses to skip one.
+Every step is a gate. The CLI refuses to skip one. The four diagrams below show what a
+command does, the lifecycle, one task, and the hooks.
 
-1. Goal: the agent writes the goal, the constraints and testable success criteria.
-2. Plan: light subagents analyze the repository; the agent writes `PLAN.md` and one file
-   per phase.
-3. Questions: decisions that need you go into `QUESTIONS.md`, each with a reason, three
-   options with pros and cons, and a slot for your own answer.
-4. Approval: you answer, the plan is revised, and you approve it in your own words.
-5. Frozen plan: the plan and the phase files are hashed; no new phase after this.
-6. Phases: a phase starts only when its acceptance tests already exist on disk.
-7. Delegate: each atomic task goes to an executor under a 9-field contract.
-8. Review on evidence: the CLI stores the real diff and runs the verification commands
-   itself; an independent reviewer (not the implementer) writes a report.
-9. Phase close: needs every task accepted, verification run by the CLI, and a clean
-   `maestro audit verify`.
-10. Final audit: an independent reviewer audits the whole result.
-11. Report: the agent writes `FINAL-REPORT.md`.
-12. Archive: the session is archived and the archive is verified.
+### What a command does
 
-Every state change is one hash-chained line in `.maestro/project/history.jsonl`. Details:
+```mermaid
+flowchart TD
+  a1["maestro [-d] [-h]"] --> a2{"wizard done?"}
+  a2 -->|"no, in a terminal"| a3["ask once for the default CLI"]
+  a2 -->|"no, no terminal"| a4["exit 1, print the two headless commands"]
+  a2 -->|"yes"| a5{"project initialized?"}
+  a3 --> a5
+  a5 -->|"yes"| a6["record the session: native, or cli with -d"]
+  a5 -->|"no"| a7{"-h given?"}
+  a6 --> a7
+  a7 -->|"yes"| a8["install the project hooks for the host"]
+  a7 -->|"no"| a9["print status and the next allowed step"]
+  a8 --> a9
+```
+
+Bare `maestro` runs three steps in a fixed order: the wizard check, the session record,
+then the hooks. The session record goes to `.maestro/session/current.json` and is written
+only in an initialized project. Without a terminal the wizard stops the run, so `-h`
+installs nothing until the wizard is done. The status shows the root, the state, the plan
+status, the next allowed states and the default CLI.
+
+### Lifecycle and gates
+
+```mermaid
+flowchart TD
+  s0["initialized"] -->|"GOAL.md not empty"| s1["goal_defined"]
+  s1 --> s2["analyzing"]
+  s2 --> s3["planning"]
+  s3 -->|"PLAN.md + valid QUESTIONS.md"| s4["questions_open"]
+  s4 --> s5["discussing"]
+  s4 -.->|"revise the plan"| s3
+  s5 -.->|"reopen questions"| s4
+  s5 -->|"0 open questions, plan approve"| s6["plan_approved"]
+  s6 -.->|"re-plan"| s3
+  s6 -->|"plan freeze"| s7["plan_frozen"]
+  s7 -->|"a phase with acceptance tests"| s8["executing"]
+  s8 -->|"all phases accepted + clean audit"| s9["final_audit"]
+  s9 -.->|"fix findings, plan unchanged"| s8
+  s9 -->|"audit final, 0 critical + clean audit"| s10["reporting"]
+  s10 -->|"FINAL-REPORT.md + clean audit"| s11["archived"]
+```
+
+The agent writes the goal, the constraints and testable success criteria; light subagents
+analyze the repository; the agent writes `PLAN.md` and one file per phase. Decisions that
+need you go into `QUESTIONS.md`, each with a reason, three options with pros and cons, and
+a slot for your own answer. You answer, the plan is revised, and you approve it in your
+own words; the freeze then hashes the plan and the phase files, and no phase can be added
+after it. Every non-terminal state can also go to `suspended` and back. Every state change
+is one hash-chained line in `.maestro/project/history.jsonl`. Details:
 [references/lifecycle.md](references/lifecycle.md).
+
+### One task, from contract to acceptance
+
+```mermaid
+flowchart TD
+  c1["phase start: acceptance tests already on disk"] --> c2["task add: 9-field contract"]
+  c2 --> c3["maestro delegate --tier light, specialized or heavy"]
+  c3 -->|"light or specialized"| c4["native subagent"]
+  c3 -->|"heavy"| c5["native subagent, or with -d a CLI implementer through the vendored relay: claude, codex, kimi, opencode, zcode"]
+  c4 --> c6["executor writes, evidence stored under .maestro/evidence"]
+  c5 --> c6
+  c6 --> c7["task returned"]
+  c7 --> c8["review diff"]
+  c8 --> c9["review verify, run by maestro"]
+  c9 --> c10["review independent, reviewer is not the implementer"]
+  c10 --> c11{"accept?"}
+  c11 -->|"yes"| c12["task accept"]
+  c11 -->|"no"| c13["task rework"]
+  c13 --> c3
+  c12 --> c14["phase evidence"]
+  c14 --> c15["phase close"]
+```
+
+Each atomic task goes to an executor under a 9-field contract. A native task comes back
+with `maestro task returned`; a CLI run is marked returned when the relay finishes. The
+CLI stores the real diff and runs the verification commands itself; an independent
+reviewer, not the implementer, writes a report. A phase closes only when every task is
+accepted, the verification run by the CLI is recorded, and `maestro audit verify` is
+clean. At the end an independent reviewer audits the whole result, the agent writes
+`FINAL-REPORT.md`, and the session is archived and the archive is verified.
+
+### Hooks in a session
+
+```mermaid
+flowchart TD
+  h1["SessionStart"] --> h1a["restore from the newest verified archive, or inject status and next action"]
+  h2["PreToolUse"] --> h2a{"who writes, and where?"}
+  h2a -->|"main agent, product code"| h2b["deny"]
+  h2a -->|"main agent, .maestro notes"| h2c["allow"]
+  h2a -->|"executor or subagent"| h2d{"executing, with a phase in progress?"}
+  h2d -->|"yes"| h2e["allow"]
+  h2d -->|"no"| h2f["deny"]
+  h3["PostToolUse"] --> h3a["one attribution line in .maestro/audit/changes.jsonl"]
+  h4["PreCompact, on ZCode at Stop"] --> h4a["write the archive and verify its hash"]
+  h5["SessionEnd"] --> h5a["final checkpoint"]
+```
+
+The guard runs before every write or shell tool call and logs each deny to
+`.maestro/audit/guard.log`. A few CLI-owned files under `.maestro/`, such as the state
+file, are denied to every actor. The audit lines let `maestro audit verify` name every
+changed file that no executor accounts for. Stop also writes a rolling checkpoint; ZCode
+has no PreCompact and no SessionEnd, and OpenCode gets guard and audit only. Hook events
+per host: [references/hooks.md](references/hooks.md).
 
 ## Requirements
 
-- Node.js 18 or later. The CLI has no dependencies.
+- Node.js 18 or later. The CLI has no dependencies. `npx`, used by the first install
+  method, comes with npm.
 - git. The audit gate needs it: in a project without git, `maestro audit verify` cannot
   pass, so a phase cannot close.
 - Optional, for `-d`: one or more of the coding CLIs `claude`, `codex`, `kimi`, `opencode`,
@@ -46,38 +134,56 @@ Every state change is one hash-chained line in `.maestro/project/history.jsonl`.
 
 ## Install
 
-Clone the repository into your host's skills directory, in a folder named `maestro`.
+### With npx (recommended)
 
-Claude Code, all projects (macOS, Linux, Git Bash):
+The `skills` CLI copies the whole skill folder,
+named `maestro`, into your host's skills directory. It is the same way
+[delegate-skills](https://github.com/amElnagdy/delegate-skills) installs.
 
 ```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+# all projects (user level)
+npx skills add Xenos-ink/MAESTRO-SKILL -g
+
+# one project (run in the project root)
+npx skills add Xenos-ink/MAESTRO-SKILL
+
+# a specific host, for example Claude Code
+npx skills add Xenos-ink/MAESTRO-SKILL -a claude-code
+
+# preview: list the skills in the repository without installing
+npx skills add Xenos-ink/MAESTRO-SKILL --list
 ```
 
-Claude Code, all projects (Windows PowerShell):
+Run `npx skills add --help` for the agent names the skills CLI supports. The preview finds
+one skill, `maestro`. For Claude Code, a one-project install lands in
+`.claude/skills/maestro`.
+
+### Manual install
+
+Clone the repository into your host's skills directory, in a folder named `maestro`:
+
+```bash
+# Claude Code, all projects (macOS, Linux, Git Bash)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+# Claude Code, one project (run in the project root)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
+# Kimi Code
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
+```
 
 ```powershell
+# Claude Code, all projects (Windows PowerShell)
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
-```
-
-Claude Code, one project (run in the project root):
-
-```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
-```
-
-Kimi Code keeps skills in `~/.kimi-code/skills/`:
-
-```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
 ```
 
 Codex, OpenCode, ZCode: clone into the host's skills directory if it has one. Otherwise
 tell the agent to read `SKILL.md` from the folder you cloned. These hosts were not
 live-tested.
 
-Then run the tests in the skill folder (here the Claude Code one). There is nothing to
-install first.
+### After installing
+
+Run the tests in the skill folder (here the Claude Code user-level one). There is nothing
+to install first.
 
 ```bash
 cd ~/.claude/skills/maestro
@@ -91,8 +197,8 @@ npm link
 ```
 
 Without it, call the CLI as `node <skill folder>/bin/maestro.js`. The skill accepts both.
-The installed hooks call the skill folder by its absolute path, so run `maestro -h` again
-if you move the folder.
+The installed hooks call the skill folder by its absolute path, so after you move or
+reinstall the folder, run `maestro -h` again in each project.
 
 ## Quick start
 
@@ -170,6 +276,49 @@ refused with a clear message. Every command: [references/cli.md](references/cli.
 
 Full list: [references/prevention-layers.md](references/prevention-layers.md) and
 [references/integrity-limits.md](references/integrity-limits.md).
+
+## Project structure
+
+The repository:
+
+```text
+MAESTRO-SKILL/
+├── SKILL.md            the doctrine the agent reads: roles, rules, lifecycle
+├── references/         detailed doctrine, one topic per file
+├── templates/          PLAN, PHASE, QUESTIONS, CONTRACT, PHASE-REPORT, FINAL-REPORT
+├── bin/maestro.js      the CLI entry point
+├── lib/cli/            flag parser, command registry, setup wizard
+├── lib/core/           state machine, gates, history chain, phases, review, audit, archive
+├── lib/commands/       one file per maestro command
+├── lib/delegation/     tiers, engine matrix, CLI discovery and dispatch
+├── hooks/core/         the single hook entry, the guard, one handler per event
+├── hooks/adapters/     one README per host
+├── hooks/install.js    writes the project hook config for a host
+├── hooks/doctor.js     reports the hook state for every host
+├── delegates/          vendored delegate-skills v0.5.0, hash-verified: do not edit
+├── scripts/            run-tests.js runs the suite; verify-delegates.js checks delegates/
+├── tests/              the test suite; tests/live/ holds the live-run records
+├── package.json        bin entry and npm test; no dependencies
+├── CHANGELOG.md        release notes
+└── VERSION             the version number
+```
+
+What `maestro init` creates in your project:
+
+```text
+.maestro/
+├── project/    state.json and history.jsonl; later GOAL.md, PLAN.md, QUESTIONS.md,
+│               phases/, phases.json, decisions.jsonl, memory.json, FINAL-REPORT.md
+├── session/    the current session record and session memory
+├── evidence/   briefs, contracts, diffs, verification logs and reports, per task
+├── archive/    verified session archives used for restore
+├── audit/      attribution lines, the guard log, the init snapshot
+└── host/       hook install records and the backup of the original host config
+```
+
+`maestro init` writes only `state.json`, `history.jsonl` and the audit snapshot; the
+other files appear as the lifecycle runs. It also lists the private `.maestro` folders in
+`.git/info/exclude`.
 
 ## Tests
 

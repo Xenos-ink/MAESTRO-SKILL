@@ -8,71 +8,143 @@
 
 ## كيف يعمل
 
-كل خطوة بوابة، والأداة ترفض تخطي أي بوابة.
+كل خطوة بوابة، والأداة ترفض تخطي أي بوابة. المخططات الأربعة التالية تبيّن ما يفعله الأمر، ودورة الحياة، ومسار مهمة واحدة، والخطافات.
 
-١. الهدف: يكتب الوكيل الهدف والقيود ومعايير نجاح قابلة للاختبار.
+### ما يفعله الأمر
 
-٢. الخطة: يحلل وكلاء فرعيون خفيفون المستودع، ثم يكتب الوكيل ملف `PLAN.md` وملفًا لكل مرحلة.
+```mermaid
+flowchart TD
+  a1["maestro [-d] [-h]"] --> a2{"wizard done?"}
+  a2 -->|"no, in a terminal"| a3["ask once for the default CLI"]
+  a2 -->|"no, no terminal"| a4["exit 1, print the two headless commands"]
+  a2 -->|"yes"| a5{"project initialized?"}
+  a3 --> a5
+  a5 -->|"yes"| a6["record the session: native, or cli with -d"]
+  a5 -->|"no"| a7{"-h given?"}
+  a6 --> a7
+  a7 -->|"yes"| a8["install the project hooks for the host"]
+  a7 -->|"no"| a9["print status and the next allowed step"]
+  a8 --> a9
+```
 
-٣. الأسئلة: القرارات التي تحتاجك تُكتب في `QUESTIONS.md`، ولكل سؤال سبب وثلاثة خيارات بمزاياها وعيوبها وخانة لإجابتك الخاصة.
+الأمر `maestro` وحده ينفّذ ثلاث خطوات بترتيب ثابت: فحص معالج الإعداد، ثم تسجيل الجلسة، ثم الخطافات. سجل الجلسة يُكتب في `.maestro/session/current.json`، ولا يُكتب إلا في مشروع مهيّأ. وبدون طرفية يوقف المعالج التشغيل، فلا يثبّت العلم `-h` شيئًا قبل إتمام المعالج. وتعرض الحالة الجذر، والحالة الحالية، وحالة الخطة، والحالات التالية المسموحة، والأداة الافتراضية.
 
-٤. الاعتماد: تجيب أنت، وتُعدَّل الخطة، ثم تعتمدها بكلماتك.
+### دورة الحياة والبوابات
 
-٥. تجميد الخطة: تُحفظ بصمات الخطة وملفات المراحل، ولا تُضاف مرحلة بعد ذلك.
+```mermaid
+flowchart TD
+  s0["initialized"] -->|"GOAL.md not empty"| s1["goal_defined"]
+  s1 --> s2["analyzing"]
+  s2 --> s3["planning"]
+  s3 -->|"PLAN.md + valid QUESTIONS.md"| s4["questions_open"]
+  s4 --> s5["discussing"]
+  s4 -.->|"revise the plan"| s3
+  s5 -.->|"reopen questions"| s4
+  s5 -->|"0 open questions, plan approve"| s6["plan_approved"]
+  s6 -.->|"re-plan"| s3
+  s6 -->|"plan freeze"| s7["plan_frozen"]
+  s7 -->|"a phase with acceptance tests"| s8["executing"]
+  s8 -->|"all phases accepted + clean audit"| s9["final_audit"]
+  s9 -.->|"fix findings, plan unchanged"| s8
+  s9 -->|"audit final, 0 critical + clean audit"| s10["reporting"]
+  s10 -->|"FINAL-REPORT.md + clean audit"| s11["archived"]
+```
 
-٦. المراحل: لا تبدأ مرحلة إلا إذا كانت اختبارات قبولها موجودة على القرص مسبقًا.
+يكتب الوكيل الهدف والقيود ومعايير نجاح قابلة للاختبار، ثم يحلل وكلاء فرعيون خفيفون المستودع، ثم يكتب الوكيل ملف `PLAN.md` وملفًا لكل مرحلة. القرارات التي تحتاجك تُكتب في `QUESTIONS.md`، ولكل سؤال سبب وثلاثة خيارات بمزاياها وعيوبها وخانة لإجابتك الخاصة. تجيب أنت، وتُعدَّل الخطة، ثم تعتمدها بكلماتك، وبعدها يحفظ التجميد بصمات الخطة وملفات المراحل، ولا تُضاف مرحلة بعده. ويمكن لكل حالة غير نهائية أن تنتقل إلى `suspended` ثم تعود إليها. وكل تغيير في الحالة يضيف سطرًا واحدًا مسلسلًا بالبصمات إلى السجل `.maestro/project/history.jsonl`. التفاصيل في [references/lifecycle.md](references/lifecycle.md).
 
-٧. التفويض: كل مهمة صغيرة تذهب إلى منفّذ بعقد من تسعة حقول.
+### مهمة واحدة من العقد إلى القبول
 
-٨. المراجعة بالدليل: تحفظ الأداة الفرق الفعلي وتشغّل أوامر التحقق بنفسها، ويكتب مراجع مستقل (غير المنفّذ) تقريره.
+```mermaid
+flowchart TD
+  c1["phase start: acceptance tests already on disk"] --> c2["task add: 9-field contract"]
+  c2 --> c3["maestro delegate --tier light, specialized or heavy"]
+  c3 -->|"light or specialized"| c4["native subagent"]
+  c3 -->|"heavy"| c5["native subagent, or with -d a CLI implementer through the vendored relay: claude, codex, kimi, opencode, zcode"]
+  c4 --> c6["executor writes, evidence stored under .maestro/evidence"]
+  c5 --> c6
+  c6 --> c7["task returned"]
+  c7 --> c8["review diff"]
+  c8 --> c9["review verify, run by maestro"]
+  c9 --> c10["review independent, reviewer is not the implementer"]
+  c10 --> c11{"accept?"}
+  c11 -->|"yes"| c12["task accept"]
+  c11 -->|"no"| c13["task rework"]
+  c13 --> c3
+  c12 --> c14["phase evidence"]
+  c14 --> c15["phase close"]
+```
 
-٩. إغلاق المرحلة: يحتاج قبول كل المهام، وتحققًا تشغّله الأداة، ونتيجة نظيفة من `maestro audit verify`.
+كل مهمة صغيرة تذهب إلى منفّذ بعقد من تسعة حقول. المهمة الأصلية تعود بالأمر `maestro task returned`، وتشغيل أداة سطر الأوامر يُعلَّم عائدًا عند انتهاء وسيط التشغيل. تحفظ الأداة الفرق الفعلي وتشغّل أوامر التحقق بنفسها، ويكتب مراجع مستقل (غير المنفّذ) تقريره. ولا تُغلق المرحلة إلا بقبول كل المهام، وتسجيل تحقق تشغّله الأداة، ونتيجة نظيفة من `maestro audit verify`. وفي النهاية يدقق مراجع مستقل النتيجة كاملة، ويكتب الوكيل ملف `FINAL-REPORT.md`، ثم تُؤرشف الجلسة ويُتحقق من الأرشيف.
 
-١٠. التدقيق النهائي: يدقق مراجع مستقل النتيجة كاملة.
+### الخطافات أثناء الجلسة
 
-١١. التقرير: يكتب الوكيل ملف `FINAL-REPORT.md`.
+```mermaid
+flowchart TD
+  h1["SessionStart"] --> h1a["restore from the newest verified archive, or inject status and next action"]
+  h2["PreToolUse"] --> h2a{"who writes, and where?"}
+  h2a -->|"main agent, product code"| h2b["deny"]
+  h2a -->|"main agent, .maestro notes"| h2c["allow"]
+  h2a -->|"executor or subagent"| h2d{"executing, with a phase in progress?"}
+  h2d -->|"yes"| h2e["allow"]
+  h2d -->|"no"| h2f["deny"]
+  h3["PostToolUse"] --> h3a["one attribution line in .maestro/audit/changes.jsonl"]
+  h4["PreCompact, on ZCode at Stop"] --> h4a["write the archive and verify its hash"]
+  h5["SessionEnd"] --> h5a["final checkpoint"]
+```
 
-١٢. الأرشفة: تُؤرشف الجلسة ويُتحقق من الأرشيف.
-
-كل تغيير في الحالة يضيف سطرًا واحدًا مسلسلًا بالبصمات إلى سجل التاريخ. التفاصيل في [references/lifecycle.md](references/lifecycle.md).
+تعمل الحماية قبل كل استدعاء لأداة كتابة أو أداة أوامر، وتسجل كل منع في `.maestro/audit/guard.log`. وبعض الملفات التي تملكها الأداة داخل `.maestro/`، مثل ملف الحالة، ممنوعة على الجميع. وتسمح أسطر التدقيق للأمر `maestro audit verify` بتسمية كل ملف تغيّر ولا يُنسب إلى منفّذ. وخطاف التوقف يكتب أيضًا نقطة حفظ دورية. وبيئة ZCode لا تملك خطاف ما قبل الضغط ولا خطاف نهاية الجلسة، وبيئة OpenCode تحصل على الحماية والتدقيق فقط. أحداث الخطافات لكل بيئة في [references/hooks.md](references/hooks.md).
 
 ## المتطلبات
 
-- Node.js بالإصدار ١٨ أو أحدث. الأداة لا تحتاج أي اعتماديات.
+- Node.js بالإصدار ١٨ أو أحدث. الأداة لا تحتاج أي اعتماديات. والأمر `npx` المستخدم في طريقة التثبيت الأولى يأتي مع npm.
 - git. بوابة التدقيق تحتاجه: في مشروع بلا git لا يمكن أن ينجح أمر التدقيق، فلا يمكن إغلاق أي مرحلة.
 - اختياري، للعلم `-d`: أداة أو أكثر من أدوات البرمجة التالية: `claude` و `codex` و `kimi` و `opencode` و `zcode`. هذه هي المحركات المدعومة وحدها، وهي مأخوذة من النسخة المضمّنة من مستودع delegate-skills بالإصدار v0.5.0.
 
 ## التثبيت
 
-استنسخ المستودع داخل مجلد المهارات في بيئتك، في مجلد اسمه `maestro`.
+### عبر npx (الطريقة الموصى بها)
 
-في Claude Code لكل المشاريع (ماك ولينكس و Git Bash):
+أداة `skills` تنسخ مجلد المهارة كاملًا، باسم `maestro`، إلى مجلد المهارات في بيئتك. وهي الطريقة نفسها التي يُثبَّت بها [delegate-skills](https://github.com/amElnagdy/delegate-skills).
 
 ```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+# لكل المشاريع (على مستوى المستخدم)
+npx skills add Xenos-ink/MAESTRO-SKILL -g
+
+# لمشروع واحد (شغّله في جذر المشروع)
+npx skills add Xenos-ink/MAESTRO-SKILL
+
+# لبيئة محددة، مثلًا Claude Code
+npx skills add Xenos-ink/MAESTRO-SKILL -a claude-code
+
+# معاينة: عرض المهارات في المستودع دون تثبيت
+npx skills add Xenos-ink/MAESTRO-SKILL --list
 ```
 
-في Claude Code لكل المشاريع (PowerShell على ويندوز):
+شغّل `npx skills add --help` لمعرفة أسماء الوكلاء التي تدعمها أداة skills. والمعاينة تجد مهارة واحدة اسمها `maestro`. وفي Claude Code يصل التثبيت لمشروع واحد إلى المجلد `.claude/skills/maestro`.
+
+### التثبيت اليدوي
+
+استنسخ المستودع داخل مجلد المهارات في بيئتك، في مجلد اسمه `maestro`:
+
+```bash
+# في Claude Code لكل المشاريع (ماك ولينكس و Git Bash)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+# في Claude Code لمشروع واحد (شغّله في جذر المشروع)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
+# في Kimi Code
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
+```
 
 ```powershell
+# في Claude Code لكل المشاريع (PowerShell على ويندوز)
 git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
-```
-
-في Claude Code لمشروع واحد (شغّله في جذر المشروع):
-
-```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
-```
-
-بيئة Kimi Code تحفظ المهارات في المجلد `~/.kimi-code/skills/`:
-
-```bash
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
 ```
 
 في Codex و OpenCode و ZCode: استنسخه داخل مجلد المهارات في البيئة إن وُجد. وإلا فاطلب من الوكيل أن يقرأ ملف `SKILL.md` من المجلد الذي استنسخته. هذه البيئات لم تُجرَّب تجربة حية.
 
-بعد ذلك شغّل الاختبارات داخل مجلد المهارة (هنا مجلد Claude Code). لا يوجد شيء يلزم تثبيته قبلها.
+### بعد التثبيت
+
+شغّل الاختبارات داخل مجلد المهارة (هنا مجلد Claude Code على مستوى المستخدم). لا يوجد شيء يلزم تثبيته قبلها.
 
 ```bash
 cd ~/.claude/skills/maestro
@@ -85,7 +157,7 @@ npm test
 npm link
 ```
 
-بدون ذلك استدعِ الأداة بالصيغة `node <skill folder>/bin/maestro.js`، والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد فأعد تشغيل `maestro -h`.
+بدون ذلك استدعِ الأداة بالصيغة `node <skill folder>/bin/maestro.js`، والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد أو أعدت تثبيته فأعد تشغيل `maestro -h` في كل مشروع.
 
 ## البدء السريع
 
@@ -141,6 +213,47 @@ maestro doctor
 - بوابة اعتماد الخطة تسجل كلماتك، لكنها لا تستطيع إثبات أن إنسانًا هو من وافق.
 
 القائمة الكاملة في [references/prevention-layers.md](references/prevention-layers.md) و [references/integrity-limits.md](references/integrity-limits.md).
+
+## بنية المشروع
+
+المستودع:
+
+```text
+MAESTRO-SKILL/
+├── SKILL.md            العقيدة التي يقرؤها الوكيل: الأدوار والقواعد ودورة الحياة
+├── references/         تفاصيل العقيدة، موضوع واحد في كل ملف
+├── templates/          قوالب PLAN و PHASE و QUESTIONS و CONTRACT و PHASE-REPORT و FINAL-REPORT
+├── bin/maestro.js      نقطة دخول الأداة
+├── lib/cli/            محلل الأعلام وسجل الأوامر ومعالج الإعداد
+├── lib/core/           آلة الحالات والبوابات وسلسلة السجل والمراحل والمراجعة والتدقيق والأرشفة
+├── lib/commands/       ملف واحد لكل أمر من أوامر maestro
+├── lib/delegation/     المستويات ومصفوفة المحركات واكتشاف أدوات سطر الأوامر والتفويض إليها
+├── hooks/core/         نقطة الدخول الوحيدة للخطافات والحماية ومعالج لكل حدث
+├── hooks/adapters/     ملف README لكل بيئة
+├── hooks/install.js    يكتب إعداد خطافات المشروع لبيئة ما
+├── hooks/doctor.js     يعرض حالة الخطافات لكل بيئة
+├── delegates/          نسخة مضمّنة من delegate-skills بالإصدار v0.5.0 متحقق من بصماتها: لا تعدّلها
+├── scripts/            الملف run-tests.js يشغّل الاختبارات، والملف verify-delegates.js يفحص delegates/
+├── tests/              الاختبارات، والمجلد tests/live/ فيه سجلات التشغيل الحي
+├── package.json        مدخل الأمر و npm test، بلا اعتماديات
+├── CHANGELOG.md        سجل الإصدارات
+└── VERSION             رقم الإصدار
+```
+
+ما ينشئه `maestro init` في مشروعك:
+
+```text
+.maestro/
+├── project/    الملفان state.json و history.jsonl، ولاحقًا GOAL.md و PLAN.md و QUESTIONS.md
+│               و phases/ و phases.json و decisions.jsonl و memory.json و FINAL-REPORT.md
+├── session/    سجل الجلسة الحالية وذاكرة الجلسة
+├── evidence/   الموجزات والعقود والفروق وسجلات التحقق والتقارير، لكل مهمة
+├── archive/    أرشيفات الجلسة المتحقق منها والمستخدمة في الاستعادة
+├── audit/      أسطر النسبة وسجل الحماية ولقطة التهيئة
+└── host/       سجلات تثبيت الخطافات ونسخة احتياطية من إعداد البيئة الأصلي
+```
+
+الأمر `maestro init` لا يكتب إلا `state.json` و `history.jsonl` ولقطة التدقيق، وتظهر الملفات الأخرى مع تقدم دورة الحياة. ويضيف أيضًا مجلدات `.maestro` الخاصة إلى `.git/info/exclude`.
 
 ## الاختبارات
 
