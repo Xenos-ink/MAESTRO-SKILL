@@ -1,4 +1,7 @@
-# MAESTRO
+<div align="center">
+<h1>MAESTRO</h1>
+<sub>Multi-Agent Execution, Strategy &amp; Task Routing Orchestrator</sub>
+</div>
 
 [العربية](README.ar.md)
 
@@ -188,15 +191,25 @@ live-tested.
 ### Step 2: make the `maestro` command available
 
 Step 1 only copies the folder; it does not put `maestro` on your PATH. One command does,
-run from your own terminal against the installed skill folder (here the Claude Code
-user-level one):
+run from your own terminal against the installed skill folder.
+
+After `npx skills add ... -g`, link from `~/.agents/skills/maestro`. That is where the
+skills CLI keeps the real copy (the host folders such as `~/.claude/skills/maestro` point
+to it), it exists whichever hosts you picked, and it is the folder `npx skills update`
+updates:
 
 ```bash
-node ~/.claude/skills/maestro/bin/maestro.js link
+node ~/.agents/skills/maestro/bin/maestro.js link
 ```
 
 ```powershell
-node $HOME/.claude/skills/maestro/bin/maestro.js link
+node $HOME\.agents\skills\maestro\bin\maestro.js link
+```
+
+After a manual clone, link from the folder you cloned into, for example:
+
+```bash
+node ~/.claude/skills/maestro/bin/maestro.js link
 ```
 
 `maestro link` runs `npm link` inside the skill folder: the global `maestro` becomes a
@@ -214,7 +227,8 @@ maestro --version
 maestro --help
 ```
 
-Without PATH, this always works: `node ~/.claude/skills/maestro/bin/maestro.js <command>`.
+Without PATH, this always works: `node ~/.agents/skills/maestro/bin/maestro.js <command>`
+(or the folder you cloned into).
 The skill accepts both forms. The installed hooks call the skill folder by its absolute
 path, so after you move or reinstall the folder, run `maestro -h` again in each project.
 `maestro unlink` removes the global command again.
@@ -293,8 +307,9 @@ A failed step stops the run with exit 1 and the last line names the step
   running it: the command was linked from an older copy without the node shebang, so npm's
   shims call `maestro.js` directly and Windows opens it with its file association.
   Updating the folder does not rewrite the shims; linking again does. Run once
-  `node ~/.claude/skills/maestro/bin/maestro.js link` (PowerShell:
-  `node $HOME\.claude\skills\maestro\bin\maestro.js link`), open a new terminal and check
+  `node ~/.agents/skills/maestro/bin/maestro.js link` (PowerShell:
+  `node $HOME\.agents\skills\maestro\bin\maestro.js link`; after a manual clone use the
+  folder you cloned into), open a new terminal and check
   `maestro --version`. `maestro doctor` shows `command: STALE` in this case, with the fix.
 - `maestro update` stops at step 1: a git clone with local changes or another branch
   cannot fast-forward (fix it with git, then rerun); a folder that is neither a git clone
