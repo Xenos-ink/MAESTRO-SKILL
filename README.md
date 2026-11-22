@@ -134,7 +134,12 @@ per host: [references/hooks.md](references/hooks.md).
 
 ## Install
 
-### With npx (recommended)
+Two steps, both required: step 1 installs the skill, step 2 makes the `maestro` command
+work.
+
+### Step 1: install the skill
+
+#### With npx (recommended)
 
 The `skills` CLI copies the whole skill folder,
 named `maestro`, into your host's skills directory. It is the same way
@@ -158,7 +163,7 @@ Run `npx skills add --help` for the agent names the skills CLI supports. The pre
 one skill, `maestro`. For Claude Code, a one-project install lands in
 `.claude/skills/maestro`.
 
-### Manual install
+#### Manual install
 
 Clone the repository into your host's skills directory, in a folder named `maestro`:
 
@@ -180,25 +185,45 @@ Codex, OpenCode, ZCode: clone into the host's skills directory if it has one. Ot
 tell the agent to read `SKILL.md` from the folder you cloned. These hosts were not
 live-tested.
 
-### After installing
+### Step 2: make the `maestro` command available
 
-Run the tests in the skill folder (here the Claude Code user-level one). There is nothing
-to install first.
+Step 1 only copies the folder; it does not put `maestro` on your PATH. Install the CLI
+from the installed skill folder (here the Claude Code user-level one):
+
+```bash
+npm install -g ~/.claude/skills/maestro
+```
+
+```powershell
+npm install -g $HOME/.claude/skills/maestro
+```
+
+For a one-project install the folder is `.claude/skills/maestro` in the project, so run
+`npm install -g .claude/skills/maestro` from the project root. For another host, use the
+folder you installed into. This step needs no network and adds no dependencies.
+
+Check it:
+
+```bash
+maestro --help
+```
+
+Without PATH, this always works: `node ~/.claude/skills/maestro/bin/maestro.js <command>`.
+The skill accepts both forms. The installed hooks call the skill folder by its absolute
+path, so after you move or reinstall the folder, run `maestro -h` again in each project.
+
+To run the tests in the skill folder (nothing to install first):
 
 ```bash
 cd ~/.claude/skills/maestro
 npm test
 ```
 
-Optional: put `maestro` on your PATH.
+### Troubleshooting
 
-```bash
-npm link
-```
-
-Without it, call the CLI as `node <skill folder>/bin/maestro.js`. The skill accepts both.
-The installed hooks call the skill folder by its absolute path, so after you move or
-reinstall the folder, run `maestro -h` again in each project.
+- `maestro: command not found`: run step 2, or open a new terminal so PATH is reloaded.
+- `use strict: command not found`: an old install without the node shebang. Update the
+  skill (`npx skills add Xenos-ink/MAESTRO-SKILL -g` again) and redo step 2.
 
 ## Quick start
 
@@ -326,7 +351,7 @@ other files appear as the lifecycle runs. It also lists the private `.maestro` f
 npm test
 ```
 
-This runs 242 tests with the built-in Node test runner. Records of the live runs on
+This runs 244 tests with the built-in Node test runner. Records of the live runs on
 Claude Code and Kimi Code are in [tests/live/](tests/live/).
 
 ## Verification
