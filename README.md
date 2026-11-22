@@ -187,30 +187,37 @@ live-tested.
 
 ### Step 2: make the `maestro` command available
 
-Step 1 only copies the folder; it does not put `maestro` on your PATH. Install the CLI
-from the installed skill folder (here the Claude Code user-level one):
+Step 1 only copies the folder; it does not put `maestro` on your PATH. One command does,
+run from your own terminal against the installed skill folder (here the Claude Code
+user-level one):
 
 ```bash
-npm install -g ~/.claude/skills/maestro
+node ~/.claude/skills/maestro/bin/maestro.js link
 ```
 
 ```powershell
-npm install -g $HOME/.claude/skills/maestro
+node $HOME/.claude/skills/maestro/bin/maestro.js link
 ```
 
-For a one-project install the folder is `.claude/skills/maestro` in the project, so run
-`npm install -g .claude/skills/maestro` from the project root. For another host, use the
-folder you installed into. This step needs no network and adds no dependencies.
+`maestro link` runs `npm link` inside the skill folder: the global `maestro` becomes a
+symlink to that folder, so it always runs the folder's current code. It checks the link
+and prints the npm directory that received the command; that directory must be on your
+PATH (npm's global bin usually is). Running `npm link` inside the folder yourself, or
+`npm install -g <skill folder>`, does the same. For a one-project install the folder is
+`.claude/skills/maestro` in the project; for another host, use the folder you installed
+into. This step needs no network and adds no dependencies.
 
 Check it:
 
 ```bash
+maestro --version
 maestro --help
 ```
 
 Without PATH, this always works: `node ~/.claude/skills/maestro/bin/maestro.js <command>`.
 The skill accepts both forms. The installed hooks call the skill folder by its absolute
 path, so after you move or reinstall the folder, run `maestro -h` again in each project.
+`maestro unlink` removes the global command again.
 
 To run the tests in the skill folder (nothing to install first):
 
@@ -219,11 +226,45 @@ cd ~/.claude/skills/maestro
 npm test
 ```
 
+### Update
+
+One command, run from your own terminal (never inside an agent session: there it refuses
+with `OWNER_TERMINAL_REQUIRED` and changes nothing). Run it inside a project to refresh
+that project's hooks too:
+
+```bash
+maestro update            # update, relink, verify, refresh hooks, report
+maestro update --dry-run  # print what each step would do; changes nothing
+```
+
+It runs five steps and prints one line per step (`step N: <name>: ok|skipped|failed`):
+
+1. Update the skill folder: `git pull --ff-only` if it is a git clone (manual install),
+   otherwise `npx -y skills update maestro -g -y` if the skills CLI installed it. If
+   neither applies, it fails and names the reinstall command.
+2. Link: the same as `maestro link`.
+3. Verify: `maestro --help` and `scripts/verify-delegates.js` must both succeed.
+4. Refresh hooks: only when the current project has `.maestro/`; it reinstalls the hooks
+   for each host that already has MAESTRO hooks there. Otherwise skipped.
+5. Report the version change: `maestro <old> -> <new>`.
+
+A failed step stops the run with exit 1 and names the step. `maestro unlink` undoes the
+link of step 2.
+
 ### Troubleshooting
 
-- `maestro: command not found`: run step 2, or open a new terminal so PATH is reloaded.
+- `maestro: command not found`: run step 2, or open a new terminal so PATH is reloaded. If
+  it still fails, the directory `maestro link` printed is not on your PATH: add it.
 - `use strict: command not found`: an old install without the node shebang. Update the
   skill (`npx skills add Xenos-ink/MAESTRO-SKILL -g` again) and redo step 2.
+- `maestro update` stops at step 1: a git clone with local changes or another branch
+  cannot fast-forward (fix it with git, then rerun); a folder that is neither a git clone
+  nor in the skills lock file must be reinstalled (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
+- `maestro update` refuses `OWNER_TERMINAL_REQUIRED`: you ran it inside an agent session.
+  Run it from your own terminal.
+- `maestro link` says the global package does not resolve to the folder: check
+  `npm prefix -g`, run `maestro unlink` (or `npm uninstall -g maestro-skill`) and link
+  again from the folder you want.
 
 ## Quick start
 
