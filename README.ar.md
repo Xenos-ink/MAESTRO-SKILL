@@ -1,4 +1,7 @@
-# مايسترو (MAESTRO)
+<div align="center">
+<h1>مايسترو (MAESTRO)</h1>
+<sub>Multi-Agent Execution, Strategy &amp; Task Routing Orchestrator</sub>
+</div>
 
 [English](README.md)
 
@@ -148,14 +151,22 @@ git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\m
 
 ### الخطوة الثانية: جعل الأمر `maestro` متاحًا
 
-الخطوة الأولى تنسخ المجلد فقط، ولا تضيف `maestro` إلى مسار النظام (PATH). يكفي أمر واحد تشغّله من طرفيتك أنت على مجلد المهارة المثبَّت (هنا مجلد Claude Code على مستوى المستخدم):
+الخطوة الأولى تنسخ المجلد فقط، ولا تضيف `maestro` إلى مسار النظام (PATH). يكفي أمر واحد تشغّله من طرفيتك أنت على مجلد المهارة المثبَّت.
+
+بعد `npx skills add ... -g` اربط من المجلد `~/.agents/skills/maestro`. هناك تحفظ أداة skills النسخة الأصلية، ومجلدات البيئات مثل `~/.claude/skills/maestro` تشير إليها. وهو موجود أيًّا كانت البيئات التي اخترتها، وهو المجلد الذي يحدّثه `npx skills update`:
 
 ```bash
-node ~/.claude/skills/maestro/bin/maestro.js link
+node ~/.agents/skills/maestro/bin/maestro.js link
 ```
 
 ```powershell
-node $HOME/.claude/skills/maestro/bin/maestro.js link
+node $HOME\.agents\skills\maestro\bin\maestro.js link
+```
+
+وبعد الاستنساخ اليدوي اربط من المجلد الذي استنسخت فيه، مثلًا:
+
+```bash
+node ~/.claude/skills/maestro/bin/maestro.js link
 ```
 
 الأمر `maestro link` يشغّل `npm link` داخل مجلد المهارة: فيصبح الأمر العام `maestro` رابطًا رمزيًا إلى ذلك المجلد، فيشغّل دائمًا الشيفرة الحالية فيه. ثم يتحقق من الرابط ويطبع مجلد npm الذي استقبل الأمر، ويجب أن يكون هذا المجلد ضمن مسار النظام (وهو كذلك عادةً). وتشغيل `npm link` بنفسك داخل المجلد، أو `npm install -g <skill folder>`، يؤدي النتيجة نفسها. في التثبيت لمشروع واحد يكون المجلد هو `.claude/skills/maestro` داخل المشروع، ولبيئة أخرى استخدم المجلد الذي ثبّتّ فيه المهارة. هذه الخطوة لا تحتاج اتصالًا بالشبكة ولا تضيف أي اعتماديات.
@@ -167,7 +178,7 @@ maestro --version
 maestro --help
 ```
 
-وهذه الصيغة تعمل دائمًا حتى بدون مسار النظام: `node ~/.claude/skills/maestro/bin/maestro.js <command>`. والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد أو أعدت تثبيته فأعد تشغيل `maestro -h` في كل مشروع. والأمر `maestro unlink` يزيل الأمر العام مرة أخرى.
+وهذه الصيغة تعمل دائمًا حتى بدون مسار النظام: `node ~/.agents/skills/maestro/bin/maestro.js <command>` (أو المجلد الذي استنسخت فيه). والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد أو أعدت تثبيته فأعد تشغيل `maestro -h` في كل مشروع. والأمر `maestro unlink` يزيل الأمر العام مرة أخرى.
 
 لتشغيل الاختبارات داخل مجلد المهارة (لا يوجد شيء يلزم تثبيته قبلها):
 
@@ -219,7 +230,7 @@ maestro uninstall --yes       # no question (needed when there is no terminal)
 
 - الرسالة `maestro: command not found`: نفّذ الخطوة الثانية، أو افتح طرفية جديدة حتى يُعاد تحميل مسار النظام. وإن استمرت المشكلة فالمجلد الذي طبعه `maestro link` ليس ضمن مسار النظام: أضِفه إليه.
 - الرسالة `use strict: command not found`: تثبيت قديم بلا سطر shebang الخاص بـ node. حدّث المهارة (شغّل `npx skills add Xenos-ink/MAESTRO-SKILL -g` مرة أخرى) ثم أعد الخطوة الثانية.
-- تشغيل `maestro` يفتح الملف `bin/maestro.js` في محرّر (مثلًا VS Code) بدل أن يشغّله: الأمر رُبط من نسخة أقدم بلا سطر shebang الخاص بـ node، فصارت ملفات الربط (shims) التي كتبها npm تستدعي `maestro.js` مباشرة، فيفتحه ويندوز بالبرنامج المرتبط بامتداده. تحديث المجلد لا يعيد كتابة هذه الملفات، أما الربط من جديد فيعيدها. شغّل مرة واحدة `node ~/.claude/skills/maestro/bin/maestro.js link` (في PowerShell: `node $HOME\.claude\skills\maestro\bin\maestro.js link`)، ثم افتح طرفية جديدة وتحقّق بـ `maestro --version`. في هذه الحالة يعرض `maestro doctor` السطر `command: STALE` ومعه الإصلاح.
+- تشغيل `maestro` يفتح الملف `bin/maestro.js` في محرّر (مثلًا VS Code) بدل أن يشغّله: الأمر رُبط من نسخة أقدم بلا سطر shebang الخاص بـ node، فصارت ملفات الربط (shims) التي كتبها npm تستدعي `maestro.js` مباشرة، فيفتحه ويندوز بالبرنامج المرتبط بامتداده. تحديث المجلد لا يعيد كتابة هذه الملفات، أما الربط من جديد فيعيدها. شغّل مرة واحدة `node ~/.agents/skills/maestro/bin/maestro.js link` (في PowerShell: `node $HOME\.agents\skills\maestro\bin\maestro.js link`، وبعد الاستنساخ اليدوي استخدم المجلد الذي استنسخت فيه)، ثم افتح طرفية جديدة وتحقّق بـ `maestro --version`. في هذه الحالة يعرض `maestro doctor` السطر `command: STALE` ومعه الإصلاح.
 - الأمر `maestro update` يتوقف عند الخطوة الأولى: نسخة git فيها تغييرات محلية أو على فرع آخر لا يمكن تقديمها مباشرة (أصلحها بـ git ثم أعد التشغيل)؛ والمجلد الذي ليس نسخة git ولا مسجَّلًا في ملف قفل أداة skills يجب إعادة تثبيته (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
 - الأمر `maestro link` يقول إن الحزمة العامة لا تشير إلى المجلد: تحقّق من `npm prefix -g`، ثم شغّل `maestro unlink` (أو `npm uninstall -g maestro-skill`) واربط من جديد من المجلد الذي تريده.
