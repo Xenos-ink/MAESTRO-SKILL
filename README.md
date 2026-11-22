@@ -289,6 +289,13 @@ A failed step stops the run with exit 1 and the last line names the step
   it still fails, the directory `maestro link` printed is not on your PATH: add it.
 - `use strict: command not found`: an old install without the node shebang. Update the
   skill (`npx skills add Xenos-ink/MAESTRO-SKILL -g` again) and redo step 2.
+- Running `maestro` opens `bin/maestro.js` in an editor (for example VS Code) instead of
+  running it: the command was linked from an older copy without the node shebang, so npm's
+  shims call `maestro.js` directly and Windows opens it with its file association.
+  Updating the folder does not rewrite the shims; linking again does. Run once
+  `node ~/.claude/skills/maestro/bin/maestro.js link` (PowerShell:
+  `node $HOME\.claude\skills\maestro\bin\maestro.js link`), open a new terminal and check
+  `maestro --version`. `maestro doctor` shows `command: STALE` in this case, with the fix.
 - `maestro update` stops at step 1: a git clone with local changes or another branch
   cannot fast-forward (fix it with git, then rerun); a folder that is neither a git clone
   nor in the skills lock file must be reinstalled (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
