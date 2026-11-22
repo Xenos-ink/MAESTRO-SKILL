@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-11-22
+
+Install and update: the `maestro` command reaches PATH, runs after install,
+and stays current.
+
+### Added
+
+- `maestro link` / `maestro unlink`: put the `maestro` command on PATH by
+  running `npm link` inside the skill folder (the folder holding the running
+  `bin/maestro.js`, never the cwd). The global command is a symlink, so it
+  follows the folder; `link` also checks that the global package resolves to
+  the skill folder and prints the npm prefix bin directory, and `unlink`
+  removes the global link again.
+- `maestro update` (with `--dry-run`): update the skill in one command — the
+  owner's act, refused inside an agent session (`OWNER_TERMINAL_REQUIRED`).
+  Five steps, one line each; a failed step stops the run with exit 1: update
+  the skill (`git pull --ff-only` in a git checkout, else
+  `skills update maestro` when the skills lock file lists maestro), relink,
+  verify (`maestro --help` and `scripts/verify-delegates.js`), refresh the
+  project hooks for every host whose config already carries MAESTRO entries,
+  and report `maestro <old> -> <new>` from VERSION. `--dry-run` prints the
+  same steps and changes nothing.
+- `maestro --version` / `maestro version`: print the version from VERSION.
+- README: the install is now two required steps with npx (install the skill,
+  then make the `maestro` command available), plus project-structure and
+  how-it-works diagrams.
+
+### Fixed
+
+- `bin/maestro.js` shipped without its `#!/usr/bin/env node` shebang, so the
+  `maestro` command did not run after install.
+
 ## [0.1.0] - 2026-11-16
 
 Initial version: the MAESTRO-SKILL doctrine, the `maestro` CLI, project-level
