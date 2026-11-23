@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-11-23
+
+`-d` belongs to the conversation that gives it, and the agent trusts the
+recorded mode.
+
+### Fixed
+
+- The agent could ignore a `-d` the user had given: SKILL.md told it to
+  trust only the invocation it could see, so after a compaction it
+  disregarded `delegation: "cli"` in the session record. The record is
+  now the truth for the agent and the guard alike.
+- A `-d` from an earlier conversation could carry over into a new one.
+  With hooks installed, SessionStart now starts every new conversation
+  (source startup or clear) as `native`; compaction and resume keep the
+  recorded mode.
+
+### Documentation
+
+- README (both languages): where `-d` is given, `maestro session`, and
+  troubleshooting for `Cannot find module ...maestro-skillinmaestro.js`
+  (a global command left pointing at a removed folder) and for `~` in
+  PowerShell.
+
 ## [0.3.3] - 2026-11-22
 
 Without `-d`, no external engine CLI runs.

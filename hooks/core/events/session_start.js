@@ -8,7 +8,10 @@
 //     .maestro/session/current.json; never twice for the same archive.
 //   otherwise (startup/resume) → status, next action, and every
 //     HOOK_ARCHIVE_FAILED recorded since the last restore.
-// The session record is (re)opened: closed: false. Errors fail open.
+// The session record is (re)opened: closed: false. A new conversation
+// (source startup or clear) starts with delegation "native": -d belongs to
+// the conversation that gave it, so an older conversation's -d never carries
+// over; compact and resume keep the recorded mode. Errors fail open.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -139,14 +142,17 @@ function run(ctx) {
     lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
   }
   lines.push(...failuresSince(root, lastRestore));
+  const fresh = payload.source === 'startup' || payload.source === 'clear';
+  const delegation = fresh ? 'native' : readCurrent(root).delegation === 'cli' ? 'cli' : 'native';
   lines.push(
-    readCurrent(root).delegation === 'cli'
-      ? 'delegation: cli (-d recorded); heavy tasks may go to a CLI implementer through maestro delegate. Re-run maestro with the flags the user gave this session.'
-      : 'delegation: native subagents only (no -d). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED).',
+    delegation === 'cli'
+      ? 'delegation: cli (the user gave -d in this conversation); heavy tasks may go to a CLI implementer through maestro delegate. maestro session shows the mode.'
+      : 'delegation: native subagents only (no -d in this conversation yet). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED). It turns on when the user invokes /maestro -d (you then run maestro -d); maestro session shows the mode.',
   );
 
   writeJson(currentPath(root), {
     ...readCurrent(root),
+    delegation,
     session_id: payload.session_id || null,
     started_at: new Date().toISOString(),
     closed: false,
