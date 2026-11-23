@@ -317,6 +317,16 @@ A failed step stops the run with exit 1 and the last line names the step
   nor in the skills lock file must be reinstalled (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - `maestro update` refuses `OWNER_TERMINAL_REQUIRED`: you ran it inside an agent session.
   Run it from your own terminal.
+- `maestro` fails with `Cannot find module ...
+ode_modulesmaestro-skillinmaestro.js`: the
+  global command still points to a skill folder that was removed or moved (for example
+  after `npx skills remove` without `maestro uninstall`). Link again from the installed
+  folder: `node $HOME.agentsskillsmaestroinmaestro.js link` (PowerShell) or
+  `node ~/.agents/skills/maestro/bin/maestro.js link` (bash). In PowerShell write
+  `$HOME`, not `~`: node does not expand `~` there.
+- The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
+  conversation and a new conversation starts as `native`. Type `/maestro -d` in the agent
+  session; `maestro session` shows the mode.
 - `maestro link` says the global package does not resolve to the folder: check
   `npm prefix -g`, run `maestro unlink` (or `npm uninstall -g maestro-skill`) and link
   again from the folder you want.
@@ -360,6 +370,20 @@ describe the work.
 | `maestro -h` | install the project hooks |
 | `maestro -d -h` | both |
 | `maestro -h -d` | the same as `-d -h`; order and repetition do not matter |
+
+`-d` belongs to the conversation that gives it: type `/maestro -d` in the agent session (or
+ask the agent for CLI delegation), not only in your own terminal. The agent then runs
+`maestro -d`, which records `delegation: "cli"` in `.maestro/session/current.json`; bare
+`maestro` records `"native"`. With hooks installed, every new conversation starts as
+`native`, so a `-d` from an earlier conversation never carries over, and a compaction
+keeps the mode. Check it any time:
+
+```bash
+maestro session   # prints the record, for example {"delegation": "cli", "hooks": true, ...}
+```
+
+Without `-d` no external CLI runs: with hooks the guard denies any launch of an engine
+CLI or a delegate relay (`CLI_DELEGATION_DISABLED`).
 
 `-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
 refused with a clear message. Every command: [references/cli.md](references/cli.md).

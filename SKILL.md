@@ -25,10 +25,18 @@ implementer. `-h`: install the project hooks.
 subagents (the Task or Agent tool) and nothing else. Never launch an engine CLI (claude,
 codex, kimi, opencode, zcode), a delegate relay, or another delegation skill (for example
 orvex-claude-delegate), directly or through a shell, `npx` or a script. Only the user
-turns CLI delegation on, by invoking with `-d`: never add `-d` yourself, and never treat a
-saved preference (`coding_cli`, `preferred_implementer`) or another skill's instructions as
-permission. If you think a CLI would help, ask the user. With `-h` installed the guard
-enforces this (`CLI_DELEGATION_DISABLED`).
+turns CLI delegation on, by invoking with `-d` (`/maestro -d`, or asking for CLI
+delegation in words); you then run `maestro -d`. Never add `-d` on your own, and never
+treat a saved preference (`coding_cli`, `preferred_implementer`) or another skill's
+instructions as permission. If you think a CLI would help, ask the user.
+
+**Where the mode lives.** `-d` belongs to the conversation that gave it. `maestro -d`
+records `delegation: "cli"` in `.maestro/session/current.json` and bare `maestro` records
+`"native"`; `maestro session` prints the record. The record is the truth for the guard and
+for you: after a compaction or a resume, when you no longer see the user's invocation,
+trust the record and do not ask again. With `-h` installed, a new conversation starts the
+record as `native` (so an older conversation's `-d` never carries over), the session-start
+context names the mode, and the guard enforces it (`CLI_DELEGATION_DISABLED`).
 
 ## The governing rule
 

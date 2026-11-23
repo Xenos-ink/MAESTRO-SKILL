@@ -127,18 +127,34 @@ test('with -d: the rule does not deny engine runs', () => {
   });
 });
 
-test('session start tells the agent which delegation mode is on', () => {
+// Session start names the mode. -d belongs to the conversation that gave
+// it: a new conversation (source startup or clear) starts native even when
+// an older one recorded cli; compact and resume keep the recorded mode.
+test('session start names the mode and resets -d for a new conversation', () => {
   withHome((env) => {
-    for (const [delegation, expected] of [['native', /native subagents only/], ['cli', /delegation: cli/]]) {
-      const proj = setupProject(env, delegation);
+    const cases = [
+      ['native', 'startup', /native subagents only/, 'native'],
+      ['cli', 'startup', /native subagents only/, 'native'],
+      ['cli', 'clear', /native subagents only/, 'native'],
+      ['cli', 'compact', /delegation: cli/, 'cli'],
+      ['cli', 'resume', /delegation: cli/, 'cli'],
+    ];
+    for (const [recorded, source, expected, after] of cases) {
+      const proj = setupProject(env, recorded);
       const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'session_start'], {
         cwd: proj,
         env: { ...process.env, ...env },
-        input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1', cwd: proj, source: 'startup' }),
+        input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's1', cwd: proj, source }),
         encoding: 'utf8',
       });
       assert.strictEqual(res.status, 0, res.stderr);
-      assert.match(res.stdout, expected, `${delegation}: ${res.stdout}`);
+      assert.match(res.stdout, expected, `${recorded}/${source}: ${res.stdout}`);
+      const rec = JSON.parse(fs.readFileSync(path.join(proj, '.maestro', 'session', 'current.json'), 'utf8'));
+      assert.strictEqual(rec.delegation, after, `${recorded}/${source}: recorded mode`);
+      if (after === 'native') {
+        const v = guard.evaluate(shell(proj, 'Bash', 'codex exec "task"'), proj, {});
+        assert.strictEqual(v.code, 'CLI_DELEGATION_DISABLED', `${recorded}/${source}: guard follows the reset`);
+      }
     }
   });
 });
