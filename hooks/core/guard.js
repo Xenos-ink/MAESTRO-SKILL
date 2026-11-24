@@ -54,9 +54,12 @@ const { readActiveRuns } = require('../../lib/core/audit.js');
 const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell } = require('./guard-shell.js');
 const { delegationEnabled } = require('../../lib/commands/session.js');
+const { isTestPath } = require('../../lib/core/testpaths.js');
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
+// Native subagent launchers (Claude Code Task/Agent, OpenCode task).
+const SUBAGENT_TOOLS = new Set(['task', 'agent']);
 // A case-insensitive substring, wherever the verb sits in the name
 // (fileWrite, overwrite_file, writeFile, edit.file).
 const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save/i;
@@ -64,14 +67,15 @@ const WRITE_LIKE_NAME = /(write|edit|patch|replace|create|delete|remove|move|ren
 const NULL_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', 'nul', '$null']);
 const PROVIDER_PATH = /^(?:env|variable|function|alias):/i; // PowerShell non-file drives
 
-// 'write', 'shell', or null. Without `input` (callers that only know the
-// name) an unknown write-like name is null; with it, such a tool is a write
-// when its input names a path (D19).
+// 'write', 'shell', 'subagent', or null. Without `input` (callers that only
+// know the name) an unknown write-like name is null; with it, such a tool is
+// a write when its input names a path (D19).
 function toolClass(name, input) {
   if (typeof name !== 'string') return null;
   const lower = name.toLowerCase();
   if (WRITE_TOOLS.has(lower)) return 'write';
   if (SHELL_TOOLS.has(lower)) return 'shell';
+  if (SUBAGENT_TOOLS.has(lower)) return 'subagent';
   if (lower.startsWith('mcp__')) return MCP_WRITE_VERB.test(name.split('__').pop()) ? 'write' : null;
   if (input === undefined || !WRITE_LIKE_NAME.test(name)) return null;
   return inputPaths(input).length > 0 ? 'write' : null;
@@ -216,6 +220,58 @@ function resolveActor(payload, root, env = process.env) {
   return { kind: 'main', label: 'main', tokenUnknown: true };
 }
 
+// Brief references in a subagent launch, searched in every string value of
+// tool_input: .maestro/evidence/.../brief.md or .maestro/session/briefs/*.md.
+const BRIEF_REF = /\.maestro[\\/]+(?:evidence[\\/]+[^\s"'`<>|]+?[\\/]+brief\.md|session[\\/]+briefs[\\/]+[^\s"'`<>|]+?\.md)/gi;
+
+function stringsOf(value, out = []) {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) for (const v of value) stringsOf(v, out);
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) stringsOf(v, out);
+  return out;
+}
+
+// The existing maestro briefs a subagent launch names: [{rel, heavy}]. The
+// first line of a delegate brief reads `# Brief — task <id> (tier <t>, ...)`.
+function namedBriefs(root, input) {
+  const found = [];
+  for (const text of stringsOf(input)) {
+    for (const m of text.matchAll(BRIEF_REF)) {
+      const rel = m[0].replace(/[\\/]+/g, '/');
+      let first;
+      try {
+        first = fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8').split(/\r?\n/, 1)[0];
+      } catch {
+        continue; // a brief that does not exist is no brief
+      }
+      found.push({ rel, heavy: /\btier heavy\b/i.test(first) });
+    }
+  }
+  return found;
+}
+
+// A subagent launch (both modes) needs a maestro brief; with -d a heavy
+// (coding) brief belongs to a CLI implementer, never to a subagent.
+function judgeSubagentLaunch(payload, root) {
+  const briefs = namedBriefs(root, payload.tool_input);
+  if (briefs.length === 0) {
+    return deny(
+      'SUBAGENT_WITHOUT_BRIEF',
+      'launch a subagent only with a maestro brief: run `maestro delegate --contract <file> --tier light|specialized|heavy` and pass the brief path it prints (.maestro/evidence/<NN>/<task>/brief.md), or for pre-plan research write a short brief under .maestro/session/briefs/ and pass that path.',
+      [],
+    );
+  }
+  const heavy = briefs.filter((b) => b.heavy).map((b) => b.rel);
+  if (heavy.length && delegationEnabled(root)) {
+    return deny(
+      'CLI_DELEGATION_REQUIRED',
+      `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro -d delegate --tier heavy\`, not on a subagent.`,
+      [],
+    );
+  }
+  return { decision: 'allow' };
+}
+
 function deny(code, message, labels) {
   return { decision: 'deny', code, reason: `${code}: ${message}`, targets: labels };
 }
@@ -225,8 +281,14 @@ function deny(code, message, labels) {
 // actor (resolveActor) is set for every write or shell tool call.
 // Throws on a malformed payload (the caller fails closed).
 function evaluate(payload, root, env = process.env) {
-  if (toolClass(payload.tool_name, payload.tool_input) === null) return { decision: 'allow' };
+  const cls = toolClass(payload.tool_name, payload.tool_input);
+  if (cls === null) return { decision: 'allow' };
   const actor = resolveActor(payload, root, env);
+  if (cls === 'subagent') {
+    const input = payload.tool_input;
+    if (!input || typeof input !== 'object') throw new Error(`${payload.tool_name}: tool_input is missing or not an object`);
+    return { ...judgeSubagentLaunch(payload, root), actor };
+  }
   const verdict = judge(payload, root, env, actor);
   return { ...verdict, actor };
 }
@@ -255,7 +317,15 @@ function judge(payload, root, env, actor) {
       [],
     );
   }
-  if (engineRun && actor.kind !== 'executor' && !delegationEnabled(root)) {
+  const cliMode = delegationEnabled(root);
+  if (engineRun && actor.kind !== 'executor' && cliMode) {
+    return deny(
+      'CLI_DIRECT_LAUNCH',
+      `${engineRun} launches an engine CLI directly; with -d a CLI implementer runs only through \`maestro -d delegate --contract <file> --tier heavy\`, which renders the contract, runs the vendored relay and records the evidence.`,
+      [],
+    );
+  }
+  if (engineRun && actor.kind !== 'executor' && !cliMode) {
     return deny(
       'CLI_DELEGATION_DISABLED',
       `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on, by starting the session with \`maestro -d\`; a saved preference such as coding_cli does not.`,
@@ -283,6 +353,18 @@ function judge(payload, root, env, actor) {
   const product = kinds.filter((t) => t.kind === 'product').map((t) => t.label);
   if (product.length === 0) return { decision: 'allow' };
 
+  if (actor.kind === 'subagent' && cliMode) {
+    const code = kinds
+      .filter((t) => t.kind === 'product' && !(t.abs && isTestPath(path.relative(root, t.abs))))
+      .map((t) => t.label);
+    if (code.length) {
+      return deny(
+        'CLI_DELEGATION_REQUIRED',
+        `CLI delegation is on (-d): a subagent writes test files only, and ${code.join(', ')} is code. Send the coding to a CLI implementer through \`maestro -d delegate --tier heavy\`.`,
+        code,
+      );
+    }
+  }
   if (actor.kind === 'subagent' || actor.kind === 'executor') {
     const phaseId = actor.kind === 'executor' ? String(actor.run.phase) : undefined;
     if (productWriteAllowed(root, phaseId)) return { decision: 'allow' };

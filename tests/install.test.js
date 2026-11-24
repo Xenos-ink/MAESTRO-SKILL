@@ -57,10 +57,10 @@
 // claude-code — .claude/settings.json, top-level `hooks` map of grouped
 //   entries {matcher?, hooks: [{type:'command', command, timeout}]}
 //   (install.js:110-145; adapter README:42-51, timeout in seconds README:75).
-//   Events wired (mission §6.7 row; MAESTRO has NO user_prompt_submit — §6.7
-//   normalized event table): SessionStart, PreToolUse, PostToolUse,
-//   PostToolUseFailure, Stop, PreCompact, SessionEnd. The PreToolUse matcher
-//   covers Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell and mcp__ tools
+//   Events wired: SessionStart, UserPromptSubmit (0.4.0: the delegation-mode
+//   reminder), PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact,
+//   SessionEnd. The PreToolUse matcher covers
+//   Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent and mcp__ tools
 //   (mission §6.7 claude-code row; matcher vocabulary install.js:95-97,
 //   adapter README:46).
 // codex — .codex/hooks.json, flat event map at the JSON ROOT, no wrapper
@@ -131,7 +131,7 @@ const JSON_HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode']; // opencode h
 
 // Native container event names per host (mission §6.7 rows; adapter READMEs).
 const EVENTS = {
-  'claude-code': ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
+  'claude-code': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
   codex: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
   'kimi-code': ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
   zcode: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop'],
@@ -152,7 +152,7 @@ const NORMALIZED_EVENT = {
 };
 
 // claude-code PreToolUse matcher coverage (mission §6.7 row; contract).
-const CLAUDE_MATCHER_TOKENS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'];
+const CLAUDE_MATCHER_TOKENS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'Task', 'Agent'];
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const CORE_ABS_NORM = path.join(REPO_ROOT, 'hooks', 'core', 'maestro-hook.js').replace(/\\/g, '/');
@@ -682,7 +682,7 @@ test('doctor never writes (mtime and bytes unchanged) and reports each state', (
 // Added cases (phase contract)
 // ---------------------------------------------------------------------------
 
-test('claude-code install wires the seven events with the guarded PreToolUse matcher', () => {
+test('claude-code install wires the eight events with the guarded PreToolUse matcher', () => {
   withHome((home, env) => {
     const proj = mkProject();
     const res = runCli(['hooks', 'install', '--host', 'claude-code'], { cwd: proj, env });

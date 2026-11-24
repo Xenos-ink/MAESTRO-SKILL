@@ -9,13 +9,13 @@ payload on stdin and answers in the host's format. Source: `hooks/install.js`,
 
 | Host id | Config file | Events wired (native names) | Post-compact restore | Test level |
 |---|---|---|---|---|
-| claude-code | `.claude/settings.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | SessionStart with source compact | live-verified 2026-11-18 (tests/live/claude-code.md); shell write, /compact and skill listing not exercised live |
+| claude-code | `.claude/settings.json` | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | SessionStart with source compact | live-verified 2026-11-18 (tests/live/claude-code.md); shell write, /compact and skill listing not exercised live |
 | codex | `.codex/hooks.json` | SessionStart, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd | next session start when a newer archive exists | contract-tested only |
 | kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; project hooks NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18) |
 | zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; could not be started on the test machine |
 | opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
 
-Matchers: claude-code guards `Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*`;
+Matchers: claude-code guards `Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__.*`;
 zcode guards `^(Write|Edit|ApplyPatch|Bash)$`; codex and kimi-code get no matcher, and the
 guard classifies the tool itself.
 

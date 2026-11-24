@@ -392,6 +392,18 @@ refused with a clear message. Every command: [references/cli.md](references/cli.
 
 - Product-code guard: with hooks installed, a write by the main agent outside `.maestro/`
   is denied before it runs.
+- Delegation routing. With `-d`, every coding task (features, refactors, bug fixes, heavy
+  tests) goes to a CLI implementer through `maestro -d delegate --tier heavy`. Subagents
+  only plan, review what an implementer returned, research the web, gather evidence and
+  write light tests. `maestro delegate` refuses a non-heavy contract that would write code
+  (`CLI_REQUIRED`). With hooks, the guard also denies:
+  - a subagent launch without a maestro brief (`SUBAGENT_WITHOUT_BRIEF`);
+  - a subagent write to non-test code under `-d` (`CLI_DELEGATION_REQUIRED`);
+  - any direct engine launch (`CLI_DIRECT_LAUNCH` with `-d`, `CLI_DELEGATION_DISABLED`
+    without).
+
+  Without `-d` every task runs on native subagents. On Claude Code each of your prompts
+  also carries a one-line reminder of the mode.
 - Gates: no product-code work before the plan is approved and frozen, no phase without
   acceptance tests on disk, no plan change after the freeze. A refused step exits with
   code 3.

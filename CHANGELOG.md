@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-11-24
+
+With `-d`, coding goes only to a CLI implementer; subagents keep the work
+around it. The principle follows orvex-claude-delegate and delegate-skills.
+
+### Changed
+
+- Tiers: light covers web research and evidence gathering; specialized
+  covers planning, review of returned work and light tests; heavy is all
+  coding, heavy tests included.
+- `maestro delegate` under `-d` refuses a light or specialized contract
+  whose scope lists a non-test file (`CLI_REQUIRED`, exit 3).
+- Guard (with hooks):
+  - a subagent launch (Task, Agent) must name an existing maestro brief
+    (`SUBAGENT_WITHOUT_BRIEF`, every mode);
+  - under `-d`, a subagent run of a heavy brief, or a subagent write to a
+    non-test product file, is denied `CLI_DELEGATION_REQUIRED`;
+  - a direct engine or relay launch is denied under `-d` too
+    (`CLI_DIRECT_LAUNCH`): the only route is `maestro -d delegate`.
+- Claude Code: a new UserPromptSubmit hook adds one line naming the
+  delegation mode on every prompt. The PreToolUse matcher now covers Task
+  and Agent. Run `maestro -h` again in each project to pick this up.
+
 ## [0.3.4] - 2026-11-23
 
 `-d` belongs to the conversation that gives it, and the agent trusts the

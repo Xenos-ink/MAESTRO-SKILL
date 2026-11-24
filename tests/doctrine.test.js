@@ -190,6 +190,8 @@ const EVENT_TOKENS = [
   ['post_tool_use_failure', 'post_tool_use_failure'],
   ['SessionStart', 'session_start'],
   ['session_start', 'session_start'],
+  ['UserPromptSubmit', 'user_prompt_submit'],
+  ['user_prompt_submit', 'user_prompt_submit'],
   ['PreToolUse', 'pre_tool_use'],
   ['pre_tool_use', 'pre_tool_use'],
   ['PostToolUse', 'post_tool_use'],
