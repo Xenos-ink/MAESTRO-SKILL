@@ -39,14 +39,15 @@ const NORMALIZED = {
   Stop: 'stop',
   PreCompact: 'pre_compact',
   SessionEnd: 'session_end',
+  UserPromptSubmit: 'user_prompt_submit',
 };
 
 const SPEC = {
   'claude-code': {
     file: ['.claude', 'settings.json'],
     kind: 'json',
-    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
-    matchers: { PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*' },
+    events: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
+    matchers: { PreToolUse: 'Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__.*' },
   },
   codex: {
     file: ['.codex', 'hooks.json'],

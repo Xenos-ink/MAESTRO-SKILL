@@ -23,6 +23,7 @@ const HOOK_EVENT_NAMES = {
   pre_compact: 'PreCompact',
   stop: 'Stop',
   session_end: 'SessionEnd',
+  user_prompt_submit: 'UserPromptSubmit',
 };
 
 const ALLOW = Object.freeze({ code: 0, stdout: '', stderr: '' });

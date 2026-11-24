@@ -176,9 +176,19 @@ not change (`PLAN_CHANGED_AFTER_FREEZE`). Details: [references/phases.md](refere
 
 | Tier | Examples | Executor |
 |---|---|---|
-| light | search, summarize a document, read a long file | economical native subagent; read-only, contract scope `[]` |
-| specialized | architecture analysis, security review, test design | specialized native subagent |
-| heavy | coding, refactoring, bug fixing, writing tests | native subagent; a CLI implementer when the session has `-d` |
+| light | web research, search, evidence gathering, summarize a document, read a long file | economical native subagent; read-only, contract scope `[]` |
+| specialized | planning, architecture analysis, review of returned work, security review, test design, light tests | specialized native subagent; with `-d` its scope may list test files only |
+| heavy | coding: features, refactoring, bug fixing, heavy tests | native subagent without `-d`; with `-d` a CLI implementer, always |
+
+With `-d` the split is fixed, after orvex-claude-delegate: every coding task goes to a CLI
+implementer, and subagents keep the work around it (planning, reviewing what an implementer
+returned, web research, evidence gathering, and light tests you direct). A heavy test suite
+is coding: CLI. `maestro delegate` refuses a light or specialized contract that would write
+code under `-d` (`CLI_REQUIRED`). With hooks the guard also denies a subagent launch without
+a maestro brief (`SUBAGENT_WITHOUT_BRIEF`, both modes), a subagent run of a heavy brief, or
+a subagent write to a non-test product file under `-d` (`CLI_DELEGATION_REQUIRED`), and any
+direct engine launch (`CLI_DIRECT_LAUNCH` with `-d`, `CLI_DELEGATION_DISABLED` without).
+On every prompt it reminds you of the mode (Claude Code).
 
 - Default executor: the cheapest subagent able to do the job at the required level, never
   the strongest model by habit.

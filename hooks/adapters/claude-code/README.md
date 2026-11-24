@@ -14,7 +14,8 @@ Every entry runs `node <this checkout>/hooks/core/maestro-hook.js --host claude-
 | Native event | Normalized | Behaviour |
 |---|---|---|
 | SessionStart | session_start | `source=compact` restores the 9-item archive; otherwise status + next action |
-| PreToolUse (matcher `Write\|Edit\|MultiEdit\|NotebookEdit\|Bash\|PowerShell\|mcp__.*`) | pre_tool_use | product-code guard; a deny is a `{"decision":"block"}` reply |
+| UserPromptSubmit | user_prompt_submit | one line of context naming the delegation mode (cli with -d, else native) and its routing |
+| PreToolUse (matcher `Write\|Edit\|MultiEdit\|NotebookEdit\|Bash\|PowerShell\|Task\|Agent\|mcp__.*`) | pre_tool_use | product-code guard and delegation routing (a subagent launch needs a maestro brief); a deny is a `{"decision":"block"}` reply |
 | PostToolUse | post_tool_use | audit line |
 | PostToolUseFailure | post_tool_use_failure | audit line (`ok: false`) |
 | Stop | stop | rolling checkpoint + evidence reminder |
@@ -23,7 +24,7 @@ Every entry runs `node <this checkout>/hooks/core/maestro-hook.js --host claude-
 
 ## Events the host lacks / limits
 
-- No `UserPromptSubmit` hook is wired: MAESTRO has no `user_prompt_submit` event.
+- `UserPromptSubmit` adds the delegation-mode reminder on every prompt in a MAESTRO project and nothing elsewhere.
 - A native `PostCompact` event is **not** wired. Post-compact restore runs on SessionStart `compact`.
 
 ## Verified vs assumed

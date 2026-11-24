@@ -7,9 +7,40 @@ Source: `lib/delegation/tiers.js` (routing and the plan gate), `lib/delegation/d
 
 | Tier | Typical work | Executor | Rule the CLI enforces |
 |---|---|---|---|
-| light | search, summarize a document, read a long file | economical native subagent (the cheapest model able to do the task) | contract field 4 `scope` must be `[]`: read and analysis only |
-| specialized | architecture analysis, security review, test design | specialized native subagent | product files in scope only while `executing` with the phase `in_progress` |
-| heavy | coding, refactoring, bug fixing, writing tests | native subagent by default; CLI implementer when delegation is enabled (`-d`) | needs plan `approved` or `frozen`, state `executing`, the task's phase `in_progress` |
+| light | web research, search, evidence gathering, summarize a document, read a long file | economical native subagent (the cheapest model able to do the task) | contract field 4 `scope` must be `[]`: read and analysis only |
+| specialized | planning, architecture analysis, review of returned work, security review, test design, light tests | specialized native subagent | product files in scope only while `executing` with the phase `in_progress`; with `-d` test files only (`CLI_REQUIRED`) |
+| heavy | coding: features, refactoring, bug fixing, heavy tests | native subagent without `-d`; CLI implementer with `-d` | needs plan `approved` or `frozen`, state `executing`, the task's phase `in_progress` |
+
+## With `-d`: coding goes to a CLI, everything around it to subagents
+
+The principle comes from orvex-claude-delegate and delegate-skills: the main agent
+orchestrates, CLI implementers write the code, and native subagents do the work around
+it. Under `-d`:
+
+| Work | Who |
+|---|---|
+| features, refactors, bug fixes, heavy tests (any code) | CLI implementer, `maestro -d delegate --tier heavy` |
+| planning, architecture, review of what an implementer returned | specialized subagent |
+| web research, evidence gathering, reading and summarizing | light subagent |
+| light tests written under your direction | specialized subagent, scope test files only |
+
+Test files: a directory segment `tests`, `test`, `__tests__`, `spec`, `specs`, or a name
+`*.test.*`, `*.spec.*`, `*_test.*`, `*_spec.*`, `test_*.py` (`lib/core/testpaths.js`).
+Whether a test suite is light or heavy is your call; a suite that needs real design work or
+touches many files is heavy.
+
+Enforcement:
+- `maestro delegate` under `-d` refuses a light or specialized contract whose scope lists
+  a non-test file: `CLI_REQUIRED`, exit 3, naming the heavy command.
+- With hooks, the guard denies a subagent launch (Task, Agent) whose input names no
+  existing maestro brief (`SUBAGENT_WITHOUT_BRIEF`, both modes), a subagent launch of a
+  heavy brief under `-d` (`CLI_DELEGATION_REQUIRED`), a subagent write to a non-test product
+  file under `-d` (`CLI_DELEGATION_REQUIRED`), and a direct engine or relay launch
+  (`CLI_DIRECT_LAUNCH` under `-d`; `CLI_DELEGATION_DISABLED` without).
+- On Claude Code a UserPromptSubmit hook adds one line naming the mode on every prompt.
+
+Hooks cannot make an agent call a tool; they deny the other paths and remind it of the
+mode. Kimi does not load project hooks, so there only the CLI checks apply.
 
 Default: the cheapest subagent able to do the job at the required level, not the strongest
 model. The class `maestro delegate` prints for heavy native work says "strongest native

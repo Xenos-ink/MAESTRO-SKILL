@@ -12,7 +12,8 @@ const guard = require('../guard.js');
 
 function run(ctx) {
   const { payload } = ctx;
-  if (!payload || guard.toolClass(payload.tool_name) === null) return { decision: 'allow' };
+  const cls = payload ? guard.toolClass(payload.tool_name) : null;
+  if (cls !== 'write' && cls !== 'shell') return { decision: 'allow' }; // subagent launches change no file themselves
   const root = ctx.root();
   let changed = [];
   try {

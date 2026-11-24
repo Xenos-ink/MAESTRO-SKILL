@@ -165,6 +165,14 @@ pre_tool_use hook.
   `powershell -Command` or `cmd /c`. Reading those files and native subagent tools are not
   affected. A missing or unreadable session record counts as no `-d`. With `-d` the
   supported route is still `maestro delegate`.
+- Direct engine launch with `-d` (main agent and subagents), `CLI_DIRECT_LAUNCH`: the same
+  launches are denied under `-d` too; the only route to a CLI implementer is
+  `maestro -d delegate --tier heavy`.
+- Subagent launch (Task, Agent; every mode), `SUBAGENT_WITHOUT_BRIEF`: the tool input must
+  name an existing `.maestro/evidence/<NN>/<task>/brief.md` or `.maestro/session/briefs/*.md`.
+  Under `-d` a brief whose first line says `tier heavy` is denied `CLI_DELEGATION_REQUIRED`.
+- Subagent product writes under `-d`, `CLI_DELEGATION_REQUIRED`: a subagent writes test
+  files only; any other product file is coding for a CLI implementer.
 - An unrecognized shell command is allowed.
 - False denials. Because of the over-approximation you may be denied an unusual but
   harmless shell command (a commit message holding `;` or `>`, a `--reason` holding them in
