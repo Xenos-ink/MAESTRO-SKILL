@@ -41,6 +41,8 @@ with the hint "use -d -h". `-h` never means help.
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
 | `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
 | `maestro status` | root, state (and "from" when suspended), plan, last transition, next allowed transitions |
+| `maestro plan revise --by owner --note "<owner words>"` | reopens a frozen plan (state `plan_frozen` or `executing`): archives it under `.maestro/archive/plans/rev-<n>/`, state `planning`, plan `draft`, every non-accepted phase back to `pending`. `RUN_IN_FLIGHT`, `ILLEGAL_TRANSITION`. Never start over with a new `.maestro/` |
+| `maestro phase revise <NN> --file <PHASE.md>` | replaces a pending phase's file while the plan is draft (after `plan revise`); `PLAN_FROZEN` otherwise |
 | `maestro session` | prints the session record `.maestro/session/current.json`: `delegation` (`cli` after `maestro -d`, `native` after bare `maestro`; with hooks a new conversation starts `native`, compaction and resume keep it), `hooks`, `session_id`, `started_at` |
 | `maestro state show` | prints `state.json` |
 | `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |

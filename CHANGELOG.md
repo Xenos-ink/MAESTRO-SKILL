@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-11-27
+
+A frozen plan can be revised without starting over, and the audit fits
+projects whose build writes into the tree (D365). Field report: an agent
+asked the owner twice to rename `.maestro` and run `maestro init` again.
+
+### Added
+
+- `maestro plan revise --by owner --note "<owner words>"`: from
+  `plan_frozen` or `executing` back to `planning`, with the frozen plan
+  archived under `.maestro/archive/plans/rev-<n>/`. Every phase that is not
+  accepted returns to pending; accepted work, evidence and history stay.
+  Refused while a CLI run is in flight (`RUN_IN_FLIGHT`).
+- `maestro phase revise <NN> --file <PHASE.md>`: replaces a pending phase
+  while the plan is draft.
+- SKILL.md: never ask the owner to delete `.maestro/` or re-init.
+
+### Fixed
+
+- `maestro audit verify` reported git-ignored build output (`bin/`,
+  `XppMetadata/`, `.vs/`) even when `.maestro/project/audit-ignore` listed
+  it: the git scan never read audit-ignore. It now skips git-ignored files
+  that audit-ignore lists; tracked files are never skipped.
+- A CLI run that ended in timeout, failure or interruption did not record
+  the files it changed, so they showed as unattributed. They are now
+  recorded with the run's actor and `ok: false`.
+
 ## [0.4.2] - 2026-11-26
 
 ### Fixed
