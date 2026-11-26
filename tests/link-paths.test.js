@@ -136,10 +136,14 @@ const SESSION_MARKERS = new Set([
   'MAESTRO_EXECUTOR_TOKEN',
 ]);
 
+// Also drops every inherited npm_config_* key: under `npm test` npm exports
+// npm_config_prefix pointing at the REAL global prefix, and a test that
+// deletes the key from its own overrides would otherwise get it back here
+// (the userconfig test below linked into the real prefix that way).
 function stripSessionMarkers(env) {
   const out = {};
   for (const [key, value] of Object.entries(env)) {
-    if (!SESSION_MARKERS.has(key.toUpperCase())) out[key] = value;
+    if (!SESSION_MARKERS.has(key.toUpperCase()) && !/^npm_config_/i.test(key)) out[key] = value;
   }
   return out;
 }

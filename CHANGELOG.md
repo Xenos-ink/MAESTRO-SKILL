@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-11-26
+
+### Fixed
+
+- Running the test suite with `npm test` could break the real global
+  `maestro` command (`Cannot find module ...node_modules\maestro-skill\bin\maestro.js`).
+  `npm test` exports `npm_config_prefix` pointing at the real global npm
+  folder; one link test removed the key from its own overrides but
+  inherited it back from `process.env`, so `npm link` ran against the real
+  prefix with a temp skill folder that was deleted afterwards.
+  `scripts/run-tests.js` now removes every inherited `npm_config_*` key
+  before any test runs, the link tests drop them too, and the runner fails
+  loudly if the real global maestro link changed during the run.
+
 ## [0.4.1] - 2026-11-26
 
 Field fixes: a MAESTRO session could not delegate from the first try.
