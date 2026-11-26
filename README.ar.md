@@ -236,6 +236,7 @@ maestro uninstall --yes       # no question (needed when there is no terminal)
 - الأمر `maestro` يفشل برسالة `Cannot find module ...
 ode_modulesmaestro-skillinmaestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME.agentsskillsmaestroinmaestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
 - الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: العلم `-d` يخص المحادثة، وكل محادثة جديدة تبدأ بالوضع `native`. اكتب `/maestro -d` داخل جلسة الوكيل، والأمر `maestro session` يعرض الوضع الحالي.
+- الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. فـ orvex-claude-delegate يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات orvex وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
 - الأمر `maestro link` يقول إن الحزمة العامة لا تشير إلى المجلد: تحقّق من `npm prefix -g`، ثم شغّل `maestro unlink` (أو `npm uninstall -g maestro-skill`) واربط من جديد من المجلد الذي تريده.
 
 ## البدء السريع

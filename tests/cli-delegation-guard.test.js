@@ -91,7 +91,7 @@ const ALLOWED = [
 ];
 
 test('without -d: the main agent may not launch an engine CLI or a relay', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     for (const delegation of [undefined, 'native']) {
       const proj = setupProject(env, delegation);
       for (const [tool, command] of DENIED) {
@@ -109,7 +109,7 @@ test('without -d: the main agent may not launch an engine CLI or a relay', () =>
 });
 
 test('without -d: a subagent may not launch an engine CLI either', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const proj = setupProject(env, 'native');
     const v = guard.evaluate(shell(proj, 'Bash', 'codex exec "task"', 'agent-1'), proj, {});
     assert.strictEqual(v.decision, 'deny');
@@ -118,7 +118,7 @@ test('without -d: a subagent may not launch an engine CLI either', () => {
 });
 
 test('with -d: the rule does not deny engine runs', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const proj = setupProject(env, 'cli');
     for (const [tool, command] of DENIED) {
       const v = guard.evaluate(shell(proj, tool, command), proj, {});
@@ -131,7 +131,7 @@ test('with -d: the rule does not deny engine runs', () => {
 // it: a new conversation (source startup or clear) starts native even when
 // an older one recorded cli; compact and resume keep the recorded mode.
 test('session start names the mode and resets -d for a new conversation', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const cases = [
       ['native', 'startup', /native subagents only/, 'native'],
       ['cli', 'startup', /native subagents only/, 'native'],
@@ -160,7 +160,7 @@ test('session start names the mode and resets -d for a new conversation', () => 
 });
 
 test('the hook entry denies an engine run without -d (claude-code contract)', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const proj = setupProject(env, 'native');
     const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'pre_tool_use'], {
       cwd: proj,

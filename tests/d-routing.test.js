@@ -115,7 +115,7 @@ const payload = (root, tool, input, agentId) => ({
 let shared = null;
 function project() {
   if (shared) return shared;
-  withHome((env) => {
+  withHome((home, env) => {
     const root = mkProject();
     walkToExecuting(root, env);
     shared = { root, env };
@@ -124,7 +124,7 @@ function project() {
 }
 
 test('1. with -d a non-test scope on a light or specialized contract is refused CLI_REQUIRED', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const root = mkProject();
     walkToExecuting(root, env);
     const code = contractFile(root, 't1', ['src/util.js']);
@@ -214,7 +214,7 @@ function runHook(event, cwd, env, input) {
 }
 
 test('5. user_prompt_submit names the mode in a project and is silent outside one', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const root = mkProject();
     ok(root, env, ['init']);
     for (const [mode, expected] of [['cli', /delegation: cli/], ['native', /delegation: native/]]) {
@@ -233,7 +233,7 @@ test('5. user_prompt_submit names the mode in a project and is silent outside on
 });
 
 test('6. claude-code install registers UserPromptSubmit and guards Task and Agent', () => {
-  withHome((env) => {
+  withHome((home, env) => {
     const root = mkProject();
     ok(root, env, ['init']);
     ok(root, env, ['hooks', 'install', '--host', 'claude-code']);

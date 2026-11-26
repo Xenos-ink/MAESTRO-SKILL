@@ -20,6 +20,7 @@ const archive = require('../../../lib/core/archive.js');
 const { writeJson } = require('../../../lib/core/fsx.js');
 const history = require('../../../lib/core/history.js');
 const paths = require('../../../lib/core/paths.js');
+const conflicts = require('../../../lib/core/conflicts.js');
 
 const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex'];
 const MAX_CONTEXT = 1990;
@@ -142,6 +143,13 @@ function run(ctx) {
     lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
   }
   lines.push(...failuresSince(root, lastRestore));
+  try {
+    for (const l of conflicts.lines(conflicts.check(root))) {
+      lines.push(clip(`WARNING: ${l} Tell the user before planning any delegation.`, MAX_LINE * 2));
+    }
+  } catch {
+    // a conflict check never blocks the session
+  }
   const fresh = payload.source === 'startup' || payload.source === 'clear';
   const delegation = fresh ? 'native' : readCurrent(root).delegation === 'cli' ? 'cli' : 'native';
   lines.push(
