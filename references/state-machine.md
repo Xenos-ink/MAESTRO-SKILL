@@ -16,8 +16,8 @@ PHASE-NN.md. Source: `lib/core/state.js`, `lib/core/gates-*.js`, `lib/core/phase
 | questions_open | discussing, planning | none |
 | discussing | questions_open, plan_approved | plan_approved only through `maestro plan approve --by owner --note "..."`, with zero open questions (`QUESTIONS_OPEN`) |
 | plan_approved | plan_frozen, planning | plan_frozen only through `maestro plan freeze` |
-| plan_frozen | executing | PLAN.md and every PHASE-NN.md still match the freeze hashes (`PLAN_CHANGED_AFTER_FREEZE`); a registered PHASE-NN.md lists at least one acceptance test (`NO_PHASES`) |
-| executing | final_audit | every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`) |
+| plan_frozen | executing, planning | executing: PLAN.md and every PHASE-NN.md still match the freeze hashes (`PLAN_CHANGED_AFTER_FREEZE`); a registered PHASE-NN.md lists at least one acceptance test (`NO_PHASES`). planning: only through `maestro plan revise` |
+| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`). planning: only through `maestro plan revise` |
 | final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
 | reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`); performed by `maestro archive --reason final` |
 | archived | (none, terminal) | |
@@ -39,6 +39,23 @@ recomputes the hashes ([integrity-limits.md](integrity-limits.md)).
 
 The `plan` field of `state.json` moves `draft -> approved -> frozen` with
 `maestro plan approve` and `maestro plan freeze`.
+
+## Revising a frozen plan
+
+`maestro plan revise --by owner --note "<owner words>"` is the way back from a frozen plan
+(state `plan_frozen` or `executing`) when the owner decides the plan must change: a new
+phase, a different verification command, a different order. It never needs a new `.maestro/`.
+
+- Refused while a CLI run is in flight (`RUN_IN_FLIGHT`) and from any other state
+  (`ILLEGAL_TRANSITION`). `maestro state transition planning` cannot do it.
+- Archives the frozen PLAN.md, every PHASE-NN.md and the freeze hashes under
+  `.maestro/archive/plans/rev-<n>/`, and records the owner's words in the history.
+- State goes to `planning`, the plan field to `draft` (no freeze hashes), `plan_revision`
+  to n. Every phase that is not `accepted` goes back to `pending`; accepted phases, tasks,
+  evidence, the audit baseline and the history stay.
+- Then: edit PLAN.md, `maestro phase revise NN --file <PHASE.md>` for a pending phase or
+  `maestro phase new NN` for a new one, submit, questions, discuss, approve, freeze,
+  executing, `maestro phase start NN`.
 
 ## Phase states (inside executing)
 

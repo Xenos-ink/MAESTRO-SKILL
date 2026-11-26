@@ -139,8 +139,8 @@ const SECTION_63_TABLE = {
   questions_open: ['discussing', 'planning'],
   discussing: ['questions_open', 'plan_approved'],
   plan_approved: ['plan_frozen', 'planning'],
-  plan_frozen: ['executing'],
-  executing: ['final_audit'],
+  plan_frozen: ['executing', 'planning'], // planning: only via maestro plan revise (0.5.0)
+  executing: ['final_audit', 'planning'], // planning: only via maestro plan revise (0.5.0)
   final_audit: ['reporting', 'executing'],
   reporting: ['archived'],
   archived: [],

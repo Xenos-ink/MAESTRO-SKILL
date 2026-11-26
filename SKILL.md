@@ -78,6 +78,19 @@ Diffs, test reports, logs, research and phase reports. They are written as files
 `.maestro/evidence/` and returned to you for inspection and a decision. You read
 summaries and paths, not raw output.
 
+## When the plan has to change
+
+If a frozen plan turns out wrong (a missing phase, a verification command that cannot
+pass, a premise that changed), ask the owner in QUESTIONS.md. On their decision run
+`maestro plan revise --by owner --note "<owner words>"`: it archives the frozen plan and
+returns to planning with everything done so far kept. Then edit PLAN.md, use
+`maestro phase revise NN --file <f>` or `maestro phase new NN --file <f>`, and go through
+submit, questions, approve and freeze again. Never ask the owner to rename or delete
+`.maestro/` or to run `maestro init` again: that throws away the history, evidence and
+audit trail. For build output that breaks `maestro audit verify` (for example `bin/`,
+`XppMetadata/`, `.vs/`), ask the owner to list it in `.maestro/project/audit-ignore`;
+it applies to git-ignored files only.
+
 ## Session start and after compaction
 
 1. No `.maestro/` yet: run `maestro init` in the project root (it refuses the home
