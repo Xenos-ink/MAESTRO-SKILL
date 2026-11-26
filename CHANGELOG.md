@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-11-26
+
+Field fixes: a MAESTRO session could not delegate from the first try.
+
+### Fixed
+
+- The guard denied the Claude desktop app's own task-list tool
+  (`mcp__ccd_turn__update_plan`) as a product write. Host UI MCP tools
+  (`mcp__ccd_*`, widgets, the browsers, scheduled tasks, the connector
+  registry) are no longer treated as writes.
+- The guard denied read-only shell commands whose grep or sed pattern held
+  XML tags (`grep "<Name>\|<Table>" f.xml`): its raw pass read the `>` of
+  the tag as a redirect. Tag tokens are now ignored there; real redirects,
+  unquoted `<in>out` included, are still denied.
+- An MCP tool whose name says `generate` now counts as a write.
+
+### Added
+
+- `maestro doctor` and the session-start context report setups that block
+  delegation: the Agent tool listed in `permissions.deny` of a Claude Code
+  settings file (orvex-claude-delegate adds it, so no native subagent can
+  run), and another orchestrator's hooks (orvex) in the same project.
+  `doctor --json` carries them under `conflicts`.
+
 ## [0.4.0] - 2026-11-24
 
 With `-d`, coding goes only to a CLI implementer; subagents keep the work

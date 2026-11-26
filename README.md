@@ -327,6 +327,11 @@ ode_modulesmaestro-skillinmaestro.js`: the
 - The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
   conversation and a new conversation starts as `native`. Type `/maestro -d` in the agent
   session; `maestro session` shows the mode.
+- The agent says it has no Agent (subagent) tool, or cannot delegate at all: another
+  orchestrator is set up in the same project. orvex-claude-delegate adds `"Agent"` to
+  `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
+  prints a `conflict:` line for each. Use one orchestrator per project: remove the orvex
+  hooks and that deny rule there, or work with `-d`.
 - `maestro link` says the global package does not resolve to the folder: check
   `npm prefix -g`, run `maestro unlink` (or `npm uninstall -g maestro-skill`) and link
   again from the folder you want.

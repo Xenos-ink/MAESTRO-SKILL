@@ -58,11 +58,16 @@ const { isTestPath } = require('../../lib/core/testpaths.js');
 
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
 const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
+// MCP servers of the host itself (Claude desktop app task list, sessions and
+// panes; widgets; the built-in and Chrome browsers; scheduled tasks; the
+// connector registry). Their write-like verbs (update_plan, set_setting)
+// never touch project files.
+const HOST_UI_MCP = /^mcp__(?:ccd_[a-z_]*|visualize|claude_browser|claude-in-chrome|scheduled-tasks|mcp-registry)__/;
 // Native subagent launchers (Claude Code Task/Agent, OpenCode task).
 const SUBAGENT_TOOLS = new Set(['task', 'agent']);
 // A case-insensitive substring, wherever the verb sits in the name
 // (fileWrite, overwrite_file, writeFile, edit.file).
-const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save/i;
+const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save|generate/i;
 const WRITE_LIKE_NAME = /(write|edit|patch|replace|create|delete|remove|move|rename|insert|append)/i;
 const NULL_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', 'nul', '$null']);
 const PROVIDER_PATH = /^(?:env|variable|function|alias):/i; // PowerShell non-file drives
@@ -76,7 +81,10 @@ function toolClass(name, input) {
   if (WRITE_TOOLS.has(lower)) return 'write';
   if (SHELL_TOOLS.has(lower)) return 'shell';
   if (SUBAGENT_TOOLS.has(lower)) return 'subagent';
-  if (lower.startsWith('mcp__')) return MCP_WRITE_VERB.test(name.split('__').pop()) ? 'write' : null;
+  if (lower.startsWith('mcp__')) {
+    if (HOST_UI_MCP.test(lower)) return null; // the host's own UI and session tools write no project file
+    return MCP_WRITE_VERB.test(name.split('__').pop()) ? 'write' : null;
+  }
   if (input === undefined || !WRITE_LIKE_NAME.test(name)) return null;
   return inputPaths(input).length > 0 ? 'write' : null;
 }

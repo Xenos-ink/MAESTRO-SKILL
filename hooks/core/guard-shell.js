@@ -228,6 +228,7 @@ function lex(text, raw) {
 // carets (cmd escape) deleted, so `Set-`Content`, `ec^ho`, `it\'s` or an
 // apostrophe in a comment cannot open or hide anything.
 const flatten = (text) => text.replace(/[`'"^]/g, '');
+const XML_TAG = /<\/?[A-Za-z_][\w.:-]*>/g;
 
 // --- per-command rules ---------------------------------------------------------
 
@@ -691,7 +692,10 @@ function scanText(text, ctx, depth, raw) {
     return;
   }
   if (ctx.main && !raw && dynamicMaestro(text)) ctx.selfRemove = true;
-  if (raw) text = flatten(text);
+  // XML tag tokens (<Name>, </Name>) in grep/sed patterns are not redirects.
+  // Only the raw pass drops them: the quote-aware segment pass still reads an
+  // unquoted `<in>out` as the redirect it is.
+  if (raw) text = flatten(text.replace(XML_TAG, ' '));
   if (hookManagement(text)) ctx.selfRemove = true;
   if (ctx.main && hookEntryNamed(text)) ctx.hookEntry = true;
   const { commands, redirects } = lex(text, raw);
