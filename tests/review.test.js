@@ -295,3 +295,18 @@ test('reviewer equal to implementer rejected', () => {
     runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
   });
 });
+
+test('re-delegating after task rework includes rework reason and review.md path in brief.md', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1');
+    reviewTask(root, env, 't1');
+    runOk(root, env, ['task', 'rework', 't1', '--reason', 'fix missing edge case'], 'maestro task rework t1');
+    runOk(root, env, ['delegate', '--contract', validContractPath, '--tier', 'heavy'], 're-delegate t1');
+    const brief = fs.readFileSync(path.join(root, '.maestro', 'evidence', '01', 't1', 'brief.md'), 'utf8');
+    assert.ok(brief.includes('## Rework Instructions'), `expected Rework Instructions in brief:\n${brief}`);
+    assert.ok(brief.includes('fix missing edge case'), `expected rework reason in brief:\n${brief}`);
+    assert.ok(brief.includes('.maestro/evidence/01/t1/review.md'), `expected review.md path in brief:\n${brief}`);
+  });
+});
