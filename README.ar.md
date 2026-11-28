@@ -250,6 +250,15 @@ maestro config wizard --answer default-cli=<key>
 
 المفتاح `<key>` أحد المحركات المعروضة، أو `none`. يعرض المعالج أدوات البرمجة المدعومة المثبتة فعلًا على جهازك فقط، ولا يسأل مرة ثانية أبدًا، والأمر `maestro config --reset-wizard` يعيد ضبطه.
 
+ليس لـ OpenCode نموذج افتراضي، لذلك إذا اخترت `opencode` يسألك المعالج أيضًا عن النموذج (`provider/model` أو `provider/model#variant`). بدون طرفية أضفه إلى الإجابة، ويمكنك تغييره لاحقًا دون إعادة ضبط المعالج:
+
+```bash
+maestro config wizard --answer default-cli=opencode --model <provider/model>
+maestro config model opencode <provider/model> [--variant <v>]
+```
+
+ولتشغيل واحد فقط: `maestro -d delegate ... --model <m> [--variant <v>]`.
+
 بعد ذلك، في المشروع الذي تريد العمل عليه:
 
 ```bash

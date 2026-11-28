@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-11-28
+
+Three community fixes (pull requests #1, #2, #3 by MeoDaking).
+
+### Added
+
+- OpenCode model: the wizard asks for one when `opencode` is chosen
+  (`--model <provider/model[#variant]>` headless), `maestro config model
+  <engine> <model> [--variant <v>]` changes it, and `maestro -d delegate`
+  takes `--model` / `--variant` for one run. The model is passed to the
+  relay and recorded in the run.
+- `flutter`, `dart` and `gradlew` count as runnable verification commands.
+
+### Fixed
+
+- `maestro -d delegate` to `opencode` always failed: its relay requires
+  `--model` on a fresh run and MAESTRO never passed one.
+- A verification command written in backticks passed the contract check but
+  ran with the backticks (`review verify`, `phase evidence`). It now runs
+  unwrapped.
+- Re-delegating a task after `maestro task rework` gave the implementer the
+  same brief: it now carries the rework reason and the path of review.md.
+- A `#variant` in `--model` for an engine without variants is refused
+  instead of being dropped silently.
+
 ## [0.5.0] - 2026-11-27
 
 A frozen plan can be revised without starting over, and the audit fits

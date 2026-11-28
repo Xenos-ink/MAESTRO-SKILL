@@ -261,3 +261,10 @@ test('delegate refuses opencode without a configured or explicit model before cr
     assert.ok(!fs.existsSync(path.join(cwd, '.maestro', 'evidence', '01', 't1', 'run')));
   });
 });
+
+test('a #variant is refused for an engine without variants instead of being dropped', () => {
+  const { parseModelSpec } = require('../lib/delegation/capabilities.js');
+  assert.deepStrictEqual(parseModelSpec('opencode-go/kimi#high', undefined, true), { model: 'opencode-go/kimi', variant: 'high' });
+  assert.deepStrictEqual(parseModelSpec('sonnet', undefined, false), { model: 'sonnet', variant: null });
+  assert.throws(() => parseModelSpec('sonnet#high', undefined, false), (err) => err.code === 'USAGE');
+});
