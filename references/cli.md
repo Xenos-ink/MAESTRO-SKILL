@@ -51,10 +51,11 @@ with the hint "use -d -h". `-h` never means help.
 
 | Command | Does |
 |---|---|
-| `maestro config wizard --json` | the supported engines discovered on this machine; writes nothing |
-| `maestro config wizard --answer default-cli=<key>` | completes the wizard (`<key>` a discovered engine, or `none`) |
-| `maestro config wizard` | interactive prompt, terminal only |
-| `maestro config show` | prints `config.json`: `wizard_completed`, `default_cli`, `clis` (path and version per discovered engine), `safety` (read-only class per engine, from the matrix, separate from the choice) |
+| `maestro config wizard --json` | the supported engines discovered on this machine (plus `model_required` and `models` when an engine such as `opencode` requires a model); writes nothing |
+| `maestro config wizard --answer default-cli=<key> [--model <m>] [--variant <v>]` | completes the wizard (`<key>` a discovered engine, or `none`); `--model` is required for `opencode` |
+| `maestro config wizard` | interactive prompt, terminal only (asks for the model too when `opencode` is chosen) |
+| `maestro config model <engine> <model> [--variant <v>]` | sets or updates an engine's configured model (`provider/model` or `provider/model#variant`) in `config.json` without resetting the wizard |
+| `maestro config show` | prints `config.json`: `wizard_completed`, `default_cli`, `clis`, `safety`, and `models` when configured |
 | `maestro config --reset-wizard` | lets the wizard run again (the only way) |
 
 The wizard runs once. It lists only engines really installed, and only the five supported
@@ -98,7 +99,7 @@ ones. A second run never asks.
 
 | Command | Does |
 |---|---|
-| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--timeout <t>] [--accept-limitation]` | checks `--cli <key>` against the five supported engines on both routes (exit 2 `UNSUPPORTED_ENGINE`, nothing written, even without `-d`); validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction and the report path for `maestro task returned`; CLI (heavy with `-d`): checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay; on completion the task is returned; an honored `MAESTRO_RELAY_ROOT` is printed as `RELAY ROOT OVERRIDE: <path>` |
+| `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--model <m>] [--variant <v>] [--timeout <t>] [--accept-limitation]` | checks `--cli <key>` against the five supported engines on both routes (exit 2 `UNSUPPORTED_ENGINE`, nothing written, even without `-d`); validates, applies the plan gate, writes `brief.md` and `contract.json`, task delegated; native: prints the launch instruction and the report path for `maestro task returned`; CLI (heavy with `-d`): resolves `--model` / `--variant` (from flags or `config.json` `models`, required for `opencode`), checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay; on completion the task is returned; an honored `MAESTRO_RELAY_ROOT` is printed as `RELAY ROOT OVERRIDE: <path>` |
 | `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out) as `diff.patch` with sha256; never touches the index or the working tree. Every `review` subcommand needs state executing and the task's phase in_progress |
 | `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
 | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |

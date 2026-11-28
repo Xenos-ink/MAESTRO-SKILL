@@ -99,8 +99,10 @@ it applies to git-ignored files only.
    if needed, records the session (`delegation: cli|native`, `hooks`), installs hooks with
    `-h`, and prints the state and the next allowed transitions.
    - If the wizard cannot prompt (no terminal), run `maestro config wizard --json`, show the
-     user the discovered engines, ask which one is the default CLI (or `none`), then
-     `maestro config wizard --answer default-cli=<key>`. It never asks again.
+     user the discovered engines, ask which one is the default CLI (or `none`) — and for
+     `opencode`, also ask which model (`provider/model[#variant]`) to use — then run
+     `maestro config wizard --answer default-cli=<key>` (adding `--model <m>` for `opencode`).
+     It never asks again.
 3. With hooks, SessionStart injects the status, or after a compaction the restored 9-item
    summary. Read it and continue from item 9 (next action). Without hooks (or on a host
    with no compaction hook) run `maestro restore` yourself; `NO_ARCHIVE` means use
@@ -223,9 +225,10 @@ On every prompt it reminds you of the mode (Claude Code).
   at most 20 lines." Do not paste the brief into your own context. When it replies, record
   the return: `maestro task returned <task-id> --report <report path>`; the CLI accepts only
   the report path the brief named, and only for a task `maestro delegate` delegated.
-- CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>]`, or any
+- CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`, or any
   delegate after a bare `maestro -d` in this session. The vendored relay runs the engine
-  (default from the wizard, or `--cli`) and marks the task returned on completion. Engines:
+  (default from the wizard, or `--cli`; `opencode` uses its configured model or `--model`)
+  and marks the task returned on completion. Engines:
   claude, codex, kimi, opencode, zcode only. A failed or interrupted run exits 1 with
   status, exit code, stderr tail and run path: report it, never swallow it. A printed
   `RELAY ROOT OVERRIDE` line means the run did not use the vendored relay: report it as a
