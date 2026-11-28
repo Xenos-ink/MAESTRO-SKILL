@@ -120,3 +120,20 @@ test('empty Assumptions rejected', () => {
   const contract = { ...readValidFixture(), assumptions: '' };
   assertContractInvalid(checkContract(contract, 'specialized'), 'assumptions');
 });
+
+test('flutter and dart commands pass runnable checks without backticks', () => {
+  const contract = {
+    ...readValidFixture(),
+    verification: ['flutter analyze', 'dart test'],
+    completion_criteria: ['flutter test exits 0'],
+  };
+  assert.strictEqual(checkContract(contract, 'heavy').status, 0);
+});
+
+test('evidence.runCommands unwraps a command wrapped in backticks', () => {
+  const evidence = require('../lib/core/evidence.js');
+  const cwd = mkProject();
+  const out = evidence.runCommands(cwd, ['`node -e "process.exit(0)"`']);
+  assert.strictEqual(out.overall, 0, out.text);
+  assert.strictEqual(out.results[0].code, 0);
+});
