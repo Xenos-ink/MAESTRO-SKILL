@@ -106,7 +106,7 @@ attributed to a delegated executor (a subagent or a CLI run), so a change you ma
 through a shell blocks the phase.
 
 `maestro delegate --contract <file> --tier light|specialized|heavy [--mode write|read-only]
-[--cli <key>] [--timeout <t>] [--accept-limitation]` checks, in order: the history chain,
+[--cli <key>] [--model <m>] [--variant <v>] [--timeout <t>] [--accept-limitation]` checks, in order: the history chain,
 the contract for the tier (`CONTRACT_INVALID`), that the task is registered and its contract
 unchanged, the plan gate (`PLAN_NOT_APPROVED`), the route, the CLI pre-checks. Only then it
 writes `.maestro/evidence/<NN>/<task>/brief.md` and `contract.json` and moves the task to
