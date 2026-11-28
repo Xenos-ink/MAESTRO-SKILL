@@ -351,6 +351,17 @@ maestro config wizard --answer default-cli=<key>
 `<key>` is a listed engine, or `none`. The wizard lists only the supported CLIs installed
 on your machine and never asks again; `maestro config --reset-wizard` resets it.
 
+OpenCode has no default model, so choosing `opencode` also asks for one
+(`provider/model`, or `provider/model#variant`). Headless, add it to the answer, and change
+it later without resetting the wizard:
+
+```bash
+maestro config wizard --answer default-cli=opencode --model <provider/model>
+maestro config model opencode <provider/model> [--variant <v>]
+```
+
+One run can override it: `maestro -d delegate ... --model <m> [--variant <v>]`.
+
 Then, in the project you want to work on:
 
 ```bash
