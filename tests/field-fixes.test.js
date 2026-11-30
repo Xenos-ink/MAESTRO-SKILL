@@ -178,3 +178,19 @@ test('4. guard: literal shell variables are expanded and temp scratch writes are
     for (const [command, agent] of denied) assert.strictEqual(verdict(command, agent).decision, 'deny', command);
   });
 });
+
+test('5. audit attribute without --run records the file as the owner; a later edit shows again', () => {
+  const root = mkProject();
+  withHome((home, env) => {
+    ok(root, env, ['init']);
+    put(path.join(root, 'src', 'Numbering.xml'), '<a/>\n');
+    assert.match(runCli(['audit', 'verify'], { cwd: root, env }).stdout, /UNATTRIBUTED src\/Numbering\.xml/);
+    const res = ok(root, env, ['audit', 'attribute', 'src/Numbering.xml', '--by', 'owner', '--note', 'reviewed by me']);
+    assert.match(res.stdout, /attributed to owner/);
+    const clean = runCli(['audit', 'verify'], { cwd: root, env });
+    assert.ok(!/Numbering/.test(clean.stdout), `attributed: ${clean.stdout}`);
+    put(path.join(root, 'src', 'Numbering.xml'), '<a changed="by a later run"/>\n');
+    const again = runCli(['audit', 'verify'], { cwd: root, env });
+    assert.match(again.stdout, /UNATTRIBUTED src\/Numbering\.xml/, 'only the recorded content is covered');
+  });
+});

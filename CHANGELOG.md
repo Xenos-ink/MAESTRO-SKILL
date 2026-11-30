@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-11-30
+
+### Changed
+
+- `maestro audit attribute <path>... --by owner --note "..."` works without
+  `--run`: the files are recorded as the owner's (actor `owner`). As with a
+  run, only their current content is covered, so a later edit is reported
+  again by `maestro audit verify`.
+
 ## [0.7.0] - 2026-11-30
 
 Fixes from a field report (LogicPayroll, D365).

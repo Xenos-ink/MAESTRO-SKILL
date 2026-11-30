@@ -337,6 +337,8 @@ A failed step stops the run with exit 1 and the last line names the step
 - `maestro audit verify` lists files that an old CLI run wrote but never recorded (a run
   that timed out before 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner
   --note "<why>"`. The run id is in `.maestro/evidence/<NN>/<task>/run*/dispatch.json`.
+  Without `--run` the files are recorded as yours. Only their current content is covered:
+  a later change shows up again.
 - A maestro command refuses `CONCURRENT_UPDATE`: another maestro command changed the
   project state while it ran. Nothing was lost; run it again.
 - `maestro link` says the global package does not resolve to the folder: check
