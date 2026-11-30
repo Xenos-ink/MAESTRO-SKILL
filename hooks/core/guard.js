@@ -50,7 +50,8 @@ const path = require('node:path');
 const { appendJsonl, sha256 } = require('../../lib/core/fsx.js');
 const paths = require('../../lib/core/paths.js');
 const state = require('../../lib/core/state.js');
-const { readActiveRuns } = require('../../lib/core/audit.js');
+const os = require('node:os');
+const { readActiveRuns, canonical } = require('../../lib/core/audit.js');
 const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell } = require('./guard-shell.js');
 const { delegationEnabled } = require('../../lib/commands/session.js');
@@ -111,10 +112,58 @@ function writeTargets(tool, input, cwd) {
   return raw.map((p) => ({ abs: path.resolve(cwd, p), label: p }));
 }
 
+// Literal shell assignments NAME=value that a command line makes exactly once,
+// before any use, and never names otherwise (no +=, for, read, export, a
+// second assignment): {NAME: value}. The value is one plain word (no quote,
+// $, backtick, space or operator), so it is known without running anything.
+function literalAssignments(command) {
+  const found = {};
+  const re = /(?:^|[;&|\n(]\s*)([A-Za-z_]\w*)=([^\s;&|'"`$()<>]+)(?=[\s;&|)]|$)/g;
+  for (const m of command.matchAll(re)) found[m[1]] = m[1] in found ? null : { value: m[2], at: m.index };
+  const out = {};
+  for (const [name, rec] of Object.entries(found)) {
+    if (rec === null) continue;
+    const bare = command.match(new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)`, 'g')) || [];
+    const firstUse = command.search(new RegExp(`\\$(?:\\{${name}\\}|${name}(?!\\w))`));
+    if (bare.length === 1 && (firstUse === -1 || firstUse > rec.at)) out[name] = rec.value;
+  }
+  return out;
+}
+
+// $NAME / ${NAME} replaced from literalAssignments; anything else unchanged.
+function expandVars(t, vars) {
+  return t.replace(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g, (m, a, b) => {
+    const name = a || b;
+    return Object.prototype.hasOwnProperty.call(vars, name) ? vars[name] : m;
+  });
+}
+
+// Git Bash / MSYS spelling of a drive path (/c/Users/x) as a Windows path.
+function msysPath(p) {
+  if (process.platform !== 'win32') return p;
+  const m = /^\/([A-Za-z])(\/.*)?$/.exec(p);
+  return m ? `${m[1]}:${m[2] || '/'}` : p;
+}
+
+// True when abs lies inside the system temp directory and outside the
+// project: scratch output, not product code.
+function scratchPath(root, abs) {
+  if (abs === null) return false;
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const target = fold(canonical(abs));
+  const inside = (dir) => {
+    const rel = path.relative(fold(canonical(dir)), target);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  return inside(os.tmpdir()) && !inside(root);
+}
+
 // Heuristic write targets of a shell command (guard-shell.js); `raw` adds
-// the raw-text pass (main agent).
+// the raw-text pass (main agent). A $NAME from a literal assignment in the
+// same command line is expanded; any other variable stays as written.
 function shellTargets(command, cwd, raw) {
   const { selfRemove, hookEntry, gitTamper, engineRun, targets } = scanShell(command, { raw });
+  const vars = literalAssignments(command);
   const out = [];
   const seen = new Set(); // both passes and dual rules report a target more than once
   for (const t of targets) {
@@ -123,7 +172,7 @@ function shellTargets(command, cwd, raw) {
     seen.add(label);
     if (typeof t !== 'string') out.push(t);
     else if (t !== '' && !NULL_SINKS.has(t.toLowerCase()) && !PROVIDER_PATH.test(t)) {
-      out.push({ abs: path.resolve(cwd, t), label: t });
+      out.push({ abs: path.resolve(cwd, msysPath(expandVars(t, vars))), label: t });
     }
   }
   return { selfRemove, hookEntry, gitTamper, engineRun, targets: out };
@@ -340,7 +389,10 @@ function judge(payload, root, env, actor) {
       [],
     );
   }
-  const kinds = targets.map((t) => ({ ...t, kind: classify(root, t.abs) }));
+  const kinds = targets.map((t) => {
+    const kind = classify(root, t.abs);
+    return { ...t, kind: kind === 'product' && scratchPath(root, t.abs) ? 'scratch' : kind };
+  });
   const cliOnly = kinds.filter((t) => t.kind === 'cli_only').map((t) => t.label);
   if (cliOnly.length) {
     return deny('CLI_ONLY_FILE', `${cliOnly.join(', ')} is written only by the maestro CLI and hooks; use the matching maestro command.`, cliOnly);
@@ -349,7 +401,7 @@ function judge(payload, root, env, actor) {
   // existing file with more than one hard link (R6: a shell write through a
   // .maestro-side name of a product file's link).
   const linked = kinds
-    .filter((t) => t.abs !== null && (!shell || t.kind === 'maestro') && hardLinked(t.abs))
+    .filter((t) => t.abs !== null && (!shell || t.kind === 'maestro' || t.kind === 'scratch') && hardLinked(t.abs))
     .map((t) => t.label);
   if (linked.length) {
     return deny(

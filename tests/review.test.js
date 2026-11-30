@@ -310,3 +310,72 @@ test('re-delegating after task rework includes rework reason and review.md path 
     assert.ok(brief.includes('.maestro/evidence/01/t1/review.md'), `expected review.md path in brief:\n${brief}`);
   });
 });
+
+// Field report 2026-11-29: `phase evidence` ran ~20 min and then saved its
+// stale copy of phases.json, silently dropping a `task add` made meanwhile.
+test('phase evidence keeps a task added while its verification ran (no lost update)', () => {
+  inProject((root, env) => {
+    const acceptance = path.join(root, 'acceptance', 'phase-01.test.js');
+    writeFileIfMissing(
+      acceptance,
+      [
+        "'use strict';",
+        "const { spawnSync } = require('node:child_process');",
+        'if (process.env.SIDE_TASK_CONTRACT) {',
+        "  const r = spawnSync(process.execPath, [process.env.SIDE_BIN, 'task', 'add', '01', 't2', '--contract', process.env.SIDE_TASK_CONTRACT], { stdio: 'inherit' });",
+        '  process.exit(r.status);',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    const c2 = path.join(root, 'c2.json');
+    fs.writeFileSync(c2, JSON.stringify({ ...JSON.parse(fs.readFileSync(validContractPath, 'utf8')), task_id: 't2' }));
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1');
+    reviewTask(root, env, 't1');
+    runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
+    const vl = path.join(root, 'caller-verify.log');
+    const rp = path.join(root, 'PHASE-REPORT.md');
+    fs.writeFileSync(vl, 'exit 0\n');
+    fs.writeFileSync(rp, '# Phase 01 report\n');
+    const side = { ...env, SIDE_TASK_CONTRACT: c2, SIDE_BIN: path.resolve(__dirname, '..', 'bin', 'maestro.js') };
+    runOk(root, side, ['phase', 'evidence', '01', '--verify-log', vl, '--report', rp], 'maestro phase evidence 01');
+    const store = JSON.parse(fs.readFileSync(path.join(root, '.maestro', 'project', 'phases.json'), 'utf8'));
+    assert.ok(store.tasks.t2, 'the task added during the evidence run is kept');
+    assert.strictEqual(store.phases['01'].status, 'evidence_collected');
+  });
+});
+
+// Field report 2026-11-30: a reviewed task legitimately extended an acceptance
+// test; `phase evidence` then refused TESTS_CHANGED with no way forward.
+test('phase retest re-hashes an acceptance test a reviewed task extended (owner only)', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1');
+    reviewTask(root, env, 't1');
+    runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
+    fs.appendFileSync(path.join(root, 'acceptance', 'phase-01.test.js'), '// two new cases from t1\n');
+    const vl = path.join(root, 'caller-verify.log');
+    const rp = path.join(root, 'PHASE-REPORT.md');
+    fs.writeFileSync(vl, 'exit 0\n');
+    fs.writeFileSync(rp, '# Phase 01 report\n');
+    const args = ['phase', 'evidence', '01', '--verify-log', vl, '--report', rp];
+    assertGateRefusal(runCli(args, { cwd: root, env }), 'TESTS_CHANGED');
+    assert.strictEqual(runCli(['phase', 'retest', '01'], { cwd: root, env }).status, 2, 'retest needs --by owner and --note');
+    const res = runOk(root, env, ['phase', 'retest', '01', '--by', 'owner', '--note', 't1 added two cases'], 'maestro phase retest 01');
+    assert.match(res.stdout, /changed: acceptance\/phase-01\.test\.js/);
+    runOk(root, env, args, 'maestro phase evidence 01 after retest');
+  });
+});
+
+test('the brief tells a subagent that cannot write files to reply with the full report', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    runOk(root, env, ['delegate', '--contract', validContractPath, '--tier', 'heavy'], 'maestro delegate t1');
+    const brief = fs.readFileSync(path.join(root, '.maestro', 'evidence', '01', 't1', 'brief.md'), 'utf8');
+    assert.match(brief, /reply with the full report instead; the orchestrator saves your reply verbatim/);
+  });
+});

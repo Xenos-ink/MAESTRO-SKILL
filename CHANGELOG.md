@@ -5,6 +5,39 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-11-30
+
+Fixes from a field report (LogicPayroll, D365).
+
+### Fixed
+
+- Lost update on `.maestro/project/phases.json`: `maestro phase evidence`
+  (and `maestro review verify`) saved the copy they read before their long
+  verification run, silently dropping `phase start`, `task add` or
+  `review independent` made meanwhile. Both now continue from the current
+  file after the run, and any save over a file changed since it was read is
+  refused (`CONCURRENT_UPDATE`, nothing written).
+- A CLI run whose relay reports an engine preflight failure (the kimi relay's
+  10 s `kimi --version` bound after an idle machine) with nothing changed is
+  retried once; the first attempt is kept as `run-<id>-preflight`.
+- Guard false denials: a shell path built from a literal assignment in the
+  same command line (`S=/tmp/x; ... > $S/out`) is resolved, Git Bash drive
+  paths (`/c/...`) are read as Windows paths, and writes inside the system
+  temp directory (outside the project) are scratch, not product code.
+- The brief tells a native subagent that its host refuses report files from
+  (Claude Code: "Subagents should return findings as text") to reply with
+  the full report; SKILL.md tells the orchestrator to save it verbatim.
+- README: restored the backslashes of the Windows paths in Troubleshooting.
+
+### Added
+
+- `maestro phase retest <NN> --by owner --note "..."`: records the
+  acceptance-test hashes again after a reviewed task changed a test on purpose.
+- `maestro audit attribute <path>... --run <run-id> --by owner --note "..."`:
+  attributes files a past CLI run wrote but never recorded; never reassigns a
+  main-agent write.
+- `TASK_EXISTS` suggests a phase prefix (task ids are unique across phases).
+
 ## [0.6.0] - 2026-11-28
 
 Three community fixes (pull requests #1, #2, #3 by MeoDaking).

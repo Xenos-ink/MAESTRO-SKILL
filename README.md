@@ -317,11 +317,10 @@ A failed step stops the run with exit 1 and the last line names the step
   nor in the skills lock file must be reinstalled (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - `maestro update` refuses `OWNER_TERMINAL_REQUIRED`: you ran it inside an agent session.
   Run it from your own terminal.
-- `maestro` fails with `Cannot find module ...
-ode_modulesmaestro-skillinmaestro.js`: the
+- `maestro` fails with `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: the
   global command still points to a skill folder that was removed or moved (for example
   after `npx skills remove` without `maestro uninstall`). Link again from the installed
-  folder: `node $HOME.agentsskillsmaestroinmaestro.js link` (PowerShell) or
+  folder: `node $HOME\.agents\skills\maestro\bin\maestro.js link` (PowerShell) or
   `node ~/.agents/skills/maestro/bin/maestro.js link` (bash). In PowerShell write
   `$HOME`, not `~`: node does not expand `~` there.
 - The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
@@ -332,6 +331,14 @@ ode_modulesmaestro-skillinmaestro.js`: the
   `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
   prints a `conflict:` line for each. Use one orchestrator per project: remove the orvex
   hooks and that deny rule there, or work with `-d`.
+- `maestro phase evidence` refuses `TESTS_CHANGED` after a reviewed task added cases to an
+  acceptance test on purpose: re-record the hashes with
+  `maestro phase retest <NN> --by owner --note "<why>"`.
+- `maestro audit verify` lists files that an old CLI run wrote but never recorded (a run
+  that timed out before 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner
+  --note "<why>"`. The run id is in `.maestro/evidence/<NN>/<task>/run*/dispatch.json`.
+- A maestro command refuses `CONCURRENT_UPDATE`: another maestro command changed the
+  project state while it ran. Nothing was lost; run it again.
 - `maestro link` says the global package does not resolve to the folder: check
   `npm prefix -g`, run `maestro unlink` (or `npm uninstall -g maestro-skill`) and link
   again from the folder you want.
