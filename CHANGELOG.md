@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-11-30
+
+### Changed
+
+- `maestro phase retest` also accepts a phase in `evidence_collected`: a
+  reviewed task of a later phase that extended an earlier phase's acceptance
+  test no longer leaves that phase unable to close (`TESTS_CHANGED`). The
+  status does not change; the history event carries the owner's note, the
+  old and new hashes and `evidence_predates_retest: true`.
+
 ## [0.7.1] - 2026-11-30
 
 ### Changed

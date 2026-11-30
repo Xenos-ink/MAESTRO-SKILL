@@ -331,8 +331,8 @@ A failed step stops the run with exit 1 and the last line names the step
   `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
   prints a `conflict:` line for each. Use one orchestrator per project: remove the orvex
   hooks and that deny rule there, or work with `-d`.
-- `maestro phase evidence` refuses `TESTS_CHANGED` after a reviewed task added cases to an
-  acceptance test on purpose: re-record the hashes with
+- `maestro phase evidence` or `maestro phase close` refuses `TESTS_CHANGED` after a reviewed
+  task (of this or a later phase) added cases to an acceptance test on purpose: re-record the hashes with
   `maestro phase retest <NN> --by owner --note "<why>"`.
 - `maestro audit verify` lists files that an old CLI run wrote but never recorded (a run
   that timed out before 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner

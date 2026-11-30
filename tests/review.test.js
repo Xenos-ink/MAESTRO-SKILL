@@ -379,3 +379,33 @@ test('the brief tells a subagent that cannot write files to reply with the full 
     assert.match(brief, /reply with the full report instead; the orchestrator saves your reply verbatim/);
   });
 });
+
+// Field report 2026-11-30 (LogicPayroll phase 00): tasks of a later phase
+// legitimately extended an acceptance test of a phase whose evidence was
+// already recorded; `phase close` refused TESTS_CHANGED and retest accepted
+// in_progress only.
+test('phase retest also works on an evidence_collected phase and logs it', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    addTask(root, env, 't1');
+    delegateAndReturn(root, env, 't1');
+    reviewTask(root, env, 't1');
+    runOk(root, env, ['task', 'accept', 't1'], 'maestro task accept t1');
+    const vl = path.join(root, 'caller-verify.log');
+    const rp = path.join(root, 'PHASE-REPORT.md');
+    fs.writeFileSync(vl, 'exit 0\n');
+    fs.writeFileSync(rp, '# Phase 01 report\n');
+    runOk(root, env, ['phase', 'evidence', '01', '--verify-log', vl, '--report', rp], 'maestro phase evidence 01');
+    fs.appendFileSync(path.join(root, 'acceptance', 'phase-01.test.js'), '// cases added by a later phase\n');
+    runOk(root, env, ['audit', 'attribute', 'acceptance/phase-01.test.js', 'PHASE-01.md', 'PHASE-REPORT.md', 'caller-verify.log', 'review-t1.md', '--by', 'owner', '--note', 'reviewed; test scaffolding'], 'audit attribute');
+    assertGateRefusal(runCli(['phase', 'close', '01'], { cwd: root, env }), 'TESTS_CHANGED');
+    runOk(root, env, ['phase', 'retest', '01', '--by', 'owner', '--note', 'p01t3 and p01t4 extended it'], 'maestro phase retest 01');
+    const events = fs.readFileSync(path.join(root, '.maestro', 'project', 'history.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    const ev = events.reverse().find((e) => e.data && /re-hashed by owner/.test(e.data.reason || ''));
+    assert.ok(ev, 'the retest is in the history');
+    assert.strictEqual(ev.data.from, 'evidence_collected');
+    assert.strictEqual(ev.data.evidence_predates_retest, true);
+    assert.match(ev.data.reason, /p01t3 and p01t4 extended it/);
+    runOk(root, env, ['phase', 'close', '01'], 'maestro phase close 01 after retest');
+  });
+});
