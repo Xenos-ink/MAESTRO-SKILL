@@ -194,7 +194,9 @@ Acceptance tests are written before the phase runs, inside the project and outsi
 hashes them; a test changed afterwards makes `maestro phase evidence` (before and after its
 run) and `maestro phase close` refuse `TESTS_CHANGED`. When a reviewed task changed an
 acceptance test on purpose (its contract scope names the test), ask the owner; on their
-decision run `maestro phase retest NN --by owner --note "<owner words>"`. A phase is never complete
+decision run `maestro phase retest NN --by owner --note "<owner words>"` (phase
+in_progress or evidence_collected, for example a test of an earlier phase that a later
+phase extended). A phase is never complete
 because every task is checked: `maestro phase evidence` runs the PHASE file's verification
 commands itself (`VERIFY_FAILED`), and `maestro phase close` needs at least one task, every
 task accepted, that evidence and a clean `maestro audit verify` (`NO_TASKS`,
