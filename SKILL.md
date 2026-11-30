@@ -83,7 +83,8 @@ summaries and paths, not raw output.
 - Files a past CLI run wrote but never recorded (`UNATTRIBUTED` in `maestro audit verify`,
   for example a run that timed out before 0.5.0): on the owner's decision,
   `maestro audit attribute <path>... --run <run-id> --by owner --note "<owner words>"`
-  (the run id is in that run's `dispatch.json`). It never reassigns a `main` write.
+  (the run id is in that run's `dispatch.json`), or without `--run` to record them as the
+  owner's. It covers only the current content and never reassigns a `main` write.
 - `CONCURRENT_UPDATE`: another maestro command changed the project state while this one
   ran; nothing was written, so run it again. Long commands (`phase evidence`,
   `review verify`) keep what other commands recorded meanwhile.
