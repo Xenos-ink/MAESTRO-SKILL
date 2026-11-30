@@ -78,6 +78,17 @@ Diffs, test reports, logs, research and phase reports. They are written as files
 `.maestro/evidence/` and returned to you for inspection and a decision. You read
 summaries and paths, not raw output.
 
+## Owner repairs
+
+- Files a past CLI run wrote but never recorded (`UNATTRIBUTED` in `maestro audit verify`,
+  for example a run that timed out before 0.5.0): on the owner's decision,
+  `maestro audit attribute <path>... --run <run-id> --by owner --note "<owner words>"`
+  (the run id is in that run's `dispatch.json`). It never reassigns a `main` write.
+- `CONCURRENT_UPDATE`: another maestro command changed the project state while this one
+  ran; nothing was written, so run it again. Long commands (`phase evidence`,
+  `review verify`) keep what other commands recorded meanwhile.
+- Task ids are unique across phases: prefix them with the phase (`p02t1`).
+
 ## When the plan has to change
 
 If a frozen plan turns out wrong (a missing phase, a verification command that cannot
@@ -180,7 +191,9 @@ Acceptance tests are written before the phase runs, inside the project and outsi
 `.maestro/`, judged by their real path (links, junctions and 8.3 names resolved):
 `maestro phase start` refuses with `TESTS_MISSING` or `TESTS_INVALID` otherwise, and
 hashes them; a test changed afterwards makes `maestro phase evidence` (before and after its
-run) and `maestro phase close` refuse `TESTS_CHANGED`. A phase is never complete
+run) and `maestro phase close` refuse `TESTS_CHANGED`. When a reviewed task changed an
+acceptance test on purpose (its contract scope names the test), ask the owner; on their
+decision run `maestro phase retest NN --by owner --note "<owner words>"`. A phase is never complete
 because every task is checked: `maestro phase evidence` runs the PHASE file's verification
 commands itself (`VERIFY_FAILED`), and `maestro phase close` needs at least one task, every
 task accepted, that evidence and a clean `maestro audit verify` (`NO_TASKS`,
@@ -225,6 +238,11 @@ On every prompt it reminds you of the mode (Claude Code).
   at most 20 lines." Do not paste the brief into your own context. When it replies, record
   the return: `maestro task returned <task-id> --report <report path>`; the CLI accepts only
   the report path the brief named, and only for a task `maestro delegate` delegated.
+  Some hosts refuse report files from a subagent (Claude Code: "Subagents should return
+  findings as text"). The brief then has the subagent reply with the full report: save that
+  reply verbatim, unedited, at the report path, and say so in its first line ("Saved by the
+  orchestrator from the subagent's reply"). This applies to review reports too; writing a
+  report's content yourself is still never evidence.
 - CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`, or any
   delegate after a bare `maestro -d` in this session. The vendored relay runs the engine
   (default from the wizard, or `--cli`; `opencode` uses its configured model or `--model`)
