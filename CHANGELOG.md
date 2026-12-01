@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-01
+
+Field report (LogicPayroll p02t2): a verification command written with bash
+single quotes failed on cmd.exe every time, so a correct task could never be
+accepted and its phase never closed; nothing could replace the contract.
+
+### Added
+
+- `maestro task recontract <task-id> --contract <file> --by owner --note "..."`:
+  replaces the contract of a task that is not accepted or delegated. It keeps
+  the task id and implementer, never widens the scope, requires a valid,
+  shell-portable contract, keeps the previous one as `contract.rev-<n>.json`,
+  and clears every review record so diff, verify and the independent review
+  run again against the new contract. Logged with both sha256 values, the
+  changed fields and the owner's words.
+
+### Fixed
+
+- On Windows, `maestro task add` (and `task recontract`) refuse a
+  verification command that quotes an argument with single quotes outside
+  double quotes (`CONTRACT_INVALID`): cmd.exe passes them literally, so such
+  a check could never pass. Commands run by `powershell`/`pwsh` are exempt.
+
 ## [0.7.2] - 2026-11-30
 
 ### Changed

@@ -339,6 +339,12 @@ A failed step stops the run with exit 1 and the last line names the step
   --note "<why>"`. The run id is in `.maestro/evidence/<NN>/<task>/run*/dispatch.json`.
   Without `--run` the files are recorded as yours. Only their current content is covered:
   a later change shows up again.
+- A task cannot be accepted because its own contract is wrong (for example a verification
+  command written with bash single quotes, which cmd.exe on Windows does not understand):
+  `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<why>"`. It
+  keeps the task id, implementer and scope (it can only narrow it), keeps the old contract,
+  and clears the review so it runs again. New contracts with single-quoted verification
+  commands are refused on Windows at `task add`.
 - A maestro command refuses `CONCURRENT_UPDATE`: another maestro command changed the
   project state while it ran. Nothing was lost; run it again.
 - `maestro link` says the global package does not resolve to the folder: check

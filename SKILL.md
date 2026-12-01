@@ -270,6 +270,12 @@ reviewer (a different agent from the implementer, given the diff and the contrac
 read-only) writes its report to a file, which you record with `maestro review independent`.
 Never write that report yourself: reviewer ids are self-declared, so only a report produced
 by another executor is evidence. Failed: `maestro task rework` and delegate the correction.
+If the contract itself is wrong (a verification command that can never pass, while the
+work is right), do not suspend MAESTRO: ask the owner, and on their decision run
+`maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<owner words>"`
+(same task id, implementer and scope or less), then review diff, verify and independent
+again. On Windows write verification commands with double quotes: maestro runs them with
+cmd.exe, and `task add` refuses single-quoted arguments.
 Passed: `maestro task accept` (the task must have come back from `maestro delegate`, else
 `NOT_DELEGATED`). Every review step and the acceptance need state executing
 and the task's phase in_progress (`PLAN_NOT_APPROVED`). Review one task's diff before the
