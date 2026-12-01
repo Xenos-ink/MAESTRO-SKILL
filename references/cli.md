@@ -94,6 +94,7 @@ ones. A second run never asks.
 | `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract; only in state executing with phase NN in_progress |
 | `maestro task returned <task-id> --report <file>` | native route: delegated -> returned, recording the report's sha256; needs state executing, the task's phase in_progress, the task delegated by `maestro delegate` with its brief naming the report (`NOT_DELEGATED`), `<file>` exactly that report `.maestro/evidence/<NN>/<task-id>/report.md` (`REPORT_INVALID`) and non-empty (`EVIDENCE_MISSING`) |
 | `maestro task accept <task-id>` | needs state executing, the task's phase in_progress, diff, verify and independent records, a passing verify log, and the task returned from a delegation (`NOT_DELEGATED`) |
+| `maestro task recontract <task-id> --contract <file> --by owner --note "<owner words>"` | replaces the registered contract of a task that is open, returned, reviewed or rework (never delegated or accepted) when the contract itself is wrong, for example a verification command that cannot pass on this shell. Same `task_id` and `implementer`, scope never widened, the new contract valid and shell-portable (`CONTRACT_INVALID`); the previous one is kept as `contract.rev-<n>.json`; every review record is cleared, so diff, verify and the independent review run again before accept; history event with both sha256 values, the changed fields and the note |
 | `maestro task rework <task-id> --reason <r>` | back to rework; review records and the `returned` record cleared, so the task is delegated again before accept |
 
 ### Delegation and review
@@ -166,6 +167,7 @@ Gate refusals (exit 3):
 | `TESTS_MISSING` | phase start | no acceptance tests, or a test path is not on disk |
 | `TESTS_INVALID` | phase start | an acceptance-test path, or its real path (links, junctions, 8.3 names resolved), lies under `.maestro/` or outside the project |
 | `TESTS_CHANGED` | phase evidence (before and after its run), phase close | an acceptance test changed since `phase start` (or the last `phase retest`), or no longer resolves to the file hashed then |
+| `CONTRACT_INVALID` (shell) | task add, task recontract | on Windows a verification command quotes an argument with single quotes, which cmd.exe does not understand; use double quotes |
 | `CONCURRENT_UPDATE` | any command that writes phases.json | another maestro command changed phases.json since this one read it; nothing written, run it again |
 | `RUN_NOT_FOUND`, `INVALID_PATH`, `MAIN_WRITE` | audit attribute | no such CLI run; a path outside the project, under `.maestro/` or not on disk; a path the main agent wrote |
 | `NOT_DELEGATED` | task accept, task returned | the task never came back from `maestro delegate` (accept), or was not delegated / has no brief naming the report (returned) |

@@ -409,3 +409,71 @@ test('phase retest also works on an evidence_collected phase and logs it', () =>
     runOk(root, env, ['phase', 'close', '01'], 'maestro phase close 01 after retest');
   });
 });
+
+// Field report 2026-12-01 (LogicPayroll p02t2): a verification command written
+// for bash ('...' quotes) failed on cmd.exe every time, so the task could
+// never be accepted, and nothing could replace the registered contract.
+test('task recontract replaces a stuck contract within limits and forces a fresh review', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    const base = JSON.parse(fs.readFileSync(validContractPath, 'utf8'));
+    const write = (name, doc) => {
+      const f = path.join(root, name);
+      fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+      return f;
+    };
+    const stuck = write('c-stuck.json', { ...base, verification: ['node -e "process.exit(1)"'] });
+    runOk(root, env, ['task', 'add', '01', 't1', '--contract', stuck], 'task add t1 (stuck contract)');
+    runOk(root, env, ['delegate', '--contract', stuck, '--tier', 'heavy'], 'delegate t1');
+    const reportAbs = path.join(root, '.maestro', 'evidence', '01', 't1', 'report.md');
+    fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
+    runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'task returned t1');
+    runOk(root, env, ['review', 'diff', 't1'], 'review diff');
+    assert.strictEqual(runCli(['review', 'verify', 't1'], { cwd: root, env }).status, 1, 'the stuck check fails');
+    const reportFile = path.join(root, 'review-t1.md');
+    fs.writeFileSync(reportFile, REVIEW_REPORT_TEXT);
+    runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reportFile], 'review independent');
+    assertGateRefusal(runCli(['task', 'accept', 't1'], { cwd: root, env }), 'VERIFY_FAILED');
+
+    const fixed = write('c-fixed.json', { ...base, verification: ['node -e "process.exit(0)"'] });
+    assert.strictEqual(runCli(['task', 'recontract', 't1', '--contract', fixed], { cwd: root, env }).status, 2, 'needs --by owner --note');
+    const owner = ['--by', 'owner', '--note', 'the git diff check used bash quotes'];
+    const wider = write('c-wider.json', { ...base, verification: ['node -e "process.exit(0)"'], scope: ['src/util.js', 'src/other.js'] });
+    assertGateRefusal(runCli(['task', 'recontract', 't1', '--contract', wider, ...owner], { cwd: root, env }), 'CONTRACT_INVALID', 'never widens the scope');
+    const otherImpl = write('c-impl.json', { ...base, verification: ['node -e "process.exit(0)"'], implementer: 'reviewer-z' });
+    assertGateRefusal(runCli(['task', 'recontract', 't1', '--contract', otherImpl, ...owner], { cwd: root, env }), 'CONTRACT_INVALID', 'keeps the implementer');
+    assertGateRefusal(runCli(['task', 'recontract', 't1', '--contract', stuck, ...owner], { cwd: root, env }), 'CONTRACT_INVALID', 'identical');
+
+    const res = runOk(root, env, ['task', 'recontract', 't1', '--contract', fixed, ...owner], 'task recontract t1');
+    assert.match(res.stdout, /changed: verification/);
+    const dir = path.join(root, '.maestro', 'evidence', '01', 't1');
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'contract.rev-1.json'), 'utf8'), fs.readFileSync(stuck, 'utf8'), 'the old contract is kept');
+    assertGateRefusal(runCli(['task', 'accept', 't1'], { cwd: root, env }), 'REVIEW_INCOMPLETE');
+    runOk(root, env, ['review', 'diff', 't1'], 'review diff again');
+    runOk(root, env, ['review', 'verify', 't1'], 'review verify with the new contract');
+    runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reportFile], 'review independent again');
+    runOk(root, env, ['task', 'accept', 't1'], 'task accept t1');
+    assertGateRefusal(runCli(['task', 'recontract', 't1', '--contract', fixed, ...owner], { cwd: root, env }), 'ILLEGAL_TRANSITION');
+  });
+});
+
+test('single-quoted verification commands are refused at registration on Windows', () => {
+  const contract = require('../lib/core/contract.js');
+  assert.strictEqual(contract.cmdSingleQuoted("git diff --name-only -- 'src/*.js'"), true);
+  assert.strictEqual(contract.cmdSingleQuoted("bash -c 'npm test'"), true);
+  assert.strictEqual(contract.cmdSingleQuoted('node -e "console.log(\'x\')"'), false, 'inside double quotes');
+  assert.strictEqual(contract.cmdSingleQuoted("powershell -Command 'Get-ChildItem'"), false, 'PowerShell parses its own quotes');
+  assert.strictEqual(contract.cmdSingleQuoted('git diff --quiet -- "src/a b.js"'), false);
+  assert.strictEqual(contract.cmdSingleQuoted("echo don't"), false, 'an apostrophe is not a quoted argument');
+  const doc = { verification: ["git diff --exit-code -- 'src/util.js'"] };
+  assert.throws(() => contract.assertShellPortable(doc, 'win32'), (err) => err.gate === 'CONTRACT_INVALID' && /double quotes/.test(err.message));
+  assert.doesNotThrow(() => contract.assertShellPortable(doc, 'linux'));
+  if (process.platform === 'win32') {
+    inProject((root, env) => {
+      walkToPhaseStarted(root, env);
+      const f = path.join(root, 'c-quotes.json');
+      fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(validContractPath, 'utf8')), ...doc }));
+      assertGateRefusal(runCli(['task', 'add', '01', 't1', '--contract', f], { cwd: root, env }), 'CONTRACT_INVALID', 'double quotes');
+    });
+  }
+});
