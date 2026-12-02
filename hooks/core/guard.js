@@ -353,6 +353,17 @@ function evaluate(payload, root, env = process.env) {
 function judge(payload, root, env, actor) {
   const main = actor.kind === 'main';
   const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
+  // MAESTRO_OWNER_TERMINAL=1 is the owner's escape from the owner-terminal
+  // rule (hooks remove|restore, update, uninstall, mission shelve|resume). A
+  // shell command in a session that names it at all would let an agent claim
+  // to be the owner, whatever the spelling (VAR=1, export, $env:, set).
+  if (shell && /MAESTRO_OWNER_TERMINAL/i.test(JSON.stringify(payload.tool_input || {}))) {
+    return deny(
+      'OWNER_ESCAPE',
+      'MAESTRO_OWNER_TERMINAL is the owner\'s escape and is set only by the owner in their own terminal; ask the owner to run the command themselves.',
+      [],
+    );
+  }
   if (main && hookEntry) {
     return deny(
       'HOOK_ENTRY_INVOKED',

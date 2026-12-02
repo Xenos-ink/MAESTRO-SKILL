@@ -22,7 +22,7 @@ const CLI_ONLY_FILES = [
   'session/current.json',
   'session/active-runs.json',
 ];
-const CLI_ONLY_DIRS = ['archive', 'audit', 'host'];
+const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves'];
 // Raw relay output: a run* directory at any depth under evidence/ (run/, and
 // the renamed earlier output run-<id>-previous/).
 const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;
