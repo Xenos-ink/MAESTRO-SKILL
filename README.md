@@ -416,6 +416,23 @@ maestro session   # prints the record, for example {"delegation": "cli", "hooks"
 Without `-d` no external CLI runs: with hooks the guard denies any launch of an engine
 CLI or a delegate relay (`CLI_DELEGATION_DISABLED`).
 
+### Switching missions
+
+When you stop a mission in the middle to work on something else in the same project
+folder, put the whole mission aside instead of renaming or deleting `.maestro/`:
+
+```bash
+maestro mission shelve <name> --by owner --note "<your own words>"
+maestro mission resume <name> --by owner --note "<your own words>"
+maestro mission list
+```
+
+`shelve` moves the whole mission to `.maestro/shelves/<name>/` (with a manifest that
+records the state, the plan and a hash of every file) and starts a fresh one; `resume`
+brings the shelved mission back exactly as it was and shelves the mission that is
+running at that moment. These two commands are yours alone: they refuse
+`OWNER_TERMINAL_REQUIRED` inside an agent session.
+
 `-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
 refused with a clear message. Every command: [references/cli.md](references/cli.md).
 

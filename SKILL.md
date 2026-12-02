@@ -90,6 +90,28 @@ summaries and paths, not raw output.
   `review verify`) keep what other commands recorded meanwhile.
 - Task ids are unique across phases: prefix them with the phase (`p02t1`).
 
+## Commands: what you run and what only the owner runs
+
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro session`, `maestro doctor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
+
+**You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
+
+**Only the owner runs these**, from their own terminal: `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
+
+**When the owner switches work.** The owner sometimes stops a mission in the middle to do
+something else in the same project folder. Tell them the exact command to run themselves:
+
+```bash
+maestro mission shelve <name> --by owner --note "<the owner's words>"
+maestro mission resume <name> --by owner --note "<the owner's words>"
+maestro mission list
+```
+
+`shelve` puts the whole mission aside under `.maestro/shelves/<name>/` and starts a fresh
+one; `resume` brings the shelved mission back exactly as it was and shelves the mission
+that is active at that moment. Never ask the owner to rename or delete `.maestro/`: the
+shelf keeps the state, the plan, the phases, the evidence, the history and the audit.
+
 ## When the plan has to change
 
 If a frozen plan turns out wrong (a missing phase, a verification command that cannot

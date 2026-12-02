@@ -39,13 +39,27 @@ with the hint "use -d -h". `-h` never means help.
 | Command | Does |
 |---|---|
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
-| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
 | `maestro status` | root, state (and "from" when suspended), plan, last transition, next allowed transitions |
 | `maestro plan revise --by owner --note "<owner words>"` | reopens a frozen plan (state `plan_frozen` or `executing`): archives it under `.maestro/archive/plans/rev-<n>/`, state `planning`, plan `draft`, every non-accepted phase back to `pending`. `RUN_IN_FLIGHT`, `ILLEGAL_TRANSITION`. Never start over with a new `.maestro/` |
 | `maestro phase revise <NN> --file <PHASE.md>` | replaces a pending phase's file while the plan is draft (after `plan revise`); `PLAN_FROZEN` otherwise |
 | `maestro session` | prints the session record `.maestro/session/current.json`: `delegation` (`cli` after `maestro -d`, `native` after bare `maestro`; with hooks a new conversation starts `native`, compaction and resume keep it), `hooks`, `session_id`, `started_at` |
 | `maestro state show` | prints `state.json` |
 | `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |
+
+### Missions (shelf)
+
+The shelf puts a whole mission aside and brings it back exactly as it was. The shelf lives
+in `.maestro/shelves/<name>/`: `manifest.json` (state, plan, the first line of `GOAL.md`,
+the git HEAD and the sha256 of every file) plus `mission/`, the whole `.maestro/` of the
+shelved mission. Only the CLI writes there: the guard denies every write under
+`.maestro/shelves/`.
+
+| Command | Does |
+|---|---|
+| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, everything else is new and the session record starts as `native`. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
+| `maestro mission resume <name> --by owner --note "<owner words>" [--shelve-as <other>]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Verifies every file of the shelf against the manifest first (`TAMPER_DETECTED`, nothing changes), then shelves the mission that is active now (under `--shelve-as`, else `auto-<UTC yyyymmddThhmmss>`; a fresh mission nobody touched is discarded instead) and moves the shelved mission back to `.maestro/`, state, plan, phases, evidence, history, memory and audit lines exactly as they were. What the outgoing mission attributed is carried over into the restored mission (one `mission-resume` audit line, actor `mission:<outgoing-name>`); the rest stays unattributed for `maestro audit attribute`. History event `MISSION_RESUMED`. Refused `RUN_IN_FLIGHT` and `SHELF_NOT_FOUND` (no such shelf) |
+| `maestro mission list` | one line per shelf: name, state, ts, the first line of the goal and the note. `no shelved missions` when there is none. Allowed anywhere, also inside an agent session |
 
 ### Configuration wizard
 
@@ -173,7 +187,9 @@ Gate refusals (exit 3):
 | `NOT_DELEGATED` | task accept, task returned | the task never came back from `maestro delegate` (accept), or was not delegated / has no brief naming the report (returned) |
 | `REPORT_INVALID` | task returned | `--report` is not the evidence report the delegate brief named |
 | `AUDIT_NOT_CLEAN` | phase close, executing -> final_audit, audit final, final_audit -> reporting, reporting -> archived | `maestro audit verify` reports an `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding, or could not run |
-| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory, update, uninstall | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
+| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory, update, uninstall, mission shelve, mission resume | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
+| `SHELF_EXISTS` | mission shelve, mission resume | a shelf of that name already exists under `.maestro/shelves/`; nothing changed |
+| `SHELF_NOT_FOUND` | mission resume | no shelf of that name under `.maestro/shelves/`; nothing changed |
 | `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
 | `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |

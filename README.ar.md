@@ -292,6 +292,18 @@ maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "hook
 
 وبدون `-d` لا تعمل أي أداة خارجية: مع الخطافات يرفض الحارس تشغيل أي محرك أو relay بالرمز `CLI_DELEGATION_DISABLED`.
 
+### تبديل المهمّات
+
+عندما توقف مهمّة في منتصفها لتعمل على شيء آخر في مجلد المشروع نفسه، ضع المهمّة كاملةً جانبًا بدل إعادة تسمية `.maestro/` أو حذفه:
+
+```bash
+maestro mission shelve <name> --by owner --note "<كلماتك أنت>"
+maestro mission resume <name> --by owner --note "<كلماتك أنت>"
+maestro mission list
+```
+
+ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
+
 العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
 
 ## ما الذي يُفرض
