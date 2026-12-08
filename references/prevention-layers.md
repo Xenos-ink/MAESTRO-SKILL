@@ -30,7 +30,8 @@ pre_tool_use hook.
   is case-insensitive on Windows. The raw and the normalized spelling are both classified
   and the stricter verdict wins.
 - Main context (no subagent id in the payload): a target outside `.maestro/` is denied with
-  `MAIN_AGENT_PRODUCT_WRITE`. The `.maestro/` boundary is the project root's own
+  `MAIN_AGENT_PRODUCT_WRITE`, except scratch under the OS temp directory outside the
+  project root (see Honest limits). The `.maestro/` boundary is the project root's own
   `.maestro/` only. The hooks and the CLI share one root rule: the nearest ancestor of the
   session directory whose `.maestro/` is a project's (it holds `project/state.json` or
   `project/history.jsonl`, as `maestro init` makes it), else the git toplevel, else the
@@ -280,6 +281,45 @@ CLI executor gets the segment pass, which a comment or an escaped quote can stil
 desynchronize. Hard links are checked for Write/Edit-class targets and for shell write
 targets under `.maestro/`; a link created by an interpreter is not seen until such a write
 touches it, and a shell write through a link whose name the scan cannot read gets through.
+
+Downloads and deletes are read only in the forms the scan knows: `rm`, `rmdir`/`rd`,
+`unlink`, `shred`, `Clear-Content`/`clc`, `curl -o`/`--output`/`--output-dir`/`-O`,
+`wget` (its `-O`, `-P` or the current directory, and its log file) and
+`Invoke-WebRequest`/`Invoke-RestMethod -OutFile`. Other downloaders and copiers (`scp`,
+`rsync`, `aria2c`, `certutil -urlcache`, `bitsadmin`, `Start-BitsTransfer`, a
+`Net.WebClient` call), a curl `-o` hidden in a cluster after an option that takes a value
+(`-Xo f`), the other curl options that write a file (`-D`/`--dump-header`,
+`-c`/`--cookie-jar`, `--libcurl`, `--trace`, `--trace-ascii`, `--stderr`, `--etag-save`,
+`--hsts`, `--alt-svc`), and options read from a file (`curl -K`, `wget -e`, a `.curlrc`)
+get through. A cmd switch-like name (`rmdir /name`) is read as a switch, not a path. Any
+target that resolves, links followed, under the OS temp directory (`os.tmpdir()`) and
+outside the project root is treated as scratch, not product code, so writes there are
+allowed for every actor; a temp path that resolves back into the project is still guarded.
+The path is judged when the command is scanned, so a link that the same command creates
+first is not followed: `cp -s <proj>/src/a.js <tmp>/l.js; echo x > <tmp>/l.js` writes the
+product file, and so does an archive member with an absolute path (`tar -xP`,
+`--absolute-names`, `unzip -:`) extracted under temp or `.maestro/`. The temp directory is
+the hook process's TEMP/TMP/TMPDIR, so a host whose temp variable names a broad folder
+exempts everything under it outside the project.
+A maestro or MAESTRO-SKILL word that is an operand of a command that only changes
+directory, lists or reads (`cd`, `ls`, `dir`, `cat`, `type`, `head`, `tail`,
+`Get-ChildItem`, `Get-Content`, ...) does not count as a maestro invocation; for the
+readers and listers (everything but the `cd` family) only on a command line with no `|`,
+`<`, `>`, `( )`, `{ }` or backtick, since their output could feed an interpreter
+(`cat bin/maestro.js | node - …` is denied); a lone `%`
+(git's `--format=%h`) is not read as a variable, only `%NAME%` is. Such a word after any
+other command (`git -C …/MAESTRO-SKILL log -- hooks`) is still denied, and cmd's delayed
+expansion (`!M! hooks remove`) is not read as a variable.
+For a subagent or CLI executor (segment pass only) these forms still hide a write: a `#`
+right after a backtick together with an apostrophe (``echo `#'`; cat <package.json>src/b.js``),
+a backtick or `$( )` inside double quotes, and a backtick or `$( )` inside an unquoted
+heredoc body or a PowerShell `@"…"@` here-string body. The main agent's raw pass denies them.
+Two harmless forms are denied for the main agent as a fail-safe, because a possible quote
+desync makes the raw pass keep an XML tag and read it as a redirect: a command with a
+`<tag>` or `<a@b>` and a trailing `# comment` (`grep "<div>" f # note`,
+`git commit --author="A <a@b>" -m x # note`), and a single-quoted PowerShell here-string
+holding both a `<tag>` and an apostrophe (`@'⏎<div> it's⏎'@`). Drop the comment or write
+the command another way.
 
 The project root is chosen from the session directory by a file test, not by proof. A
 process that can write product files (a subagent while the phase is in progress, or an

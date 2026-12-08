@@ -64,6 +64,8 @@ const ALIASES = {
   move: 'move-item',
   ni: 'new-item',
   si: 'set-item',
+  clc: 'clear-content',
+  rd: 'rmdir',
 };
 
 // Argument rules. `params`: options that take a value (PowerShell ones match
@@ -87,6 +89,9 @@ const WIN_SWITCH = /^\/[a-z?][\w+-]*(?::.*)?$/i; // /y /MIR /E /LOG+:x /EXCLUDE:
 const RULES = {
   tee: { pos: 'all' },
   rm: { pos: 'all' },
+  rmdir: { slash: WIN_SWITCH, pos: 'all' }, // also cmd rd /s /q
+  unlink: { pos: 'all' },
+  shred: { pos: 'all' },
   ln: { params: GNU_DIR, targets: ['-t', '--target-directory'], pos: 'all' },
   mklink: { slash: CMD_SWITCH, pos: 'all' },
   robocopy: { slash: WIN_SWITCH, pos: 'second' },
@@ -102,6 +107,7 @@ const RULES = {
   },
   'set-content': { ps: true, params: [...PS_PATH, '-value', '-encoding', '-stream', ...PS_FILTERS], targets: PS_PATH, pos: 'first' },
   'add-content': { ps: true, params: [...PS_PATH, '-value', '-encoding', '-stream', ...PS_FILTERS], targets: PS_PATH, pos: 'first' },
+  'clear-content': { ps: true, params: [...PS_PATH, '-stream', ...PS_FILTERS], targets: PS_PATH, pos: 'first' },
   'out-file': { ps: true, params: ['-filepath', ...PS_PATH, '-encoding', '-inputobject', '-width'], targets: ['-filepath', ...PS_PATH], pos: 'first' },
   'tee-object': { ps: true, params: ['-filepath', ...PS_PATH, '-variable', '-inputobject', '-encoding'], targets: ['-filepath', ...PS_PATH], pos: 'first' },
   'set-item': { ps: true, params: [...PS_PATH, '-value', ...PS_FILTERS], targets: PS_PATH, pos: 'first' },
@@ -126,10 +132,20 @@ const pseudo = (label) => ({ abs: null, label });
 
 // Simple commands (arrays of words) and redirect targets of `text`. Quotes
 // group and are removed ("a b" -> one word, re''move -> remove); backslashes
-// stay literal (Windows paths). Outside quotes `; & | ( ) { }` and newlines
-// end a command (`${name}` stays one word); heredoc bodies are skipped unless
+// stay literal (Windows paths). Outside quotes `; & | ( ) { }`, backticks and
+// newlines end a command (a backtick before a newline is a PowerShell line
+// continuation, read as a space; only a plain `${name}` / `${env:NAME}` stays one
+// word, so `${x:-$(cmd)}` is read inside); heredoc bodies are skipped unless
 // `raw`. Redirects: > >> >| &> &>> <> and >&file are writes; N> and *> take
-// an fd prefix; >&N, >&- and < are not.
+// an fd prefix; >&N, >&- and < are not. A redirect with no word before
+// `; & |` writes nothing (`> | sort`); before ( ` { } or a newline its target
+// may still follow (PowerShell `> ("f")`, a `⏎ continuation, >``f, >{a,}).
+const PARAM = /\$\{(?:[#!]?[A-Za-z_]\w*|env:[A-Za-z_]\w*)\}/iy;
+const paramAt = (text, i) => {
+  PARAM.lastIndex = i;
+  const m = PARAM.exec(text);
+  return m && m[0];
+};
 function lex(text, raw) {
   const commands = [[]];
   const redirects = [];
@@ -147,8 +163,9 @@ function lex(text, raw) {
     quoted = false;
     pending = null;
   };
-  const endCommand = () => {
+  const endCommand = (op) => {
     flush();
+    if (pending !== 'file' || ';&|'.includes(op)) pending = null;
     if (commands[commands.length - 1].length) commands.push([]);
   };
 
@@ -163,8 +180,11 @@ function lex(text, raw) {
       i = end;
     } else if (c === ' ' || c === '\t' || c === '\r') {
       flush();
+    } else if (c === '`' && /^`\r?\n/.test(text.slice(i, i + 3)) && !heredocs.length) {
+      flush(); // PowerShell line continuation: the command goes on
+      i += text[i + 1] === '\r' ? 2 : 1;
     } else if (c === '\n') {
-      endCommand();
+      endCommand(c);
       if (raw) heredocs.length = 0;
       while (heredocs.length) {
         const delim = heredocs.shift();
@@ -176,17 +196,16 @@ function lex(text, raw) {
           next = text.indexOf('\n', i + 1);
         }
       }
-    } else if (c === '$' && text[i + 1] === '{') {
-      const end = text.indexOf('}', i);
-      const stop = end < 0 ? text.length - 1 : end;
-      word = (word || '') + text.slice(i, stop + 1);
-      i = stop;
+    } else if (c === '$' && paramAt(text, i)) {
+      const param = paramAt(text, i);
+      word = (word || '') + param;
+      i += param.length - 1;
     } else if (c === '&' && text[i + 1] === '>') {
       flush();
       i += text[i + 2] === '>' ? 2 : 1;
       pending = 'file';
-    } else if (';&|(){}'.includes(c)) {
-      endCommand();
+    } else if (';&|(){}`'.includes(c)) {
+      endCommand(c);
       if ((c === '&' || c === '|') && text[i + 1] === c) i++;
     } else if (c === '>' || c === '<') {
       if (word !== null && !quoted && /^(?:\d+|\*)$/.test(word)) word = null; // fd prefix
@@ -227,8 +246,30 @@ function lex(text, raw) {
 // The text the raw pass reads: quotes, backticks (PowerShell escape) and
 // carets (cmd escape) deleted, so `Set-`Content`, `ec^ho`, `it\'s` or an
 // apostrophe in a comment cannot open or hide anything.
-const flatten = (text) => text.replace(/[`'"^]/g, '');
-const XML_TAG = /<\/?[A-Za-z_][\w.:-]*>/g;
+const flatten = (text) => text.replace(/`\r?\n/g, ' ').replace(/[`'"^]/g, ''); // `⏎ continues the line
+const XML_TAG = /<\/?[%A-Za-z_][\w.:%@+-]*>/g; // also git placeholders <%ae>, <name@host>
+
+// True when the segment pass may read quotes differently from the shell: an
+// unterminated quote, `#` starting a word outside quotes (a comment; also
+// right after ` { or }), or a
+// quote escaped outside quotes (\' \" `' `" ^" $'). The raw pass then keeps
+// XML tags, so `# it's⏎cat <a>b` cannot pass the redirect off as a tag.
+function quoteDesync(text) {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'" || c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== c) end += c === '"' && text[end] === '\\' ? 2 : 1;
+      if (end >= text.length) return true;
+      i = end;
+    } else if (c === '#' && (i === 0 || /[\s;&|(){}<>`]/.test(text[i - 1]))) {
+      return true;
+    } else if (/^(?:[\\`^]['"]|\$')/.test(text.slice(i, i + 2))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // --- per-command rules ---------------------------------------------------------
 
@@ -395,6 +436,41 @@ function expandArchiveTargets(args) {
   return [positional[archiveNamed ? 0 : 1] || '.'];
 }
 
+// Downloads (A1-08). '-' is stdout.
+//   curl  every -o / --output / --output-dir value, also -o at the end of a
+//         cluster of no-value flags (-sSLo f); -O / --remote-name write the
+//         URL's file name into the cwd ('.')
+//   wget  -O / --output-document, else -P / --directory-prefix or the cwd
+//         (none with --spider); also the -o / -a log file
+//   Invoke-WebRequest / Invoke-RestMethod  -OutFile (Windows PowerShell 5.1
+//         also maps curl and wget to Invoke-WebRequest)
+const CURL_SHORT = /^-[#0-6aBfgGIijJklLMnNpqRsSvVZ]*([oO])(.*)$/s;
+function curlTargets(args) {
+  const out = [];
+  let remote = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const m = CURL_SHORT.exec(a);
+    if (a === '--output' || a === '--output-dir') out.push(args[++i]);
+    else if (a === '--remote-name' || a === '--remote-name-all') remote = true;
+    else if (m && m[1] === 'o') out.push(m[2] || args[++i]);
+    else if (m) remote = true;
+  }
+  if (remote) out.push('.');
+  return out.filter((t) => t !== undefined && t !== '-');
+}
+const WGET_RULE = { params: ['-O', '--output-document', '-P', '--directory-prefix', '-o', '--output-file', '-a', '--append-output'] };
+function wgetTargets(args) {
+  const { named, positional } = parseArgs(args, WGET_RULE);
+  const of = (...keys) => keys.flatMap((k) => named[k] || []);
+  const docs = of('-O', '--output-document');
+  const dirs = of('-P', '--directory-prefix');
+  const saved = args.includes('--spider') ? [] : docs.length ? docs : dirs.length ? dirs : positional.length ? ['.'] : [];
+  return [...saved, ...of('-o', '--output-file', '-a', '--append-output')].filter((t) => t !== '-');
+}
+const WEB_RULE = { ps: true, params: ['-outfile'] };
+const webRequestTargets = (args) => (parseArgs(args, WEB_RULE).named['-outfile'] || []).filter((t) => t !== '-');
+
 // Commands read by a function instead of a RULES entry.
 const SPECIAL = {
   git: gitTargets,
@@ -404,6 +480,12 @@ const SPECIAL = {
   tar: tarTargets,
   unzip: unzipTargets,
   'expand-archive': expandArchiveTargets,
+  curl: (args) => [...curlTargets(args), ...webRequestTargets(args)],
+  wget: (args) => [...wgetTargets(args), ...webRequestTargets(args)],
+  'invoke-webrequest': webRequestTargets,
+  iwr: webRequestTargets,
+  'invoke-restmethod': webRequestTargets,
+  irm: webRequestTargets,
 };
 
 // Wrappers: the inner command line, null when there is none, or a pseudo
@@ -444,17 +526,45 @@ const WRAPPERS = { sh: shInner, bash: shInner, powershell: psInner, pwsh: psInne
 const WORDS = (t) => t.split(/[\s;&|(){}<>=,]+/).filter(Boolean);
 const HOOKS_ALLOWED = /^\s*(?:node(?:\.exe)?\s+)?(\S+)(?:\s+-[\w-]+)*\s+hooks\s+(?:status|install)((?:\s+[\w.,:=/+-]+)*)\s*$/i;
 
+// Commands that only change directory, list or read their operands (A1-10):
+// a maestro or MAESTRO-SKILL word they take (`cd …/MAESTRO-SKILL && ls
+// hooks`) names a folder or file, not an invocation.
+const NO_RUN = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'ls', 'dir', 'gci', 'get-childitem', 'tree', 'cat', 'type', 'gc', 'get-content', 'head', 'tail', 'wc', 'stat', 'test-path']);
+
+// True when a command of `text` (quotes and carets removed) names maestro
+// and is not a NO_RUN command. The NO_RUN name must be the whole first
+// whitespace-separated word, so `ls=1 maestro …` (an assignment) or
+// `>ls maestro …` (a redirect) is not exempt. The cd family prints nothing
+// and is always exempt; the readers and listers only when the command line
+// has no data flow (| < > ( ) { } or a backtick), since their output could
+// feed an interpreter (`cat bin/maestro.js | node - hooks remove`,
+// `node - … < <(cat maestro.js)`). Backticks are read both ways: deleted (a
+// PowerShell escape) and as command boundaries (a bash substitution).
+const CD = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl']);
+function maestroInvoked(text) {
+  const flows = /[|<>(){}`]/.test(text);
+  return [text.replace(/`/g, ''), text].some((t) =>
+    t.split(/[;&|(){}\n`]/).some((cmd) => {
+      const words = WORDS(cmd);
+      const name = commandName(cmd.trim().split(/\s+/)[0]);
+      if (words.length === 0 || CD.has(name) || (!flows && NO_RUN.has(name))) return false;
+      return words.some((w) => MAESTRO_BIN.test(baseName(w)) || MAESTRO_BIN.test(w.replace(/\\/g, '')));
+    }),
+  );
+}
+
 // True when `text` manages hooks in any way other than the allowlisted
 // `maestro hooks status` and `maestro hooks install` (without --advisory).
 // The text is normalized first (quotes, backticks, carets and backslash
 // escapes removed); it then names the word `hooks` together with a maestro
-// invocation (maestro, bin/maestro.js), a variable ($x, %X%) or xargs.
+// invocation (maestro, bin/maestro.js; maestroInvoked), a variable ($x,
+// %X%; a lone % as in git's --format=%h is none) or xargs.
 function hookManagement(text) {
   const plain = text.replace(/[`^'"]/g, '');
   const bare = plain.replace(/\\/g, '');
   if (!WORDS(bare).some((w) => w.toLowerCase() === 'hooks')) return false;
-  const invoked = WORDS(plain).some((w) => MAESTRO_BIN.test(baseName(w))) || WORDS(bare).some((w) => MAESTRO_BIN.test(w));
-  if (!invoked && !/[$%]/.test(bare) && !/\bxargs\b/i.test(bare)) return false;
+  const invoked = maestroInvoked(text.replace(/[\^'"]/g, ''));
+  if (!invoked && !/\$|%[^%\s]+%/.test(bare) && !/\bxargs\b/i.test(bare)) return false;
   const m = HOOKS_ALLOWED.exec(plain);
   return !(m && MAESTRO_BIN.test(baseName(m[1])) && !/advisory|remove|restore/i.test(m[2]));
 }
@@ -691,11 +801,15 @@ function scanText(text, ctx, depth, raw) {
     ctx.targets.push(pseudo('deeply nested shell wrapper'));
     return;
   }
+  // `⏎ is a PowerShell line continuation but opens a bash command
+  // substitution: scan both readings (the inserted `;` ends the recursion).
+  if (/`\r?\n/.test(text)) scanText(text.replace(/`(?=\r?\n)/g, '`;'), ctx, depth, raw);
   if (ctx.main && !raw && dynamicMaestro(text)) ctx.selfRemove = true;
   // XML tag tokens (<Name>, </Name>) in grep/sed patterns are not redirects.
   // Only the raw pass drops them: the quote-aware segment pass still reads an
-  // unquoted `<in>out` as the redirect it is.
-  if (raw) text = flatten(text.replace(XML_TAG, ' '));
+  // unquoted `<in>out` as the redirect it is, unless it may misread the
+  // quotes (quoteDesync).
+  if (raw) text = flatten(quoteDesync(text) ? text : text.replace(XML_TAG, ' '));
   if (hookManagement(text)) ctx.selfRemove = true;
   if (ctx.main && hookEntryNamed(text)) ctx.hookEntry = true;
   const { commands, redirects } = lex(text, raw);

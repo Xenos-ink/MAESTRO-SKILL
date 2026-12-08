@@ -38,8 +38,52 @@ tamper-proof against a determined process. `history_seq` catches a truncated his
 last sha was copied back into `state.json`, but not one where `history_seq` was edited
 too. The same holds for `state.json` fields outside the chain (`frozen`, `audit_baseline`,
 `history_seq`) and for the host records under `.maestro/host/`: the guard denies direct
-writes to them, but a shell or an interpreter can still rewrite them. A `state.json`
+writes to them, but a shell or an interpreter can still rewrite them. `previous_state` is
+checked against the chain: while suspended it must equal the `from` of the transition into
+suspended (`TAMPER_DETECTED` otherwise). A `state.json`
 written by an earlier version without `history_seq` is refused `TAMPER_DETECTED`.
+
+**The project lock covers transitions, history events and `phases.json` writes.**
+`state.transition`, `history.appendEvent` and `phases.save` hold `.maestro/project/.lock`, so
+parallel maestro commands no longer break the chain. The `state.json` rename is the commit
+point of each write: `plan approve`/`freeze`/`revise` set the `plan` field in the
+transition's own `state.json` write, and `phases.save` stages `phases.json.next` before the
+commit and renames it after. On the next load a write a crashed command left half done is
+recovered under the lock and recorded as a `RECOVERED` history event: one valid history
+line past `history_seq` that chains onto `history_head` is removed (rolled back), and a
+`phases.json.next` whose sha256 is the committed `phases_sha256` is renamed into place
+(rolled forward) when the chain's last `phases_sha256` is that value too. Nothing else is
+accepted: any other mismatch is still `TAMPER_DETECTED`. A crash between a recovery and its
+`RECOVERED` append leaves a consistent project with no `RECOVERED` line. `phases.save`
+recovers under the lock before it stages, and refuses `CONCURRENT_WRITE` (exit 3, nothing
+written; run the command again) when `phases.json` is no longer the bytes the command read,
+so a stale store never overwrites another command's save.
+`maestro audit final` (`lib/core/gates-final.js`) writes `state.json` a second time after
+its event, from a read taken outside the lock. If another command commits in between, that
+write moves `history_head` back one line, and the next load rolls the other command's
+committed line back as interrupted (recorded only as `RECOVERED`). Do not run another
+maestro command while `audit final` runs. Still not one step: `maestro audit final`, and
+`task recontract` (records moved to `superseded/`, the new contract and the decision line are
+written before its `phases.json` save); a crash there leaves a project that loads, and
+running the command again completes it, with an extra `superseded/<n>/` and decision line.
+A partly written last history line (a kill inside the append itself) is not repaired. A
+reader that reads `state.json` and `history.jsonl` without the lock can, in a rare race,
+still see a live writer's append as `TAMPER_DETECTED`; running the command again passes. A stale-lock break races only when
+two commands find the same dead lock at the same instant. A waiter gives up after 10 s
+(`LOCK_TIMEOUT`); a folder that refuses to create the lock (read-only, denied) fails at once
+with its `EPERM`/`EACCES`. A lock whose pid still runs is broken after 60 s, and the holder
+never refreshes it, so a locked step slower than 60 s (a gate's git audit on a huge tree) can
+let a second writer in. The pid check works only on one machine: on a network or shared
+folder, a lock held by a process on another host looks dead and is removed at once, so do
+not run maestro on the same project from two machines.
+
+**A custom share of the project folder is not resolved.** On Windows the guard classifies
+an admin-share spelling (`\\<host>\X$\...`, `\\?\UNC\<host>\X$\...`) by its drive form, so
+a CLI-only file reached that way is still `CLI_ONLY_FILE`. A share the user created (for
+example `C:\Users` shared as `Users`, reached as `\\localhost\Users\...\.maestro\project\state.json`)
+is not mapped back to its folder: it is classified `product`, so a subagent while executing,
+or the main agent with the owner escape, can write a CLI-only file through it. The hash chain
+still catches the result as `TAMPER_DETECTED`.
 
 **Interpreters and variable paths are not seen before the fact.** A write made by
 `node -e`, `python -c`, a script, or a shell command whose target is built from a variable

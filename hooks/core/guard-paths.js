@@ -9,7 +9,10 @@
 //   - target collection from structured tool input (nested path keys) and
 //     from patch text (unified-diff headers and the Codex patch envelope).
 
-const { projectRelative } = require('../../lib/core/audit.js');
+const os = require('node:os');
+const path = require('node:path');
+
+const { canonical, projectRelative } = require('../../lib/core/audit.js');
 
 // .maestro/-relative files and directories only the CLI and the hooks write.
 const CLI_ONLY_FILES = [
@@ -46,11 +49,20 @@ function normalizePathForm(p) {
     .join('/');
 }
 
+// A1-12: true when `rel` (projectRelative, so absolute only outside the
+// root, links and junctions followed) lies under os.tmpdir(): the host's
+// scratch area, which holds no project code.
+function scratch(rel) {
+  let tmp = canonical(os.tmpdir()).split(path.sep).join('/');
+  if (process.platform === 'win32') tmp = tmp.toLowerCase();
+  return rel.startsWith(`${tmp.replace(/\/$/, '')}/`);
+}
+
 function classifyOne(root, abs) {
   let rel = projectRelative(root, abs);
   if (process.platform === 'win32') rel = rel.toLowerCase();
   if (rel === '.maestro') return 'cli_only';
-  if (!rel.startsWith('.maestro/')) return 'product';
+  if (!rel.startsWith('.maestro/')) return scratch(rel) ? 'maestro' : 'product';
   const inner = rel.slice('.maestro/'.length);
   if (CLI_ONLY_FILES.includes(inner)) return 'cli_only';
   if (CLI_ONLY_DIRS.some((dir) => inner === dir || inner.startsWith(`${dir}/`))) return 'cli_only';
@@ -59,16 +71,23 @@ function classifyOne(root, abs) {
 
 const RANK = { maestro: 0, product: 1, cli_only: 2 };
 
-// 'cli_only' | 'maestro' | 'product'. A null target (a write whose path the
+// A1-06: a Windows admin-share spelling (\\<host>\X$\..., \\?\UNC\<host>\X$\...,
+// either slash); any host counts (fail-closed), its drive form is X:\...
+const ADMIN_SHARE = /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?[^\\/]+[\\/]([A-Za-z])\$(?=[\\/]|$)/i;
+
+// 'cli_only' | 'maestro' (also scratch under os.tmpdir() outside the root) |
+// 'product'. A null target (a write whose path the
 // guard cannot name) is 'product'. The raw spelling and the normalized one
-// are both classified and the stricter verdict wins, so neither a Windows
+// (and on win32 the drive form of an admin-share spelling) are all
+// classified and the stricter verdict wins, so neither a Windows
 // alias of a CLI-only file nor a POSIX name that merely looks like one
 // (".maestro:x/a.js") gets through.
 function classify(root, abs) {
   if (abs === null) return 'product';
-  const a = classifyOne(root, abs);
-  const b = classifyOne(root, normalizePathForm(abs));
-  return RANK[b] > RANK[a] ? b : a;
+  const forms = [abs, normalizePathForm(abs)];
+  const share = process.platform === 'win32' && ADMIN_SHARE.exec(abs);
+  if (share) forms.push(normalizePathForm(`${share[1]}:${abs.slice(share[0].length)}`));
+  return forms.map((f) => classifyOne(root, f)).reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
 }
 
 // Every path string under a PATH_KEYS key, at any depth of `value`.

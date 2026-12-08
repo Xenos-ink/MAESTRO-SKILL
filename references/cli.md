@@ -94,6 +94,7 @@ ones. A second run never asks.
 | `maestro task returned <task-id> --report <file>` | native route: delegated -> returned, recording the report's sha256; needs state executing, the task's phase in_progress, the task delegated by `maestro delegate` with its brief naming the report (`NOT_DELEGATED`), `<file>` exactly that report `.maestro/evidence/<NN>/<task-id>/report.md` (`REPORT_INVALID`) and non-empty (`EVIDENCE_MISSING`) |
 | `maestro task accept <task-id>` | needs state executing, the task's phase in_progress, diff, verify and independent records, a passing verify log, and the task returned from a delegation (`NOT_DELEGATED`) |
 | `maestro task rework <task-id> --reason <r>` | back to rework; review records and the `returned` record cleared, so the task is delegated again before accept |
+| `maestro task recontract <task-id> --contract <file> --by owner --note "<owner words>"` | replaces a wrong registered contract; only in state `planning`, after `maestro plan revise` (`PLAN_NOT_REVISED`), never for an accepted task (`TASK_ACCEPTED`); `--by owner` and a non-empty `--note` required (exit 2); the new contract must be valid for the tier of the last delegation (`heavy` if never delegated) with the same `task_id` (`CONTRACT_INVALID`). Moves the old `contract.json` and the review records (brief, diff, verify, review, report, summary) to `.maestro/evidence/<NN>/<task-id>/superseded/<n>/`, task back to open with no review or `returned` record; a `decisions.jsonl` line and a history event record the old and new sha256 and the note. After the re-freeze, delegate it again with the new file |
 
 ### Delegation and review
 
@@ -172,7 +173,12 @@ Gate refusals (exit 3):
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
 | `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |
 | `TASK_EXISTS` | task add | task id already registered |
-| `CONTRACT_INVALID` | contract check, task add, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
+| `TASK_ID_CONFLICT` | task add | the task id differs only in case from a registered one (they would share one evidence folder) |
+| `CONCURRENT_WRITE` | every command that writes `phases.json` (phase, task, review, delegate, plan revise) | another maestro command saved `phases.json` after this one read it; nothing was written; run the command again (an interrupted `phase start` or `phase close` continues where it stopped) |
+| `LOCK_TIMEOUT` | every stateful command | waited more than 10 s for the project lock `.maestro/project/.lock` (another command holds it, or it cannot be created); retry, or delete the file if no maestro command is running |
+| `PLAN_NOT_REVISED` | task recontract | state is not `planning`; run `maestro plan revise --by owner --note ...` first |
+| `TASK_ACCEPTED` | task recontract | the task is accepted; its contract is not replaced |
+| `CONTRACT_INVALID` | contract check, task add, task recontract, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
 | `REVIEWER_NOT_INDEPENDENT` | review independent, audit final | reviewer equals the implementer (of the task, or of any accepted task for the final audit) |
 | `READ_ONLY_UNSUPPORTED` | delegate | read-only mode on an engine of class none without `--accept-limitation` |
