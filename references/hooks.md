@@ -14,6 +14,7 @@ payload on stdin and answers in the host's format. Source: `hooks/install.js`,
 | kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; project hooks NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18) |
 | zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; could not be started on the test machine |
 | opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
+| antigravity | `.agents/hooks.json` | SessionStart, PreInvocation (user_prompt_submit), PreToolUse, PostToolUse, Stop | next session start when a newer archive exists | contract-tested only |
 
 Matchers: claude-code guards `Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__.*`;
 zcode guards `^(Write|Edit|ApplyPatch|Bash)$`; codex and kimi-code get no matcher, and the
@@ -38,6 +39,10 @@ Limits per host:
   session and trust the project hooks.
 - opencode has no session, stop or compaction hook: no automatic archive or restore. The
   generated plugin is experimental and does guard and audit only.
+- antigravity has no PreCompact or SessionEnd hook (checkpoints run on Stop, and restore
+  uses the newer-archive check at SessionStart). PreInvocation fires before every model
+  call, so the hook injects context only on `invocationNum === 0`; camelCase toolCall
+  payloads are normalized in `hooks/core/maestro-hook.js`.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
 - Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro`
   write allow, SessionStart context; the caveats above), Kimi run live (the

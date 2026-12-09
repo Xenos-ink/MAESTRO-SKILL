@@ -57,15 +57,28 @@ const { scanShell } = require('./guard-shell.js');
 const { delegationEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 
-const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
-const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
+const WRITE_TOOLS = new Set([
+  'write',
+  'edit',
+  'multiedit',
+  'notebookedit',
+  'applypatch',
+  'apply_patch',
+  'patch',
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+]);
+const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command', 'run_command']);
 // MCP servers of the host itself (Claude desktop app task list, sessions and
 // panes; widgets; the built-in and Chrome browsers; scheduled tasks; the
 // connector registry). Their write-like verbs (update_plan, set_setting)
 // never touch project files.
 const HOST_UI_MCP = /^mcp__(?:ccd_[a-z_]*|visualize|claude_browser|claude-in-chrome|scheduled-tasks|mcp-registry)__/;
-// Native subagent launchers (Claude Code Task/Agent, OpenCode task).
-const SUBAGENT_TOOLS = new Set(['task', 'agent']);
+// Native subagent launchers (Claude Code Task/Agent, OpenCode task, Antigravity invoke_subagent).
+const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent']);
 // A case-insensitive substring, wherever the verb sits in the name
 // (fileWrite, overwrite_file, writeFile, edit.file).
 const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save|generate/i;
@@ -190,7 +203,7 @@ function shellJoin(argv) {
 }
 
 function shellCommand(input) {
-  for (const value of [input.command, input.cmd]) {
+  for (const value of [input.command, input.cmd, input.CommandLine]) {
     const text = Array.isArray(value) ? shellJoin(value) : value;
     if (typeof text === 'string' && text !== '') return text;
   }

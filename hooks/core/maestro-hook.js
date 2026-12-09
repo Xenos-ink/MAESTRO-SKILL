@@ -33,11 +33,30 @@ function readStdin() {
 
 function parsePayload(raw) {
   try {
-    const value = JSON.parse(raw);
+    const value = JSON.parse(String(raw).replace(/^\uFEFF/, ''));
     return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
   } catch {
     return null;
   }
+}
+
+// Antigravity sends camelCase protojson payloads (toolCall.{name,args},
+// conversationId, continuationActive) rather than snake_case tool_name/tool_input.
+function normalizePayload(host, event, payload) {
+  if (host !== 'antigravity' || !payload) return payload;
+  const out = { ...payload };
+  if (out.session_id === undefined && typeof out.conversationId === 'string') out.session_id = out.conversationId;
+  if (out.toolCall && typeof out.toolCall === 'object' && !Array.isArray(out.toolCall)) {
+    if (out.tool_name === undefined && typeof out.toolCall.name === 'string') out.tool_name = out.toolCall.name;
+    if (out.tool_input === undefined && out.toolCall.args && typeof out.toolCall.args === 'object') {
+      out.tool_input = out.toolCall.args;
+    }
+  }
+  if (event === 'session_start' && out.source === undefined) out.source = 'startup';
+  if (event === 'stop' && out.stop_hook_active === undefined && typeof out.continuationActive === 'boolean') {
+    out.stop_hook_active = out.continuationActive;
+  }
+  return out;
 }
 
 function rootOf(payload) {
@@ -75,9 +94,12 @@ function main(argv, env) {
   const event = argValue(argv, '--event');
   let payload = null;
   try {
-    payload = parsePayload(readStdin());
+    payload = normalizePayload(host, event, parsePayload(readStdin()));
     if (env.MAESTRO_HOOK_DISABLE === '1') {
       logGuard(payload, { host, event, decision: 'allow', code: 'MAESTRO_HOOK_DISABLE', reason: 'owner kill switch' });
+      return SILENT;
+    }
+    if (host === 'antigravity' && event === 'user_prompt_submit' && payload && typeof payload.invocationNum === 'number' && payload.invocationNum > 0) {
       return SILENT;
     }
     const handler = loadHandler(event);
