@@ -21,6 +21,7 @@ const { writeJson } = require('../../../lib/core/fsx.js');
 const history = require('../../../lib/core/history.js');
 const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
+const { delegationEnabled } = require('../../../lib/commands/session.js');
 
 const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex', 'antigravity'];
 const MAX_CONTEXT = 1990;
@@ -151,7 +152,10 @@ function run(ctx) {
     // a conflict check never blocks the session
   }
   const fresh = payload.source === 'startup' || payload.source === 'clear';
-  const delegation = fresh ? 'native' : readCurrent(root).delegation === 'cli' ? 'cli' : 'native';
+  const sessionId = payload.session_id || null;
+  // A resumed or compacted conversation keeps cli only when it set it itself:
+  // the record is per folder, and another conversation's -d is not this one's.
+  const delegation = !fresh && delegationEnabled(root, sessionId) ? 'cli' : 'native';
   lines.push(
     delegation === 'cli'
       ? 'delegation: cli (the user gave -d in this conversation); heavy tasks may go to a CLI implementer through maestro delegate. maestro session shows the mode.'
@@ -161,7 +165,8 @@ function run(ctx) {
   writeJson(currentPath(root), {
     ...readCurrent(root),
     delegation,
-    session_id: payload.session_id || null,
+    delegation_session: sessionId,
+    session_id: sessionId,
     started_at: new Date().toISOString(),
     closed: false,
   });

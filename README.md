@@ -325,7 +325,9 @@ A failed step stops the run with exit 1 and the last line names the step
   `$HOME`, not `~`: node does not expand `~` there.
 - The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
   conversation and a new conversation starts as `native`. Type `/maestro -d` in the agent
-  session; `maestro session` shows the mode.
+  session; `maestro session` shows the mode. The mode records the conversation that set it,
+  so `-d` from another or older conversation (or a parallel session in the same folder)
+  never applies to the current one.
 - The agent says it has no Agent (subagent) tool, or cannot delegate at all: another
   orchestrator is set up in the same project. orvex-claude-delegate adds `"Agent"` to
   `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
