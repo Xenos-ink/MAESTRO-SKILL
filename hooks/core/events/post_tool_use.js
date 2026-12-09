@@ -25,7 +25,7 @@ function run(ctx) {
     tool: payload.tool_name,
     paths: changed,
     actor: guard.resolveActor(payload, root, ctx.env).label,
-    ok: ctx.event !== 'post_tool_use_failure',
+    ok: ctx.event !== 'post_tool_use_failure' && !payload.error,
   });
   return { decision: 'allow' };
 }

@@ -7,6 +7,7 @@
 //   kimi-code    .kimi-code/local.toml   [[hooks]] blocks of event/matcher/command/timeout only
 //   zcode        .zcode/config.json      hooks.enabled=true, hooks.events.<Event>[] type:"process"
 //   opencode     .opencode/plugins/maestro.js  generated plugin (experimental)
+//   antigravity  .agents/hooks.json      maestro.<Event>[] (PreToolUse/PostToolUse grouped; others flat)
 // Ownership: an entry is ours when its command (process entries: args joined
 // by spaces) contains `maestro-hook.js` and `--host <id>`; every other entry
 // is foreign and is never changed by install or remove.
@@ -25,7 +26,7 @@ const { sha256, writeAtomic, writeJson } = require('../lib/core/fsx.js');
 const { gateError } = require('../lib/core/history.js');
 const paths = require('../lib/core/paths.js');
 
-const HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'opencode'];
+const HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'opencode', 'antigravity'];
 const DEFAULT_HOST = 'claude-code';
 const CORE = path.join(__dirname, 'core', 'maestro-hook.js').replace(/\\/g, '/');
 const MARKER = 'maestro-hook.js';
@@ -40,6 +41,7 @@ const NORMALIZED = {
   PreCompact: 'pre_compact',
   SessionEnd: 'session_end',
   UserPromptSubmit: 'user_prompt_submit',
+  PreInvocation: 'user_prompt_submit',
 };
 
 const SPEC = {
@@ -72,6 +74,15 @@ const SPEC = {
     kind: 'plugin',
     events: [],
     matchers: {},
+  },
+  antigravity: {
+    file: ['.agents', 'hooks.json'],
+    kind: 'json',
+    events: ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'],
+    matchers: {
+      PreToolUse: 'write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file|run_command|invoke_subagent|mcp__.*',
+      PostToolUse: '*',
+    },
   },
 };
 
@@ -159,6 +170,10 @@ function container(doc, host, create) {
     if (!doc.hooks && create) doc.hooks = {};
     return doc.hooks;
   }
+  if (host === 'antigravity') {
+    if (!doc.maestro && create) doc.maestro = {};
+    return doc.maestro;
+  }
   if (!doc.hooks && create) doc.hooks = {};
   if (create) doc.hooks.enabled = true;
   if (doc.hooks && !doc.hooks.events && create) doc.hooks.events = {};
@@ -191,6 +206,7 @@ function stripJson(doc, host) {
     if (kept.length === 0) delete c[event];
     else c[event] = kept;
   }
+  if (host === 'antigravity' && doc.maestro && Object.keys(doc.maestro).length === 0) delete doc.maestro;
   return doc;
 }
 
@@ -200,6 +216,15 @@ function ourJsonItem(host, event) {
     const group = matcher ? { matcher } : {};
     group.hooks = [{ type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S }];
     return group;
+  }
+  if (host === 'antigravity') {
+    if (event === 'PreToolUse' || event === 'PostToolUse') {
+      return {
+        matcher: matcher || '*',
+        hooks: [{ type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S }],
+      };
+    }
+    return { type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S };
   }
   if (host === 'codex') return { type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S };
   const entry = { type: 'process', command: 'node', args: hookArgs(host, event), timeoutMs: TIMEOUT_S * 1000 };
