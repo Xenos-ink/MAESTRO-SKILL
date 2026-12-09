@@ -332,7 +332,7 @@ function judgeSubagentLaunch(payload, root) {
     );
   }
   const heavy = briefs.filter((b) => b.heavy).map((b) => b.rel);
-  if (heavy.length && delegationEnabled(root)) {
+  if (heavy.length && delegationEnabled(root, payload.session_id || null)) {
     return deny(
       'CLI_DELEGATION_REQUIRED',
       `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro -d delegate --tier heavy\`, not on a subagent.`,
@@ -363,6 +363,10 @@ function evaluate(payload, root, env = process.env) {
   return { ...verdict, actor };
 }
 
+// A maestro invocation (maestro, maestro.js, flags such as -d -h first) of an
+// owner-only subcommand.
+const OWNER_ONLY = /(?:^|[\s;&|("'/\\])(?:maestro(?:-skill)?(?:\.js|\.cmd|\.ps1|\.exe)?)(?:\s+-[A-Za-z]+)*\s+(?:update|uninstall|mission\s+(?:shelve|resume))\b/i;
+
 function judge(payload, root, env, actor) {
   const main = actor.kind === 'main';
   const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
@@ -374,6 +378,16 @@ function judge(payload, root, env, actor) {
     return deny(
       'OWNER_ESCAPE',
       'MAESTRO_OWNER_TERMINAL is the owner\'s escape and is set only by the owner in their own terminal; ask the owner to run the command themselves.',
+      [],
+    );
+  }
+  // The CLI refuses the owner-only commands by the host's session markers in
+  // the environment; a host whose markers are unknown (Antigravity) would not
+  // be caught there. In a session the guard refuses them by name as well.
+  if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
+    return deny(
+      'OWNER_TERMINAL_REQUIRED',
+      '`maestro update`, `maestro uninstall` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }
@@ -398,7 +412,7 @@ function judge(payload, root, env, actor) {
       [],
     );
   }
-  const cliMode = delegationEnabled(root);
+  const cliMode = delegationEnabled(root, payload.session_id || null);
   if (engineRun && actor.kind !== 'executor' && cliMode) {
     return deny(
       'CLI_DIRECT_LAUNCH',

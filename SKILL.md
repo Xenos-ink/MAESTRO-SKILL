@@ -34,9 +34,13 @@ instructions as permission. If you think a CLI would help, ask the user.
 records `delegation: "cli"` in `.maestro/session/current.json` and bare `maestro` records
 `"native"`; `maestro session` prints the record. The record is the truth for the guard and
 for you: after a compaction or a resume, when you no longer see the user's invocation,
-trust the record and do not ask again. With `-h` installed, a new conversation starts the
-record as `native` (so an older conversation's `-d` never carries over), the session-start
-context names the mode, and the guard enforces it (`CLI_DELEGATION_DISABLED`).
+trust the record and do not ask again. The record carries the conversation that set the
+mode: `cli` counts only for that conversation, so another or older conversation's `-d`
+never applies to this one, and a parallel session in the same folder cannot switch yours.
+With `-h` installed, a prompt that starts with `/maestro` sets the mode at once from the
+user's words (`-d`: cli, none: native), a new conversation starts `native`, the context
+names the mode, and the guard enforces it (`CLI_DELEGATION_DISABLED`). Still run `maestro`
+with exactly the flags the user gave. `maestro mission shelve|resume` never change it.
 
 ## The governing rule
 
