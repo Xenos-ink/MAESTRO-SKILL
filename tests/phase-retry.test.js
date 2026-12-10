@@ -147,7 +147,17 @@ function emitSubagentWrite(root, env, relPath) {
 function walkToExecuting(root, env) {
   const projectDir = path.join(root, '.maestro', 'project');
   runOk(root, env, ['init']);
-  writeFile(path.join(projectDir, 'GOAL.md'), '# Goal\n\nShip the demo.\n');
+  writeFile(path.join(projectDir, 'GOAL.md'), [
+    '# Goal',
+    '## Request', 'Ship the demo.',
+    '## Intent', '- Literal ask: ship the demo.',
+    '## End result', 'The demo works.',
+    '## Problem', 'The demo does not work yet.',
+    '## What exists now', 'A repository with no demo.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
   for (const to of ['goal_defined', 'analyzing', 'planning']) runOk(root, env, ['state', 'transition', to, '--reason', 'walk']);
   writeFile(path.join(projectDir, 'PLAN.md'), PLAN_TEXT);
   writeFile(path.join(projectDir, 'QUESTIONS.md'), '# QUESTIONS\n\nNo open questions.\n');

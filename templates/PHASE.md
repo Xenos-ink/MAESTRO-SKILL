@@ -9,8 +9,12 @@ optional. Status lives in .maestro/project/phases.json, never in this file. -->
 ## Objective
 <What this phase delivers, in one or two sentences.>
 
+## Goal criteria
+- SC-NN: <the GOAL.md success criterion this phase serves>
+
 ## Scope
 - <what is in scope>
+- Depends on: PHASE-NN | none
 
 ## Out of scope
 - <what is deliberately excluded>

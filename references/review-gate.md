@@ -28,8 +28,10 @@ When all three are recorded the task moves to `reviewed`. Then:
   brief names>` once the subagent has written that report (refused `NOT_DELEGATED` without
   the delegation and its brief, `REPORT_INVALID` for any other path). Reviewing a task you
   never delegated is possible, accepting it is not.
-- `maestro task rework <task-id> --reason "<what failed>"`: clears the review records; the
-  task must be delegated and reviewed again.
+- `maestro task rework <task-id> --reason "<what failed>"`: clears the review records and
+  records which evidence caused this round's rework (`review.md`, `verify.log`,
+  `diff.patch`); the next delegate brief cites exactly that evidence, never a stale review.
+  The task must be delegated and reviewed again.
 
 ## What you check, in order
 
@@ -52,10 +54,13 @@ When all three are recorded the task moves to `reviewed`. Then:
    where it matters most: `maestro phase close` and `executing -> final_audit` run the same
    check and refuse `AUDIT_NOT_CLEAN` on any finding.
 4. **The independent review, through a delegation.** Obtain it as a review task, never by
-   writing it yourself: delegate to a reviewer that is not the implementer (a specialized
-   native subagent, read-only, or a different CLI engine in read-only mode) a brief that
-   gives it the contract, the diff path and the verify log path and asks it to write its
-   findings to a file, for example `.maestro/session/reviews/<task-id>.md`. Record it with
+   writing it yourself: fill in `templates/REVIEW-BRIEF.md` (the contract, `diff.patch`,
+   `verify.log`, the PHASE file and the executor's report) and delegate it to a reviewer
+   that is not the implementer (a specialized native subagent, read-only, or a different
+   CLI engine in read-only mode), asking it to write its findings to a file, for example
+   `.maestro/session/reviews/<task-id>.md`. The template fixes the `Verdict:` line, the
+   severity/blocking findings table (a `critical` finding blocks acceptance) and the
+   final-audit table keyed by `SC-NN`. Record it with
    `maestro review independent <task-id> --reviewer <its id> --report <that file>`.
    Reviewer ids are self-declared: the CLI only enforces reviewer != implementer, so the
    report counts as evidence only because another executor produced it
@@ -67,8 +72,9 @@ When all three are recorded the task moves to `reviewed`. Then:
 ## Final Independent Audit
 
 The same rule closes the mission. In state final_audit a reviewer that implemented no
-accepted task audits the whole mission and writes its report; obtain it through a delegated
-review task as above, then record it with
+accepted task audits the whole mission and writes its report; use the final-audit section
+of `templates/REVIEW-BRIEF.md` (one `SC-NN | met / not met / manual | evidence path` row per
+goal criterion), obtain it through a delegated review task as above, then record it with
 `maestro audit final --report <file> --reviewer <id> --open-critical <n>` (copied to
 `.maestro/project/FINAL-AUDIT.md`, `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented
 an accepted task). `final_audit -> reporting` needs that record with 0 open critical

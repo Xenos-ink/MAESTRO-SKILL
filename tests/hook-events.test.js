@@ -182,7 +182,17 @@ function setupProject(env) {
 // initialized -> goal_defined -> analyzing -> planning transitions.
 function walkToPlanning(proj, env) {
   const goal = path.join(proj, '.maestro', 'project', 'GOAL.md');
-  fs.writeFileSync(goal, '# Goal\n\nSurvive a compaction with the 9-item archive.\n');
+  fs.writeFileSync(goal, [
+    '# Goal',
+    '## Request', 'Survive a compaction with the 9-item archive.',
+    '## Intent', '- Literal ask: survive a compaction.',
+    '## End result', 'The session survives compaction.',
+    '## Problem', 'Compaction loses the session state.',
+    '## What exists now', 'A repository with hooks.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
   for (const to of ['goal_defined', 'analyzing', 'planning']) {
     const res = runCli(['state', 'transition', to, '--reason', `walk to ${to}`], { cwd: proj, env });
     assert.strictEqual(res.status, 0, `walk to ${to} failed: ${res.stderr}`);

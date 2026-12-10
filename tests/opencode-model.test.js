@@ -60,7 +60,17 @@ function makeOpencodeFixture(dir) {
 
 function setupExecutingProject(cwd, env) {
   assert.strictEqual(runCli(['init'], { cwd, env }).status, 0);
-  fs.writeFileSync(path.join(cwd, '.maestro', 'project', 'GOAL.md'), '# Goal\n\nShip feature.\n');
+  fs.writeFileSync(path.join(cwd, '.maestro', 'project', 'GOAL.md'), [
+    '# Goal',
+    '## Request', 'Ship feature.',
+    '## Intent', '- Literal ask: ship the feature.',
+    '## End result', 'The feature ships.',
+    '## Problem', 'The feature is missing.',
+    '## What exists now', 'A repository without the feature.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
   assert.strictEqual(runCli(['state', 'transition', 'goal_defined', '--reason', 'goal'], { cwd, env }).status, 0);
   assert.strictEqual(runCli(['state', 'transition', 'analyzing', '--reason', 'analyze'], { cwd, env }).status, 0);
   assert.strictEqual(runCli(['state', 'transition', 'planning', '--reason', 'plan'], { cwd, env }).status, 0);
@@ -76,7 +86,7 @@ function setupExecutingProject(cwd, env) {
   const phaseDraft = path.join(cwd, '.maestro', 'session', 'phase01.md');
   fs.writeFileSync(
     phaseDraft,
-    '# PHASE-01 — Work\n\n## Objective\nWork.\n\n## Scope\n- src/a.js\n\n## Out of scope\n- other\n\n## Owned files\n- src/a.js\n\n## Acceptance tests\n- acceptance/p1.test.js\n\n## Verification commands\n- node --test acceptance/p1.test.js\n\n## Atomic tasks\n- t1: do work\n\n## Evidence\n- .maestro/evidence/01/\n',
+    '# PHASE-01 — Work\n\n## Objective\nWork.\n\n## Goal criteria\n- SC-01\n\n## Scope\n- src/a.js\n\n## Out of scope\n- other\n\n## Owned files\n- src/a.js\n\n## Acceptance tests\n- acceptance/p1.test.js\n\n## Verification commands\n- node --test acceptance/p1.test.js\n\n## Atomic tasks\n- t1: do work\n\n## Evidence\n- .maestro/evidence/01/\n',
   );
   assert.strictEqual(runCli(['phase', 'new', '01', '--file', phaseDraft], { cwd, env }).status, 0);
   fs.writeFileSync(path.join(cwd, '.maestro', 'project', 'QUESTIONS.md'), '# QUESTIONS\n\nNo open questions.\n');

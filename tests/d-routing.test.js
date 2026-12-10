@@ -44,7 +44,17 @@ const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const VALID_CONTRACT = path.join(__dirname, 'fixtures', 'contracts', 'valid.json');
 const guard = require('../hooks/core/guard.js');
 
-const GOAL_TEXT = '# Goal\n\nShip the demo.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Ship the demo.',
+  '## Intent', '- Literal ask: ship the demo.',
+  '## End result', 'The demo works.',
+  '## Problem', 'The demo does not work yet.',
+  '## What exists now', 'A repository with no demo.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 const PLAN_TEXT = [
   '# PLAN', '', '## Objective', 'Ship the demo.', '', '## Assumptions', '- Node >= 18.', '',
   '## Non-goals', '- None.', '', '## Architecture', '- One module.', '', '## Phases index',

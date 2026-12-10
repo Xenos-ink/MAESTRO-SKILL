@@ -98,7 +98,17 @@ const SCOPE_FILE = 'src/new.js'; // the file the fake relay creates
 const SCOPE_MARKER = 'live-regression-d1'; // inside that file's content
 const OWNER_FILE = 'scratch-notes.txt'; // the owner's pre-existing untracked file
 
-const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Ship MAESTRO-SKILL per the approved goal.',
+  '## Intent', '- Literal ask: ship MAESTRO-SKILL.',
+  '## End result', 'MAESTRO-SKILL ships.',
+  '## Problem', 'The mission is not complete.',
+  '## What exists now', 'A repository with the mission state.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 
 const PLAN_TEXT = [
   '# PLAN',

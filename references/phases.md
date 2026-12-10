@@ -10,12 +10,29 @@ is named before it starts.
 | 03 | Review system | real review reports |
 | 04 | Integration | integration tests |
 
+## Sizing and order
+
+A phase has one objective and one to five atomic tasks, and each task touches a few files.
+Split a phase that needs more, or whose verification needs more than one feature to be
+true. Order the phases by risk retired: phase 01 defines the tests, then the phase that
+retires the largest risk or unknown, then its dependents. Each phase lists what it
+depends on with a `Depends on: PHASE-NN | none` line under Scope, and each risk in
+PLAN.md names the phase that retires it, or "accepted" with the owner's decision id.
+Before the freeze, check that every phase can be verified by its own commands without a
+later phase.
+
 ## The PHASE file
 
 Template `templates/PHASE.md`. Required `##` sections (the CLI refuses a file missing one
 with `PHASE_INVALID`): Objective, Scope, Out of scope, Owned files, Acceptance tests,
 Verification commands, Atomic tasks, Evidence. The status is kept by the CLI in
 `.maestro/project/phases.json`, never in the markdown; checked boxes mean nothing to a gate.
+
+Every phase also has a `## Goal criteria` section citing at least one `SC-NN` id from
+GOAL.md, and every GOAL.md criterion is cited by at least one phase (a manual criterion may
+instead be covered by the final audit). `maestro goal check` refuses `GOAL_UNTRACED` when a
+criterion is cited by no phase, or when a non-accepted phase cites an unknown id or has no
+such section.
 
 Register every phase during planning, before the freeze:
 `maestro phase new NN --file <draft>`. After `maestro plan freeze` it is refused with

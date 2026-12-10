@@ -10,7 +10,7 @@ metadata key `implementer`. Template: `templates/CONTRACT.md`. Validator:
 |---|---|---|---|
 | 1 | `task_id` | string | equals the id given to `maestro task add` |
 | 2 | `objective` | string | one outcome, stated plainly |
-| 3 | `context` | string | the files, phase and decisions the executor must read first |
+| 3 | `context` | string | paths (file:line where it matters) of what to read first, the PHASE file, and the decision ids (D-NNN) that constrain the task; never paste content, never the whole repository |
 | 4 | `scope` | array of strings | the only files the executor may write; `[]` for the light tier |
 | 5 | `constraints` | string | non-goals, files and areas that must not be touched, and the Karpathy rules (simplest code that passes the tests; surgical changes only; no speculative features; match the existing style) |
 | 6 | `assumptions` | string | stated explicitly; `none — <reason>` is allowed, an empty value or a bare `none` is not |
@@ -81,4 +81,6 @@ as `contract.rev-<n>.json` in the task's evidence dir and every review record is
 diff, verify and the independent review run again before `task accept`.
 
 Keep each contract small: one objective, a few files. The brief the CLI renders from it
-adds the Karpathy working rules and the reply rule (a summary of at most 20 lines).
+adds why the task exists (the phase objective, its goal criteria and the GOAL.md path), the
+fixed report format (Changes / Verification / Assumptions made / Deviations and open issues),
+the Karpathy working rules and the reply rule (a summary of at most 20 lines in `summary.md`).

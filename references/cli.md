@@ -91,7 +91,8 @@ ones. A second run never asks.
 | `maestro questions check` | validates QUESTIONS.md; a block marked resolved without its decision in `decisions.jsonl` is refused `QUESTION_UNDECIDED` (named) |
 | `maestro questions answer <Q-NN> --choice A or B or C or custom [--text <t>]` | resolves the question, appends to `decisions.jsonl`; `custom` needs `--text` |
 | `maestro questions none --reason <text>` | records that no decision needs the owner: writes QUESTIONS.md with that line and the reason (no question block; resolved blocks kept) and appends one entry to `decisions.jsonl`; refused with `QUESTIONS_OPEN` while a question is open |
-| `maestro plan submit` | checks PLAN.md exists and QUESTIONS.md (if present) is valid |
+| `maestro plan submit` | checks PLAN.md exists, GOAL.md passes `maestro goal check` (`GOAL_INVALID`, `GOAL_UNTRACED`) and QUESTIONS.md (if present) is valid |
+| `maestro goal check <file>` | validates a GOAL.md: the eight sections, `## Success criteria` as `- SC-NN: ...` items with at least one runnable command (indented sub-bullets are not criteria; `(manual)` never counts as runnable), no duplicate `SC-NN`, and every criterion cited by some registered phase's `## Goal criteria` (`GOAL_INVALID`, `GOAL_UNTRACED`); an accepted phase still counts its citations but need not carry the section; with no phases registered only the goal is checked |
 | `maestro plan approve --by owner --note "<owner words>"` | discussing -> plan_approved, plan approved; refused `QUESTION_UNDECIDED` or `QUESTIONS_OPEN` |
 | `maestro plan freeze` | plan_approved -> plan_frozen, plan frozen, records PLAN.md and PHASE-NN.md sha256 |
 
@@ -174,6 +175,8 @@ Gate refusals (exit 3):
 | `QUESTION_ALREADY_RESOLVED` | questions add, questions answer | the question was decided before (cites the decision id) |
 | `QUESTIONS_OPEN` | plan approve, questions none | open questions remain |
 | `QUESTION_UNDECIDED` | questions check, plan approve | a question marked resolved has no decision in `decisions.jsonl` (named); it counts as open |
+| `GOAL_INVALID` | goal check, state transition goal_defined, state transition questions_open, plan submit | GOAL.md misses one of its eight sections, its criteria are not `- SC-NN: ...` items, a criterion id is duplicated, or none is runnable (`(manual)` never counts as runnable) |
+| `GOAL_UNTRACED` | goal check, state transition goal_defined, state transition questions_open, plan submit | a success criterion is cited by no registered phase, or a non-accepted phase has no `## Goal criteria` or cites an unknown `SC-NN` (named); an accepted phase still counts its citations but is never refused for a missing file or section |
 | `PLAN_NOT_APPROVED` | plan freeze, delegate, task add, review diff/verify/independent, task accept, guard | plan not approved or frozen, state not executing, or the task's phase not in_progress |
 | `PLAN_FROZEN` | phase new | no new phase after the freeze |
 | `PHASE_INVALID` | phase new | a PHASE section is missing |

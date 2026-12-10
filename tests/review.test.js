@@ -52,7 +52,17 @@ const { mkProject, withHome, runCli } = require('./helpers.js');
 
 const validContractPath = path.resolve(__dirname, 'fixtures', 'contracts', 'valid.json');
 
-const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Ship MAESTRO-SKILL per the approved goal.',
+  '## Intent', '- Literal ask: ship MAESTRO-SKILL.',
+  '## End result', 'MAESTRO-SKILL ships.',
+  '## Problem', 'The mission is not complete.',
+  '## What exists now', 'A repository with the mission state.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 
 const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
 

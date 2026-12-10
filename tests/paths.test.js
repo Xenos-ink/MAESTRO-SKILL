@@ -34,7 +34,17 @@ function readState(proj) {
 }
 
 function writeGoal(proj) {
-  fs.writeFileSync(goalPath(proj), '# Goal\n\nShip the thing.\n');
+  fs.writeFileSync(goalPath(proj), [
+    '# Goal',
+    '## Request', 'Ship the thing.',
+    '## Intent', '- Literal ask: ship the thing.',
+    '## End result', 'The thing works.',
+    '## Problem', 'The thing does not work yet.',
+    '## What exists now', 'A repository with no thing.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
 }
 
 test('root = nearest .maestro ancestor', () => {

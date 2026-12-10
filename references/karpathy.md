@@ -11,7 +11,7 @@ and every delegation brief.
 State your assumptions explicitly. Surface confusion instead of guessing. When something is
 unclear, ask (in the conversation, or in QUESTIONS.md when it changes a decision).
 
-- In your planning: PLAN.md has an Assumptions section; GOAL.md names what is unknown.
+- In your planning: PLAN.md has an Assumptions section; GOAL.md `## Intent` lists assumptions and open ambiguities with their disposition.
 - In every contract: field 6 `assumptions` is required. An empty value or a bare `none` is
   refused; `none — <reason>` is allowed.
 

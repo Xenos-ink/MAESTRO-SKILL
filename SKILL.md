@@ -92,7 +92,7 @@ summaries and paths, not raw output.
 
 ## Commands: what you run and what only the owner runs
 
-**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro session`, `maestro doctor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
 
 **You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
 
@@ -158,10 +158,18 @@ Every transition appends one hash-chained line to `history.jsonl`; an illegal on
 Each move below is `maestro state transition <to> --reason "<why>"` unless another command
 performs it.
 
+**Language.** Talk to the user in their language, and show restatements and QUESTIONS.md
+options in that language. Keep the request verbatim in its original language in GOAL.md
+`## Request`; write executor briefs in English, and quote the original-language words
+verbatim there when the wording itself is the requirement (UI strings, messages, names).
+Headings, markers such as `**Why:**`, command names, code words, contract keys and file
+paths stay in English because the CLI parses them; bodies may be in any language. The full
+rule: step 2 of [references/lifecycle.md](references/lifecycle.md).
+
 | # | Step | What you do | Command |
 |---|---|---|---|
 | 1 | Initialize / restore | See "Session start" | `maestro init`, `maestro -d -h`, `maestro restore` |
-| 2 | Define goal and constraints | Write `.maestro/project/GOAL.md`: end result, problem, what exists now, non-negotiable constraints, what must not be touched, testable success criteria. Resolve design-affecting ambiguity with the user first | `maestro state transition goal_defined --reason "..."` |
+| 2 | Define goal and constraints | Capture the intent (request verbatim, literal ask, underlying need, assumptions marked ask now / ask in QUESTIONS.md / decide), then write `.maestro/project/GOAL.md` from `templates/GOAL.md`: end result, problem, what exists now, non-negotiable constraints, what must not be touched, testable success criteria. Ask now only what changes the outcome; defer how-questions to QUESTIONS.md; run `maestro goal check .maestro/project/GOAL.md` | `maestro state transition goal_defined --reason "..."` |
 | 3 | Analyze repository | Light subagents read and summarize; findings go to `.maestro/session/analysis/` | `maestro state transition analyzing --reason "..."` |
 | 4 | Create implementation plan | Write `.maestro/project/PLAN.md` (template `templates/PLAN.md`) and one PHASE draft per phase (`templates/PHASE.md`); register each | `maestro state transition planning --reason "..."`, `maestro phase new 01 --file <draft>` |
 | 5 | Create QUESTIONS.md | Only decisions that need the owner; see the rules below. None needed: record it with a reason, never invent questions | `maestro questions add --file <draft>` (or `maestro questions none --reason "..."`), `maestro questions check`, `maestro plan submit`, `maestro state transition questions_open --reason "..."` |
@@ -259,8 +267,9 @@ On every prompt it reminds you of the mode (Claude Code).
   only by the CLI route on completion or by `maestro task returned`).
 - Native launch: `maestro delegate` writes `brief.md` and prints its path, the subagent class
   and the report path. Start your host's native subagent with an instruction like "Read
-  `<brief path>` and follow it exactly; write the full report to `<report path>`; reply with
-  at most 20 lines." Do not paste the brief into your own context. When it replies, record
+  `<brief path>` and follow it exactly; write the full report to `<report path>` and a
+  summary of at most 20 lines to its `summary.md`, and reply with that summary only." Do
+  not paste the brief into your own context. When it replies, record
   the return: `maestro task returned <task-id> --report <report path>`; the CLI accepts only
   the report path the brief named, and only for a task `maestro delegate` delegated.
   Some hosts refuse report files from a subagent (Claude Code: "Subagents should return
@@ -277,8 +286,8 @@ On every prompt it reminds you of the mode (Claude Code).
   `RELAY ROOT OVERRIDE` line means the run did not use the vendored relay: report it as a
   finding.
 - Pre-plan research (steps 3 and 4) has no registered task yet: launch a light native
-  subagent directly with a short read-only brief under `.maestro/session/briefs/` and a
-  report path under `.maestro/session/analysis/`.
+  subagent directly with a short read-only brief from `templates/BRIEF.md` under
+  `.maestro/session/briefs/` and a report path under `.maestro/session/analysis/`.
 
 Details: [references/delegation-tiers.md](references/delegation-tiers.md).
 
@@ -287,9 +296,10 @@ Details: [references/delegation-tiers.md](references/delegation-tiers.md).
 Never accept an executor's claim that it ran the tests. Inspect the actual diff, check the
 constraints, and run the verification yourself: `maestro review diff` stores the real
 `git diff`, `maestro review verify` runs the contract's commands itself and stores
-`verify.log`. Then obtain the independent review through a delegation: a review task whose
-reviewer (a different agent from the implementer, given the diff and the contract,
-read-only) writes its report to a file, which you record with `maestro review independent`.
+`verify.log`. Then obtain the independent review through a delegation: a review task from
+`templates/REVIEW-BRIEF.md`, whose reviewer (a different agent from the implementer, given
+the diff and the contract, read-only) writes its report to a file, which you record with
+`maestro review independent`.
 Never write that report yourself: reviewer ids are self-declared, so only a report produced
 by another executor is evidence. Failed: `maestro task rework` and delegate the correction.
 If the contract itself is wrong (a verification command that can never pass, while the

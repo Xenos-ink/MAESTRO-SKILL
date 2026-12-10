@@ -185,7 +185,17 @@ function setupProject(env) {
 // Walk the P2 lifecycle to `planning` (the tests/guard.test.js helper).
 function walkToPlanning(proj, env) {
   const goal = path.join(proj, '.maestro', 'project', 'GOAL.md');
-  fs.writeFileSync(goal, '# Goal\n\nShip the thing.\n');
+  fs.writeFileSync(goal, [
+    '# Goal',
+    '## Request', 'Ship the thing.',
+    '## Intent', '- Literal ask: ship the thing.',
+    '## End result', 'The thing works.',
+    '## Problem', 'The thing does not work yet.',
+    '## What exists now', 'A repository with no thing.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
   for (const to of ['goal_defined', 'analyzing', 'planning']) {
     const res = runCli(['state', 'transition', to, '--reason', `walk to ${to}`], { cwd: proj, env });
     assert.strictEqual(res.status, 0, `walk to ${to} failed: ${res.stderr}`);

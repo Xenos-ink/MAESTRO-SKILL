@@ -36,7 +36,17 @@ const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
 
-const GOAL_TEXT = '# GOAL\n\nVerify the P3 memory scopes.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Verify the P3 memory scopes.',
+  '## Intent', '- Literal ask: verify memory scopes.',
+  '## End result', 'The memory scopes work.',
+  '## Problem', 'Memory scopes are unverified.',
+  '## What exists now', 'A repository with memory commands.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 
 function projectDir(root) {
   return path.join(root, '.maestro', 'project');

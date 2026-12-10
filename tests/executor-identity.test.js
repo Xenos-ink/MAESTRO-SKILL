@@ -98,7 +98,17 @@ const HOST = 'claude-code'; // the VERIFIED payload shape (tests/e2e.test.js pre
 
 // --- lifecycle texts (the tests/dispatch.test.js walk copies) --------------
 
-const GOAL_TEXT = '# Goal\n\nShip MAESTRO-SKILL per the approved goal.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Ship MAESTRO-SKILL per the approved goal.',
+  '## Intent', '- Literal ask: ship MAESTRO-SKILL.',
+  '## End result', 'MAESTRO-SKILL ships.',
+  '## Problem', 'The mission is not complete.',
+  '## What exists now', 'A repository with the mission state.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 
 const PLAN_TEXT = [
   '# PLAN',

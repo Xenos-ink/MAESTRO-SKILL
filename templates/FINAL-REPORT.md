@@ -1,9 +1,9 @@
 # FINAL REPORT — <mission title>
 
 <!-- Write to .maestro/project/FINAL-REPORT.md while the mission state is
-reporting, after the final independent audit. Then
-`maestro state transition archived --reason "final report written"` and
-`maestro archive --reason final`. Reference evidence by path; do not paste logs. -->
+reporting, after the final independent audit. Then run
+`maestro archive --reason final` (it performs reporting -> archived itself; never
+`maestro state transition archived`). Reference evidence by path; do not paste logs. -->
 
 ## Results
 - <what the mission delivered, one line per GOAL.md success criterion>

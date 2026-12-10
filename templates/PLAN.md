@@ -19,10 +19,10 @@ approval. -->
 <Components, their responsibilities and how they connect.>
 
 ## Phases index
-<One line per phase: PHASE-NN — title — acceptance tests.>
+<One line per phase, each citing the SC ids it serves: PHASE-NN — title — SC-NN — depends on none|PHASE-MM — acceptance tests.>
 
 ## Risks
-<Known risks and how each is mitigated.>
+<risk> — likelihood/impact — mitigation — retired by PHASE-NN | accepted (D-NNN)
 
 ## Verification strategy
 <The commands and evidence that prove each phase and the whole mission.>

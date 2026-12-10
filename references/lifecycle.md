@@ -20,10 +20,10 @@ The CLI keeps one mission state in `.maestro/project/state.json`. In order:
 | # | State | Lifecycle step | How you get there |
 |---|---|---|---|
 | 1 | initialized | Initialize session | `maestro init` |
-| 2 | goal_defined | Goal and constraints written | `maestro state transition goal_defined --reason "..."` (gate: `.maestro/project/GOAL.md` exists and is non-empty) |
+| 2 | goal_defined | Goal and constraints written | `maestro state transition goal_defined --reason "..."` (gate: `.maestro/project/GOAL.md` passes `maestro goal check`, else `GOAL_INVALID`/`GOAL_UNTRACED`) |
 | 3 | analyzing | Analyze repository | `maestro state transition analyzing --reason "..."` |
 | 4 | planning | Create the plan and the phases | `maestro state transition planning --reason "..."` |
-| 5 | questions_open | QUESTIONS.md ready for the owner | `maestro state transition questions_open --reason "..."` (gate: PLAN.md exists and QUESTIONS.md passes `maestro questions check`) |
+| 5 | questions_open | QUESTIONS.md ready for the owner | `maestro state transition questions_open --reason "..."` (gate: PLAN.md exists, GOAL.md passes `maestro goal check` including the trace, else `GOAL_INVALID`/`GOAL_UNTRACED`, and QUESTIONS.md passes `maestro questions check`) |
 | 6 | discussing | Discuss with the user | `maestro state transition discussing --reason "..."` |
 | 7 | plan_approved | Owner approved | `maestro plan approve --by owner --note "<owner words>"` (gate: zero open questions; only this command performs the move) |
 | 8 | plan_frozen | Final plan frozen | `maestro plan freeze` (records sha256 of PLAN.md and every PHASE-NN.md; only this command performs the move) |
@@ -57,14 +57,43 @@ plan_approved -> planning, final_audit -> executing. Everything else is refused 
 
 ### 2. Define goal and constraints, before anything
 
-Write `.maestro/project/GOAL.md` with these sections:
+Start by capturing the intent, before writing any file.
 
+1. **Request.** The user's words, verbatim, in their language.
+2. **Literal ask.** What they asked for to be produced.
+3. **Underlying need.** The outcome that makes the request worth doing. If it differs from
+   the literal ask, say how.
+4. **Assumptions and ambiguities.** Give each one a disposition:
+   - **ask now**: it changes the end result, the scope or a success criterion. Ask in the
+     conversation before `goal_defined`.
+   - **ask in QUESTIONS.md**: it changes how, not what (architecture or execution). Defer
+     it to step 5.
+   - **decide**: neither of the above. Decide it yourself and record it as an assumption.
+
+Then write `.maestro/project/GOAL.md` from `templates/GOAL.md` with these sections:
+
+- Request: the words from item 1;
+- Intent: the literal ask, the underlying need and the assumptions from items 2 to 4;
 - the end result the user wants;
 - the problem being solved;
 - what exists in the project now;
 - non-negotiable constraints;
 - what must not be touched;
-- testable success criteria (each one a check a command can run).
+- testable success criteria (each one an `- SC-NN:` check a command can run).
+
+Run `maestro goal check .maestro/project/GOAL.md` and fix every refusal before the
+transition. Restate the request to the user in two to four lines only when at least one
+item is **ask now**, or when the underlying need differs from the literal ask; otherwise
+state the assumptions in one line and continue. The owner approves the plan later anyway.
+
+Language: talk to the user in their language, and show restatements and QUESTIONS.md
+options in that language. Keep the request verbatim in its original language in
+`## Request`, and write executor briefs in English; quote the original-language words
+verbatim there when the wording itself is the requirement (UI strings, messages, names).
+Section headings, the `**Why:**`/`Pros:`/`Cons:`/`**Status:**` markers, command names, code
+words, contract keys and file paths stay in English, because the CLI parses them; bodies
+may be in any language. In a restatement, give the English working term next to the user's
+term when it is ambiguous.
 
 No execution before every ambiguity that affects the design is resolved. Ask the user in
 the conversation, or plan a QUESTIONS.md entry if it needs options. Then
@@ -73,7 +102,8 @@ the conversation, or plan a QUESTIONS.md entry if it needs options. Then
 ### 3. Analyze the repository
 
 `maestro state transition analyzing --reason "..."`. Send reading and summarizing to light
-native subagents with a read-only brief; their reports go to `.maestro/session/analysis/`.
+native subagents with a read-only brief from `templates/BRIEF.md`; their reports go to
+`.maestro/session/analysis/`.
 You read the summaries, not the code. No task is registered yet, so these subagents are
 launched directly, not through `maestro delegate`.
 
@@ -84,13 +114,17 @@ launched directly, not through `maestro delegate`.
 1. Write `.maestro/project/PLAN.md` from `templates/PLAN.md` (Objective, Assumptions,
    Non-goals, Architecture, Phases index, Risks, Verification strategy).
 2. Write one PHASE draft per phase from `templates/PHASE.md`, e.g. in
-   `.maestro/session/drafts/PHASE-01.md`, and register it:
+   `.maestro/session/drafts/PHASE-01.md`, fill its `## Goal criteria` with the SC ids the
+   phase serves, and register it:
    `maestro phase new 01 --file .maestro/session/drafts/PHASE-01.md`. The CLI copies it to
    `.maestro/project/phases/PHASE-01.md`.
 3. Register every phase now. After `maestro plan freeze`, `maestro phase new` is refused
    with `PLAN_FROZEN`. To revise a registered phase before the freeze, edit
    `.maestro/project/phases/PHASE-NN.md` directly.
-4. Check: `maestro plan submit` (validation only: PLAN.md present, QUESTIONS.md valid if it
+4. After the last `maestro phase new` and before submit, run
+   `maestro goal check .maestro/project/GOAL.md`: every SC id must be cited by some phase.
+   Then `maestro plan submit` (PLAN.md present, GOAL.md passes `maestro goal check`
+   including the trace, else `GOAL_INVALID`/`GOAL_UNTRACED`, QUESTIONS.md valid if it
    exists).
 
 ### 5. Create QUESTIONS.md
@@ -166,6 +200,11 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
    with zero accepted tasks, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: an
    `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding).
 
+State in every contract's `constraints` that product files change only with the executor's
+Edit/Write tools, never with a shell redirect, `tee`, `cp` or a script: a shell write
+carries no audit line, so `maestro audit verify` lists the path `UNATTRIBUTED` and the
+phase cannot close.
+
 ### 17. All phases done?
 
 No: start the next phase. Yes: `maestro state transition final_audit --reason "..."`. The
@@ -176,8 +215,9 @@ no delegated executor made refuses it with `AUDIT_NOT_CLEAN`.
 
 Choose a reviewer that implemented no accepted task of this mission (a specialized native
 subagent, read-only). Give it the GOAL.md success criteria, the PLAN.md, the phase reports
-and the evidence paths, and have it run the project's full test command itself. It writes
-its findings by severity to a file, for example `.maestro/session/reviews/final-audit.md`.
+and the evidence paths, and have it run the project's full test command itself. Write its
+brief from `templates/REVIEW-BRIEF.md`; it writes its findings by severity to a file, for
+example `.maestro/session/reviews/final-audit.md`.
 Record it with
 `maestro audit final --report <that file> --reviewer <its id> --open-critical <n>`, where
 `<n>` is the number of open critical findings in the report. The CLI copies the report to

@@ -56,7 +56,17 @@ const phaseStatus = (root, id) =>
 function walkToExecuting(root, env) {
   const project = path.join(root, '.maestro', 'project');
   ok(root, env, ['init']);
-  put(path.join(project, 'GOAL.md'), '# Goal\n\nShip the demo.\n');
+  put(path.join(project, 'GOAL.md'), [
+    '# Goal',
+    '## Request', 'Ship the demo.',
+    '## Intent', '- Literal ask: ship the demo.',
+    '## End result', 'The demo works.',
+    '## Problem', 'The demo does not work yet.',
+    '## What exists now', 'A repository with no demo.',
+    '## Constraints', '- Node >= 18; no new dependencies.',
+    '## Must not be touched', '- package.json',
+    '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+  ].join('\n'));
   for (const to of ['goal_defined', 'analyzing', 'planning']) ok(root, env, ['state', 'transition', to, '--reason', 'walk']);
   put(path.join(project, 'PLAN.md'), PLAN_TEXT);
   put(path.join(project, 'QUESTIONS.md'), '# QUESTIONS\n\nNo open questions.\n');

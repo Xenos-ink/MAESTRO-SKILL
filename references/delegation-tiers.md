@@ -42,11 +42,16 @@ Enforcement:
 Hooks cannot make an agent call a tool; they deny the other paths and remind it of the
 mode. Kimi does not load project hooks, so there only the CLI checks apply.
 
-Default: the cheapest subagent able to do the job at the required level, not the strongest
-model. The class `maestro delegate` prints for heavy native work says "strongest native
-model for the task"; read that as the ceiling, and pick the cheapest model that can do the
-specific task. A standing user preference (for example a specialized agent for one topic)
-overrides the default: see [memory.md](memory.md).
+Default: the cheapest subagent able to do the job at the required level. Size the tier by
+what the task writes:
+- writes nothing and the answer is facts: light;
+- writes nothing, or test files only, and the answer is a judgment (design, review, test
+  design): specialized;
+- writes product code: heavy.
+
+Raise the model only when a first attempt failed for lack of capability, and record why in
+the rework reason. A standing user preference (for example a specialized agent for one
+topic) overrides the default: see [memory.md](memory.md).
 
 ## Two separate layers
 
@@ -123,7 +128,9 @@ path `.maestro/evidence/<NN>/<task>/report.md`. Launch your host's native subage
 > `.maestro/evidence/<NN>/<task>/summary.md`. Reply with that summary only.
 
 Choose the model by the class and the user's preferences. Do not read the brief back into
-your own context: you wrote the contract, the brief is its rendering plus the Karpathy rules.
+your own context: you wrote the contract, and the brief is its rendering plus why the task
+exists (the phase objective and goal criteria), the fixed report format and the Karpathy
+rules.
 
 When the subagent has replied, record the return:
 `maestro task returned <task-id> --report .maestro/evidence/<NN>/<task>/report.md`. The CLI

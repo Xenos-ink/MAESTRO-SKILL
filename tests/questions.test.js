@@ -58,7 +58,17 @@ const path = require('node:path');
 const { mkProject, withHome, runCli } = require('./helpers.js');
 
 const FIXTURES = path.resolve(__dirname, 'fixtures', 'questions');
-const GOAL_TEXT = '# GOAL\n\nVerify the P3 questions format.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Verify the P3 questions format.',
+  '## Intent', '- Literal ask: verify the questions format.',
+  '## End result', 'The questions format works.',
+  '## Problem', 'The questions format is unverified.',
+  '## What exists now', 'A repository with question commands.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 const PLAN_TEXT = [
   '# PLAN',
   '',

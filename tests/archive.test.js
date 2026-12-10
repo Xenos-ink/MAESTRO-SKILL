@@ -115,7 +115,17 @@ const FINAL_REPORT_TEXT =
 
 const NATIVE_REPORT_TEXT = '# Report t1\n\nThe implementer report, written at the evidence path the brief named.\n';
 
-const GOAL_TEXT = '# GOAL\n\nVerify the P8 archive and restore round-trip.\n';
+const GOAL_TEXT = [
+  '# Goal',
+  '## Request', 'Verify the P8 archive and restore round-trip.',
+  '## Intent', '- Literal ask: verify archive and restore.',
+  '## End result', 'The archive round-trip works.',
+  '## Problem', 'Archive and restore are unverified.',
+  '## What exists now', 'A repository with archive commands.',
+  '## Constraints', '- Node >= 18; no new dependencies.',
+  '## Must not be touched', '- package.json',
+  '## Success criteria', '- SC-01: `node -e "process.exit(0)"` exits 0',
+].join('\n');
 const PLAN_TEXT = [
   '# PLAN',
   '',
