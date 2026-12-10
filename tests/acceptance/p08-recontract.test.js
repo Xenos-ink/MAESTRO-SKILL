@@ -1,11 +1,13 @@
 'use strict';
 
-// PHASE-07 p7t1 — acceptance tests for PHASE-08 (decision D-008):
-// `maestro task recontract <task-id> --contract <file> --by owner --note <text>`
-// corrects the registered contract of a task that is not accepted, only while
-// the mission is in state planning (an owner plan revision). Written
-// test-first: each test fails on the current code (no recontract subcommand)
-// and passes once phase 08 lands.
+// Acceptance tests for PHASE-08 (decision D-008), rewritten in phase 11
+// (D-011: the owner's released 0.7.3 semantics win): `maestro task recontract
+// <task-id> --contract <file> --by owner --note <text>` replaces the
+// registered contract of a task that is open, returned, reviewed or rework,
+// only while the mission is executing with the task's phase in_progress. The
+// old contract is kept as contract.rev-<n>.json, every review record is
+// cleared, the status does not change, and one history event carries both
+// sha256 values, the changed fields and the owner's note.
 //
 // Channels as in tests/acceptance/p03-integrity.test.js: the CLI is spawned
 // with runCli (tests/helpers.js) in a temp project with a temp MAESTRO_HOME.
@@ -24,7 +26,7 @@ const VALID_CONTRACT = path.join(repoRoot, 'tests', 'fixtures', 'contracts', 'va
 
 const projectDir = (root) => path.join(root, '.maestro', 'project');
 const taskEvidenceDir = (root) => path.join(root, '.maestro', 'evidence', '01', 't1');
-const supersededDir = (root) => path.join(taskEvidenceDir(root), 'superseded', '1');
+const revisionFile = (root, n) => path.join(taskEvidenceDir(root), `contract.rev-${n}.json`);
 const readPhases = (root) => JSON.parse(fs.readFileSync(path.join(projectDir(root), 'phases.json'), 'utf8'));
 const phasesText = (root) => fs.readFileSync(path.join(projectDir(root), 'phases.json'), 'utf8');
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -121,7 +123,7 @@ const PHASE_TEXT = [
 ].join('\n');
 
 const NOTE = 'owner fixes the wrong objective of t1';
-const REVIEW_RECORDS = ['brief.md', 'diff.patch', 'verify.log', 'review.md', 'report.md', 'summary.md'];
+const NEW_OBJECTIVE = { objective: 'The corrected objective of t1.' };
 
 function writeFile(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -184,72 +186,69 @@ function addTask(root, env) {
   return oldFile;
 }
 
-// t1 delegated (native), returned and fully reviewed: brief.md, report.md,
-// diff.patch, verify.log and review.md exist, plus a summary.md written by
-// the implementer next to the report. With accept, t1 ends accepted.
-function reviewTask(root, env, oldFile, { accept = false } = {}) {
-  runOk(root, env, ['delegate', '--contract', oldFile, '--tier', 'heavy']);
+// t1 delegated (native) and returned; with review, also diff, verify and
+// independent review recorded (status reviewed); with accept, accepted.
+const reviewReport = (root) => path.join(root, '.maestro', 'notes', 'review-t1.md');
+function returnTask(root, env) {
   const report = path.join(taskEvidenceDir(root), 'report.md');
   writeFile(report, '# Report t1\n\nThe implementer report.\n');
-  writeFile(path.join(taskEvidenceDir(root), 'summary.md'), 'Summary of t1.\n');
   runOk(root, env, ['task', 'returned', 't1', '--report', report]);
-  const reviewReport = path.join(root, '.maestro', 'notes', 'review-t1.md');
-  writeFile(reviewReport, '# Independent review of t1\n\nNo critical findings.\n');
+}
+function reviewAll(root, env) {
+  writeFile(reviewReport(root), '# Independent review of t1\n\nNo critical findings.\n');
   runOk(root, env, ['review', 'diff', 't1']);
   runOk(root, env, ['review', 'verify', 't1']);
-  runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport]);
-  if (accept) runOk(root, env, ['task', 'accept', 't1']);
+  runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reviewReport(root)]);
 }
-
-function revisePlan(root, env) {
-  runOk(root, env, ['plan', 'revise', '--by', 'owner', '--note', 'revise to recontract t1']);
+function reviewTask(root, env, oldFile) {
+  runOk(root, env, ['delegate', '--contract', oldFile, '--tier', 'heavy']);
+  returnTask(root, env);
+  reviewAll(root, env);
 }
 
 const recontractArgs = (file, extra = ['--by', 'owner', '--note', NOTE]) => ['task', 'recontract', 't1', '--contract', file, ...extra];
 
-const decisionsPath = (root) => path.join(projectDir(root), 'decisions.jsonl');
 const registeredContract = (root) => path.join(root, readPhases(root).tasks.t1.contract.path);
 
-// A refusal changes nothing: phases.json, the registered contract.json and
-// decisions.jsonl keep their bytes / line count, and nothing is superseded.
+// A refusal changes nothing: phases.json and the registered contract.json
+// keep their bytes, and no contract.rev-<n>.json is written.
 function expectRefused(root, env, args, code) {
   const before = phasesText(root);
   const contractSha = sha256(registeredContract(root));
-  const decisions = jsonlLines(decisionsPath(root)).length;
   const res = runCli(args, { cwd: root, env });
   assert.strictEqual(res.status, 3, `maestro ${args.join(' ')} must exit 3 (got ${res.status}); stderr: ${res.stderr}`);
   assert.ok(res.stderr.includes(code), `refusal must name ${code}; stderr: ${res.stderr}`);
   assert.strictEqual(phasesText(root), before, `the ${code} refusal must not change phases.json`);
   assert.strictEqual(sha256(registeredContract(root)), contractSha, `the ${code} refusal must not change the registered contract.json`);
-  assert.strictEqual(jsonlLines(decisionsPath(root)).length, decisions, `the ${code} refusal must not add a decisions.jsonl line`);
-  assert.ok(!fs.existsSync(path.join(taskEvidenceDir(root), 'superseded')), `the ${code} refusal must supersede nothing`);
+  assert.ok(!fs.existsSync(revisionFile(root, 1)), `the ${code} refusal must not write contract.rev-1.json`);
   statusOk(root, env);
 }
 
-test('PHASE-08: recontract outside state planning (executing, discussing, plan_approved) is refused PLAN_NOT_REVISED', () => {
+test('PHASE-08: recontract needs state executing with the task phase in_progress (PLAN_NOT_APPROVED), e.g. not in planning after a plan revision', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     addTask(root, env);
-    const newFile = contractFile(root, 'contract-new', { objective: 'The corrected objective of t1.' });
-    expectRefused(root, env, recontractArgs(newFile), 'PLAN_NOT_REVISED');
-    // After a plan revision the plan moves on out of planning again.
-    revisePlan(root, env);
-    runOk(root, env, ['plan', 'submit']);
-    for (const to of ['questions_open', 'discussing']) runOk(root, env, ['state', 'transition', to, '--reason', 'walk']);
-    expectRefused(root, env, recontractArgs(newFile), 'PLAN_NOT_REVISED');
-    runOk(root, env, ['plan', 'approve', '--by', 'owner', '--note', 'owner words']);
-    expectRefused(root, env, recontractArgs(newFile), 'PLAN_NOT_REVISED');
+    const newFile = contractFile(root, 'contract-new', NEW_OBJECTIVE);
+    runOk(root, env, ['plan', 'revise', '--by', 'owner', '--note', 'revise the plan']);
+    expectRefused(root, env, recontractArgs(newFile), 'PLAN_NOT_APPROVED');
+    // Back to executing with phase 01 in_progress, the same command passes.
+    reapprove(root, env);
+    runOk(root, env, recontractArgs(newFile));
+    statusOk(root, env);
   });
 });
 
-test('PHASE-08: recontract of an accepted task is refused TASK_ACCEPTED', () => {
+test('PHASE-08: recontract of a delegated or an accepted task is refused ILLEGAL_TRANSITION', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     const oldFile = addTask(root, env);
-    reviewTask(root, env, oldFile, { accept: true });
-    revisePlan(root, env);
-    const newFile = contractFile(root, 'contract-new', { objective: 'The corrected objective of t1.' });
-    expectRefused(root, env, recontractArgs(newFile), 'TASK_ACCEPTED');
+    const newFile = contractFile(root, 'contract-new', NEW_OBJECTIVE);
+    runOk(root, env, ['delegate', '--contract', oldFile, '--tier', 'heavy']);
+    expectRefused(root, env, recontractArgs(newFile), 'ILLEGAL_TRANSITION');
+    returnTask(root, env);
+    reviewAll(root, env);
+    runOk(root, env, ['task', 'accept', 't1']);
+    expectRefused(root, env, recontractArgs(newFile), 'ILLEGAL_TRANSITION');
   });
 });
 
@@ -257,8 +256,7 @@ test('PHASE-08: recontract without --by owner or with an empty --note is a usage
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     addTask(root, env);
-    revisePlan(root, env);
-    const newFile = contractFile(root, 'contract-new', { objective: 'The corrected objective of t1.' });
+    const newFile = contractFile(root, 'contract-new', NEW_OBJECTIVE);
     const bad = [
       ['--note', NOTE],
       ['--by', 'agent', '--note', NOTE],
@@ -279,87 +277,91 @@ test('PHASE-08: recontract without --by owner or with an empty --note is a usage
   });
 });
 
-test('PHASE-08: a recontract with an invalid contract or a changed task_id is refused CONTRACT_INVALID', () => {
+test('PHASE-08: an invalid contract, a changed task_id or implementer, a widened scope or an identical contract is refused CONTRACT_INVALID', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
-    addTask(root, env);
-    revisePlan(root, env);
-    const invalid = contractFile(root, 'contract-invalid', { objective: undefined });
-    expectRefused(root, env, recontractArgs(invalid), 'CONTRACT_INVALID');
-    const renamed = contractFile(root, 'contract-renamed', { task_id: 't2' });
-    expectRefused(root, env, recontractArgs(renamed), 'CONTRACT_INVALID');
+    const oldFile = addTask(root, env);
+    const refusedPatches = [
+      { objective: undefined },
+      { task_id: 't2' },
+      { ...NEW_OBJECTIVE, implementer: 'reviewer-z' },
+      { ...NEW_OBJECTIVE, scope: ['src/util.js', 'src/other.js'] },
+    ];
+    refusedPatches.forEach((patch, i) => expectRefused(root, env, recontractArgs(contractFile(root, `contract-bad-${i}`, patch)), 'CONTRACT_INVALID'));
+    expectRefused(root, env, recontractArgs(oldFile), 'CONTRACT_INVALID');
     // Control: a valid contract for t1 is accepted in the same state.
-    runOk(root, env, recontractArgs(contractFile(root, 'contract-new', { objective: 'The corrected objective of t1.' })));
+    runOk(root, env, recontractArgs(contractFile(root, 'contract-new', NEW_OBJECTIVE)));
   });
 });
 
-test('PHASE-08: a successful recontract supersedes the old contract and review records, reopens the task and records both sha256 and the note; delegate then takes only the new contract', () => {
+test('PHASE-08: a successful recontract keeps the old contract as contract.rev-<n>.json, clears every review record, keeps the status and logs both sha256 and the owner note', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     const oldFile = addTask(root, env);
     reviewTask(root, env, oldFile);
-    statusOk(root, env);
-    revisePlan(root, env);
-    statusOk(root, env);
+    const before = readPhases(root).tasks.t1;
+    assert.strictEqual(before.status, 'reviewed', 'fixture: t1 is reviewed');
+    assert.ok(['diff', 'verify', 'independent'].every((k) => before.review && before.review[k]), 'fixture: t1 has all review records');
 
     const oldSha = sha256(oldFile);
-    const newFile = contractFile(root, 'contract-new', { objective: 'The corrected objective of t1.' });
+    const newFile = contractFile(root, 'contract-new', NEW_OBJECTIVE);
     const newSha = sha256(newFile);
     assert.notStrictEqual(oldSha, newSha, 'fixture: the new contract differs from the old one');
-    const recordShas = {};
-    for (const name of REVIEW_RECORDS) {
-      const file = path.join(taskEvidenceDir(root), name);
-      assert.ok(fs.existsSync(file), `fixture: ${name} exists before the recontract`);
-      recordShas[name] = sha256(file);
-    }
 
-    runOk(root, env, recontractArgs(newFile));
+    const res = runOk(root, env, recontractArgs(newFile));
+    assert.match(res.stdout, /revision 1/);
+    assert.match(res.stdout, /changed: objective/);
     statusOk(root, env);
 
-    const superseded = supersededDir(root);
-    const movedContract = path.join(superseded, 'contract.json');
-    assert.ok(fs.existsSync(movedContract), 'the old contract.json is moved under superseded/1/');
-    assert.strictEqual(sha256(movedContract), oldSha, 'superseded/1/contract.json is the old contract');
-    for (const name of REVIEW_RECORDS) {
-      const moved = path.join(superseded, name);
-      assert.ok(fs.existsSync(moved), `${name} is moved under superseded/1/`);
-      assert.strictEqual(sha256(moved), recordShas[name], `superseded/1/${name} keeps its bytes`);
-      assert.ok(!fs.existsSync(path.join(taskEvidenceDir(root), name)), `${name} no longer sits in the task evidence dir`);
-    }
-
+    assert.ok(fs.existsSync(revisionFile(root, 1)), 'the old contract is kept as contract.rev-1.json');
+    assert.strictEqual(sha256(revisionFile(root, 1)), oldSha, 'contract.rev-1.json is the old contract');
     const task = readPhases(root).tasks.t1;
-    assert.strictEqual(task.status, 'open', 'the task returns to open');
+    assert.strictEqual(task.status, 'reviewed', 'the status does not change');
+    assert.strictEqual(task.contract_revision, 1);
     assert.strictEqual(task.contract.sha256, newSha, 'the registered contract is the new one');
-    assert.ok(fs.existsSync(registeredContract(root)), `the registered contract.path ${task.contract.path} exists`);
     assert.strictEqual(sha256(registeredContract(root)), newSha, 'the file at contract.path is the new contract');
-    assert.strictEqual(Object.keys(task.review || {}).length, 0, 'the moved review records are no longer registered');
-    assert.strictEqual(task.returned, undefined, 'the old delegation no longer counts: no returned record');
+    assert.deepStrictEqual(task.review, {}, 'every review record is cleared');
+    assert.deepStrictEqual(task.returned, before.returned, 'the returned record of the delegation stays');
 
-    const mentions = (line) => line.includes(oldSha) && line.includes(newSha) && line.includes(NOTE);
-    assert.ok(
-      jsonlLines(path.join(projectDir(root), 'decisions.jsonl')).some(mentions),
-      'a decisions.jsonl line names the old and new sha256 and the owner note',
-    );
-    assert.ok(
-      jsonlLines(path.join(projectDir(root), 'history.jsonl')).some(mentions),
-      'a history event names the old and new sha256 and the owner note',
-    );
+    const events = jsonlLines(path.join(projectDir(root), 'history.jsonl')).map((l) => JSON.parse(l));
+    const ev = events.reverse().find((e) => e.type === 'TASK_STATUS' && e.data && e.data.task === 't1' && e.data.review_cleared);
+    assert.ok(ev, 'a TASK_STATUS history event records the recontract');
+    assert.strictEqual(ev.data.from, 'reviewed');
+    assert.strictEqual(ev.data.to, 'reviewed');
+    assert.ok(ev.data.reason.includes(NOTE), `the event carries the owner note; reason: ${ev.data.reason}`);
+    assert.deepStrictEqual(ev.data.changed_fields, ['objective']);
+    assert.strictEqual(ev.data.contract_before.sha256, oldSha);
+    assert.strictEqual(ev.data.contract_before.archived, readPhases(root).tasks.t1.contract.path.replace(/contract\.json$/, 'contract.rev-1.json'));
+    assert.strictEqual(ev.data.contract_after.sha256, newSha);
 
-    reapprove(root, env);
-    statusOk(root, env);
-    // Reviewed again without a new delegation, the task cannot be accepted.
-    runOk(root, env, ['review', 'diff', 't1']);
-    runOk(root, env, ['review', 'verify', 't1']);
-    runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', path.join(root, '.maestro', 'notes', 'review-t1.md')]);
+    // The review runs again against the new contract before accept.
     const accept = runCli(['task', 'accept', 't1'], { cwd: root, env });
-    assert.strictEqual(accept.status, 3, `task accept before a new delegation must exit 3 (got ${accept.status}); stderr: ${accept.stderr}`);
-    assert.ok(accept.stderr.includes('NOT_DELEGATED'), `task accept before a new delegation must name NOT_DELEGATED; stderr: ${accept.stderr}`);
+    assert.strictEqual(accept.status, 3, `task accept right after the recontract must exit 3 (got ${accept.status}); stderr: ${accept.stderr}`);
+    assert.ok(accept.stderr.includes('REVIEW_INCOMPLETE'), `task accept must name REVIEW_INCOMPLETE; stderr: ${accept.stderr}`);
+    reviewAll(root, env);
+    runOk(root, env, ['task', 'accept', 't1']);
     statusOk(root, env);
-    runOk(root, env, ['delegate', '--contract', newFile, '--tier', 'heavy']);
-    statusOk(root, env);
+  });
+});
+
+test('PHASE-08: a second recontract archives revision 2; delegate then takes only the registered contract', () => {
+  inProject((root, env) => {
+    walkToPhaseStarted(root, env);
+    const oldFile = addTask(root, env);
+    const first = contractFile(root, 'contract-first', NEW_OBJECTIVE);
+    runOk(root, env, recontractArgs(first));
+    const second = contractFile(root, 'contract-second', { objective: 'The second corrected objective of t1.' });
+    runOk(root, env, recontractArgs(second));
+    assert.strictEqual(sha256(revisionFile(root, 1)), sha256(oldFile), 'contract.rev-1.json is the original contract');
+    assert.strictEqual(sha256(revisionFile(root, 2)), sha256(first), 'contract.rev-2.json is the first replacement');
+    const task = readPhases(root).tasks.t1;
+    assert.strictEqual(task.status, 'open', 'an open task stays open');
+    assert.strictEqual(task.contract_revision, 2);
+
     const old = runCli(['delegate', '--contract', oldFile, '--tier', 'heavy'], { cwd: root, env });
-    assert.strictEqual(old.status, 3, `delegate with the old contract must exit 3 (got ${old.status}); stderr: ${old.stderr}`);
-    assert.ok(old.stderr.includes('CONTRACT_INVALID'), `delegate with the old contract must name CONTRACT_INVALID; stderr: ${old.stderr}`);
+    assert.strictEqual(old.status, 3, `delegate with a replaced contract must exit 3 (got ${old.status}); stderr: ${old.stderr}`);
+    assert.ok(old.stderr.includes('CONTRACT_INVALID'), `delegate with a replaced contract must name CONTRACT_INVALID; stderr: ${old.stderr}`);
+    runOk(root, env, ['delegate', '--contract', second, '--tier', 'heavy']);
     statusOk(root, env);
   });
 });

@@ -9,10 +9,7 @@
 //   - target collection from structured tool input (nested path keys) and
 //     from patch text (unified-diff headers and the Codex patch envelope).
 
-const os = require('node:os');
-const path = require('node:path');
-
-const { canonical, projectRelative } = require('../../lib/core/audit.js');
+const { projectRelative } = require('../../lib/core/audit.js');
 
 // .maestro/-relative files and directories only the CLI and the hooks write.
 const CLI_ONLY_FILES = [
@@ -25,7 +22,7 @@ const CLI_ONLY_FILES = [
   'session/current.json',
   'session/active-runs.json',
 ];
-const CLI_ONLY_DIRS = ['archive', 'audit', 'host'];
+const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves'];
 // Raw relay output: a run* directory at any depth under evidence/ (run/, and
 // the renamed earlier output run-<id>-previous/).
 const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;
@@ -49,20 +46,11 @@ function normalizePathForm(p) {
     .join('/');
 }
 
-// A1-12: true when `rel` (projectRelative, so absolute only outside the
-// root, links and junctions followed) lies under os.tmpdir(): the host's
-// scratch area, which holds no project code.
-function scratch(rel) {
-  let tmp = canonical(os.tmpdir()).split(path.sep).join('/');
-  if (process.platform === 'win32') tmp = tmp.toLowerCase();
-  return rel.startsWith(`${tmp.replace(/\/$/, '')}/`);
-}
-
 function classifyOne(root, abs) {
   let rel = projectRelative(root, abs);
   if (process.platform === 'win32') rel = rel.toLowerCase();
   if (rel === '.maestro') return 'cli_only';
-  if (!rel.startsWith('.maestro/')) return scratch(rel) ? 'maestro' : 'product';
+  if (!rel.startsWith('.maestro/')) return 'product';
   const inner = rel.slice('.maestro/'.length);
   if (CLI_ONLY_FILES.includes(inner)) return 'cli_only';
   if (CLI_ONLY_DIRS.some((dir) => inner === dir || inner.startsWith(`${dir}/`))) return 'cli_only';
@@ -75,8 +63,7 @@ const RANK = { maestro: 0, product: 1, cli_only: 2 };
 // either slash); any host counts (fail-closed), its drive form is X:\...
 const ADMIN_SHARE = /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?[^\\/]+[\\/]([A-Za-z])\$(?=[\\/]|$)/i;
 
-// 'cli_only' | 'maestro' (also scratch under os.tmpdir() outside the root) |
-// 'product'. A null target (a write whose path the
+// 'cli_only' | 'maestro' | 'product'. A null target (a write whose path the
 // guard cannot name) is 'product'. The raw spelling and the normalized one
 // (and on win32 the drive form of an admin-share spelling) are all
 // classified and the stricter verdict wins, so neither a Windows

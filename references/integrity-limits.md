@@ -55,7 +55,7 @@ line past `history_seq` that chains onto `history_head` is removed (rolled back)
 (rolled forward) when the chain's last `phases_sha256` is that value too. Nothing else is
 accepted: any other mismatch is still `TAMPER_DETECTED`. A crash between a recovery and its
 `RECOVERED` append leaves a consistent project with no `RECOVERED` line. `phases.save`
-recovers under the lock before it stages, and refuses `CONCURRENT_WRITE` (exit 3, nothing
+recovers under the lock before it stages, and refuses `CONCURRENT_UPDATE` (exit 3, nothing
 written; run the command again) when `phases.json` is no longer the bytes the command read,
 so a stale store never overwrites another command's save.
 `maestro audit final` (`lib/core/gates-final.js`) writes `state.json` a second time after
@@ -63,9 +63,10 @@ its event, from a read taken outside the lock. If another command commits in bet
 write moves `history_head` back one line, and the next load rolls the other command's
 committed line back as interrupted (recorded only as `RECOVERED`). Do not run another
 maestro command while `audit final` runs. Still not one step: `maestro audit final`, and
-`task recontract` (records moved to `superseded/`, the new contract and the decision line are
-written before its `phases.json` save); a crash there leaves a project that loads, and
-running the command again completes it, with an extra `superseded/<n>/` and decision line.
+`task recontract` (`contract.rev-<n>.json` and the new `contract.json` are written before its
+`phases.json` save); a crash there leaves a registered contract whose sha256 no longer
+matches, refused `TAMPER_DETECTED` until the previous bytes (kept in `contract.rev-<n>.json`)
+are put back.
 A partly written last history line (a kill inside the append itself) is not repaired. A
 reader that reads `state.json` and `history.jsonl` without the lock can, in a rare race,
 still see a live writer's append as `TAMPER_DETECTED`; running the command again passes. A stale-lock break races only when

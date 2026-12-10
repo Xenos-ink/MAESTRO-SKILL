@@ -45,9 +45,9 @@ pre_tool_use hook.
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
   `project/memory.json`, `project/phases.json`, `project/audit-ignore` (what the audit's
   content snapshot skips is the owner's call), `session/current.json`,
-  `session/active-runs.json`, everything under `archive/`, `audit/` and `host/`, and the raw
-  relay output: every `run*` directory under `evidence/` at any depth, so `run/` and the
-  renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
+  `session/active-runs.json`, everything under `archive/`, `audit/`, `host/` and `shelves/`,
+  and the raw relay output: every `run*` directory under `evidence/` at any depth, so `run/`
+  and the renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
 - Hard links (every actor): a Write/Edit-class target is resolved with
   `fs.realpathSync.native`; when it is an existing file with more than one hard link the
   call is denied with `HARDLINK_TARGET`, even when every link is inside `.maestro/` (that

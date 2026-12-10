@@ -5,6 +5,130 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-02
+
+The owner sometimes stops a mission in the middle to work on something else in the same
+project folder. Until now the only way back was to rename or delete `.maestro/`, which
+threw away the state, the plan, the evidence and the audit trail.
+
+### Added
+
+- `maestro mission shelve <name> --by owner --note "<owner words>"`: puts the whole
+  current mission aside under `.maestro/shelves/<name>/` (a manifest with the state,
+  the plan, the first line of `GOAL.md`, the git HEAD and the sha256 of every file,
+  plus the whole `.maestro/` of the mission) and starts a fresh mission exactly like
+  `maestro init` does. The owner's `.maestro/project/audit-ignore` comes back,
+  everything else is new, the session record starts as `native`, and the new history
+  holds a `MISSION_SHELVED` event. The owner's act: inside an agent session it
+  refuses `OWNER_TERMINAL_REQUIRED` and nothing changes; refused `RUN_IN_FLIGHT`
+  while a CLI run is alive and `SHELF_EXISTS` when the shelf is there.
+- `maestro mission resume <name> --by owner --note "<owner words>" [--shelve-as <other>]`:
+  verifies every file of the shelf against its manifest first (a hand-edited shelf is
+  refused `TAMPER_DETECTED` and nothing changes), then shelves the mission that is
+  active now (a fresh mission nobody touched is discarded) and moves the shelved
+  mission back: state, plan, phases, tasks, evidence, history, memory and audit lines
+  exactly as they were. What the outgoing mission attributed is carried over into the
+  restored mission (one `mission-resume` audit line, actor `mission:<outgoing-name>`),
+  so the restored audit stays clean; the rest stays unattributed for
+  `maestro audit attribute`. The new history holds a `MISSION_RESUMED` event. Refused
+  `RUN_IN_FLIGHT` and `SHELF_NOT_FOUND`.
+- `maestro mission list`: one line per shelf (name, state, ts, the first line of the
+  goal, the note). Allowed anywhere, also inside an agent session.
+- `maestro status` prints `shelved: <n> (maestro mission list)` when at least one
+  mission is shelved.
+- The guard denies every write under `.maestro/shelves/` (`CLI_ONLY_FILE`): a shelved
+  mission is written by the CLI only.
+- The owner-terminal rule moved to `lib/core/owner.js`, shared by `hooks remove`,
+  `hooks restore`, `hooks install --advisory`, `update`, `uninstall` and the new
+  `mission shelve`/`mission resume` (same behaviour, same `MAESTRO_OWNER_TERMINAL=1`
+  escape).
+- SKILL.md: a section listing which commands the agent runs, which it runs only on
+  the owner's decision, and which only the owner runs from their own terminal.
+
+### Fixed
+
+- The guard did not stop an agent from setting the owner escape itself
+  (`MAESTRO_OWNER_TERMINAL=1 maestro update`, `export ...`, `$env:...`): any shell
+  command in a session that names `MAESTRO_OWNER_TERMINAL` is now denied
+  (`OWNER_ESCAPE`, every actor).
+- `maestro init` lists `.maestro/shelves/` in `.git/info/exclude` with the other
+  private folders.
+
+## [0.7.3] - 2026-12-01
+
+Field report (LogicPayroll p02t2): a verification command written with bash
+single quotes failed on cmd.exe every time, so a correct task could never be
+accepted and its phase never closed; nothing could replace the contract.
+
+### Added
+
+- `maestro task recontract <task-id> --contract <file> --by owner --note "..."`:
+  replaces the contract of a task that is not accepted or delegated. It keeps
+  the task id and implementer, never widens the scope, requires a valid,
+  shell-portable contract, keeps the previous one as `contract.rev-<n>.json`,
+  and clears every review record so diff, verify and the independent review
+  run again against the new contract. Logged with both sha256 values, the
+  changed fields and the owner's words.
+
+### Fixed
+
+- On Windows, `maestro task add` (and `task recontract`) refuse a
+  verification command that quotes an argument with single quotes outside
+  double quotes (`CONTRACT_INVALID`): cmd.exe passes them literally, so such
+  a check could never pass. Commands run by `powershell`/`pwsh` are exempt.
+
+## [0.7.2] - 2026-11-30
+
+### Changed
+
+- `maestro phase retest` also accepts a phase in `evidence_collected`: a
+  reviewed task of a later phase that extended an earlier phase's acceptance
+  test no longer leaves that phase unable to close (`TESTS_CHANGED`). The
+  status does not change; the history event carries the owner's note, the
+  old and new hashes and `evidence_predates_retest: true`.
+
+## [0.7.1] - 2026-11-30
+
+### Changed
+
+- `maestro audit attribute <path>... --by owner --note "..."` works without
+  `--run`: the files are recorded as the owner's (actor `owner`). As with a
+  run, only their current content is covered, so a later edit is reported
+  again by `maestro audit verify`.
+
+## [0.7.0] - 2026-11-30
+
+Fixes from a field report (LogicPayroll, D365).
+
+### Fixed
+
+- Lost update on `.maestro/project/phases.json`: `maestro phase evidence`
+  (and `maestro review verify`) saved the copy they read before their long
+  verification run, silently dropping `phase start`, `task add` or
+  `review independent` made meanwhile. Both now continue from the current
+  file after the run, and any save over a file changed since it was read is
+  refused (`CONCURRENT_UPDATE`, nothing written).
+- A CLI run whose relay reports an engine preflight failure (the kimi relay's
+  10 s `kimi --version` bound after an idle machine) with nothing changed is
+  retried once; the first attempt is kept as `run-<id>-preflight`.
+- Guard false denials: a shell path built from a literal assignment in the
+  same command line (`S=/tmp/x; ... > $S/out`) is resolved, Git Bash drive
+  paths (`/c/...`) are read as Windows paths, and writes inside the system
+  temp directory (outside the project) are scratch, not product code.
+- The brief tells a native subagent that its host refuses report files from
+  (Claude Code: "Subagents should return findings as text") to reply with
+  the full report; SKILL.md tells the orchestrator to save it verbatim.
+- README: restored the backslashes of the Windows paths in Troubleshooting.
+
+### Added
+
+- `maestro phase retest <NN> --by owner --note "..."`: records the
+  acceptance-test hashes again after a reviewed task changed a test on purpose.
+- `maestro audit attribute <path>... --run <run-id> --by owner --note "..."`:
+  attributes files a past CLI run wrote but never recorded; never reassigns a
+  main-agent write.
+- `TASK_EXISTS` suggests a phase prefix (task ids are unique across phases).
+
 ## [0.6.0] - 2026-11-28
 
 Three community fixes (pull requests #1, #2, #3 by MeoDaking).

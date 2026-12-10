@@ -317,11 +317,10 @@ A failed step stops the run with exit 1 and the last line names the step
   nor in the skills lock file must be reinstalled (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - `maestro update` refuses `OWNER_TERMINAL_REQUIRED`: you ran it inside an agent session.
   Run it from your own terminal.
-- `maestro` fails with `Cannot find module ...
-ode_modulesmaestro-skillinmaestro.js`: the
+- `maestro` fails with `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: the
   global command still points to a skill folder that was removed or moved (for example
   after `npx skills remove` without `maestro uninstall`). Link again from the installed
-  folder: `node $HOME.agentsskillsmaestroinmaestro.js link` (PowerShell) or
+  folder: `node $HOME\.agents\skills\maestro\bin\maestro.js link` (PowerShell) or
   `node ~/.agents/skills/maestro/bin/maestro.js link` (bash). In PowerShell write
   `$HOME`, not `~`: node does not expand `~` there.
 - The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
@@ -332,6 +331,22 @@ ode_modulesmaestro-skillinmaestro.js`: the
   `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
   prints a `conflict:` line for each. Use one orchestrator per project: remove the orvex
   hooks and that deny rule there, or work with `-d`.
+- `maestro phase evidence` or `maestro phase close` refuses `TESTS_CHANGED` after a reviewed
+  task (of this or a later phase) added cases to an acceptance test on purpose: re-record the hashes with
+  `maestro phase retest <NN> --by owner --note "<why>"`.
+- `maestro audit verify` lists files that an old CLI run wrote but never recorded (a run
+  that timed out before 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner
+  --note "<why>"`. The run id is in `.maestro/evidence/<NN>/<task>/run*/dispatch.json`.
+  Without `--run` the files are recorded as yours. Only their current content is covered:
+  a later change shows up again.
+- A task cannot be accepted because its own contract is wrong (for example a verification
+  command written with bash single quotes, which cmd.exe on Windows does not understand):
+  `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<why>"`. It
+  keeps the task id, implementer and scope (it can only narrow it), keeps the old contract,
+  and clears the review so it runs again. New contracts with single-quoted verification
+  commands are refused on Windows at `task add`.
+- A maestro command refuses `CONCURRENT_UPDATE`: another maestro command changed the
+  project state while it ran. Nothing was lost; run it again.
 - `maestro link` says the global package does not resolve to the folder: check
   `npm prefix -g`, run `maestro unlink` (or `npm uninstall -g maestro-skill`) and link
   again from the folder you want.
@@ -400,6 +415,23 @@ maestro session   # prints the record, for example {"delegation": "cli", "hooks"
 
 Without `-d` no external CLI runs: with hooks the guard denies any launch of an engine
 CLI or a delegate relay (`CLI_DELEGATION_DISABLED`).
+
+### Switching missions
+
+When you stop a mission in the middle to work on something else in the same project
+folder, put the whole mission aside instead of renaming or deleting `.maestro/`:
+
+```bash
+maestro mission shelve <name> --by owner --note "<your own words>"
+maestro mission resume <name> --by owner --note "<your own words>"
+maestro mission list
+```
+
+`shelve` moves the whole mission to `.maestro/shelves/<name>/` (with a manifest that
+records the state, the plan and a hash of every file) and starts a fresh one; `resume`
+brings the shelved mission back exactly as it was and shelves the mission that is
+running at that moment. These two commands are yours alone: they refuse
+`OWNER_TERMINAL_REQUIRED` inside an agent session.
 
 `-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
 refused with a clear message. Every command: [references/cli.md](references/cli.md).

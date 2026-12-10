@@ -233,10 +233,13 @@ maestro uninstall --yes       # no question (needed when there is no terminal)
 - تشغيل `maestro` يفتح الملف `bin/maestro.js` في محرّر (مثلًا VS Code) بدل أن يشغّله: الأمر رُبط من نسخة أقدم بلا سطر shebang الخاص بـ node، فصارت ملفات الربط (shims) التي كتبها npm تستدعي `maestro.js` مباشرة، فيفتحه ويندوز بالبرنامج المرتبط بامتداده. تحديث المجلد لا يعيد كتابة هذه الملفات، أما الربط من جديد فيعيدها. شغّل مرة واحدة `node ~/.agents/skills/maestro/bin/maestro.js link` (في PowerShell: `node $HOME\.agents\skills\maestro\bin\maestro.js link`، وبعد الاستنساخ اليدوي استخدم المجلد الذي استنسخت فيه)، ثم افتح طرفية جديدة وتحقّق بـ `maestro --version`. في هذه الحالة يعرض `maestro doctor` السطر `command: STALE` ومعه الإصلاح.
 - الأمر `maestro update` يتوقف عند الخطوة الأولى: نسخة git فيها تغييرات محلية أو على فرع آخر لا يمكن تقديمها مباشرة (أصلحها بـ git ثم أعد التشغيل)؛ والمجلد الذي ليس نسخة git ولا مسجَّلًا في ملف قفل أداة skills يجب إعادة تثبيته (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
-- الأمر `maestro` يفشل برسالة `Cannot find module ...
-ode_modulesmaestro-skillinmaestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME.agentsskillsmaestroinmaestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
+- الأمر `maestro` يفشل برسالة `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME\.agents\skills\maestro\bin\maestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
 - الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: العلم `-d` يخص المحادثة، وكل محادثة جديدة تبدأ بالوضع `native`. اكتب `/maestro -d` داخل جلسة الوكيل، والأمر `maestro session` يعرض الوضع الحالي.
 - الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. فـ orvex-claude-delegate يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات orvex وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
+- الأمر `maestro phase evidence` أو `maestro phase close` يرفض بـ `TESTS_CHANGED` بعد أن أضافت مهمة مُراجَعة (من المرحلة نفسها أو من مرحلة لاحقة) حالات إلى اختبار قبول عن قصد: سجّل البصمات من جديد بالأمر `maestro phase retest <NN> --by owner --note "<السبب>"`.
+- الأمر `maestro audit verify` يعرض ملفات كتبها تشغيل CLI قديم ولم يسجّلها (تشغيل انتهى بـ timeout قبل الإصدار 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner --note "<السبب>"`. معرّف التشغيل موجود في `.maestro/evidence/<NN>/<task>/run*/dispatch.json`. وبدون `--run` تُسجَّل الملفات باسمك. التسجيل يغطي محتواها الحالي فقط، فأي تعديل لاحق يظهر من جديد.
+- مهمة لا يمكن قبولها لأن عقدها نفسه خاطئ (مثلًا أمر تحقق مكتوب بعلامات تنصيص مفردة كما في bash، وهي لا يفهمها cmd.exe على Windows): `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<السبب>"`. يحافظ على معرّف المهمة والمنفّذ والنطاق (يمكنه تضييقه فقط)، ويحتفظ بالعقد القديم، ويمسح نتائج المراجعة حتى تُعاد. والعقود الجديدة التي فيها أوامر تحقق بعلامات مفردة تُرفض على Windows عند `task add`.
+- أمر من أوامر maestro يرفض بـ `CONCURRENT_UPDATE`: أمر maestro آخر غيّر حالة المشروع أثناء تشغيله. لم يضِع شيء، شغّله مرة أخرى.
 - الأمر `maestro link` يقول إن الحزمة العامة لا تشير إلى المجلد: تحقّق من `npm prefix -g`، ثم شغّل `maestro unlink` (أو `npm uninstall -g maestro-skill`) واربط من جديد من المجلد الذي تريده.
 
 ## البدء السريع
@@ -288,6 +291,18 @@ maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "hook
 ```
 
 وبدون `-d` لا تعمل أي أداة خارجية: مع الخطافات يرفض الحارس تشغيل أي محرك أو relay بالرمز `CLI_DELEGATION_DISABLED`.
+
+### تبديل المهمّات
+
+عندما توقف مهمّة في منتصفها لتعمل على شيء آخر في مجلد المشروع نفسه، ضع المهمّة كاملةً جانبًا بدل إعادة تسمية `.maestro/` أو حذفه:
+
+```bash
+maestro mission shelve <name> --by owner --note "<كلماتك أنت>"
+maestro mission resume <name> --by owner --note "<كلماتك أنت>"
+maestro mission list
+```
+
+ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
 
 العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
 

@@ -39,13 +39,27 @@ with the hint "use -d -h". `-h` never means help.
 | Command | Does |
 |---|---|
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
-| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
 | `maestro status` | root, state (and "from" when suspended), plan, last transition, next allowed transitions |
 | `maestro plan revise --by owner --note "<owner words>"` | reopens a frozen plan (state `plan_frozen` or `executing`): archives it under `.maestro/archive/plans/rev-<n>/`, state `planning`, plan `draft`, every non-accepted phase back to `pending`. `RUN_IN_FLIGHT`, `ILLEGAL_TRANSITION`. Never start over with a new `.maestro/` |
 | `maestro phase revise <NN> --file <PHASE.md>` | replaces a pending phase's file while the plan is draft (after `plan revise`); `PLAN_FROZEN` otherwise |
 | `maestro session` | prints the session record `.maestro/session/current.json`: `delegation` (`cli` after `maestro -d`, `native` after bare `maestro`; with hooks a new conversation starts `native`, compaction and resume keep it), `hooks`, `session_id`, `started_at` |
 | `maestro state show` | prints `state.json` |
 | `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |
+
+### Missions (shelf)
+
+The shelf puts a whole mission aside and brings it back exactly as it was. The shelf lives
+in `.maestro/shelves/<name>/`: `manifest.json` (state, plan, the first line of `GOAL.md`,
+the git HEAD and the sha256 of every file) plus `mission/`, the whole `.maestro/` of the
+shelved mission. Only the CLI writes there: the guard denies every write under
+`.maestro/shelves/`.
+
+| Command | Does |
+|---|---|
+| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, everything else is new and the session record starts as `native`. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
+| `maestro mission resume <name> --by owner --note "<owner words>" [--shelve-as <other>]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Verifies every file of the shelf against the manifest first (`TAMPER_DETECTED`, nothing changes), then shelves the mission that is active now (under `--shelve-as`, else `auto-<UTC yyyymmddThhmmss>`; a fresh mission nobody touched is discarded instead) and moves the shelved mission back to `.maestro/`, state, plan, phases, evidence, history, memory and audit lines exactly as they were. What the outgoing mission attributed is carried over into the restored mission (one `mission-resume` audit line, actor `mission:<outgoing-name>`); the rest stays unattributed for `maestro audit attribute`. History event `MISSION_RESUMED`. Refused `RUN_IN_FLIGHT` and `SHELF_NOT_FOUND` (no such shelf) |
+| `maestro mission list` | one line per shelf: name, state, ts, the first line of the goal and the note. `no shelved missions` when there is none. Allowed anywhere, also inside an agent session |
 
 ### Configuration wizard
 
@@ -87,14 +101,15 @@ ones. A second run never asks.
 |---|---|
 | `maestro phase new <NN> --file <PHASE.md>` | validates the sections, copies to `.maestro/project/phases/PHASE-NN.md`, status pending |
 | `maestro phase start <NN>` | needs state executing, the freeze intact and every acceptance test on disk, its real path (links, junctions, 8.3 names resolved) inside the project and outside `.maestro/`; records the sha256 of each resolved file; status in_progress |
+| `maestro phase retest <NN> --by owner --note "<owner words>"` | state executing and phase in_progress or evidence_collected: records the acceptance-test hashes again after a reviewed task (of this or a later phase) changed a test on purpose; the status does not change; the old and new hashes and the note go to the history, plus `evidence_predates_retest` for an evidence_collected phase |
 | `maestro phase evidence <NN> --verify-log <f> --report <f>` | re-checks the acceptance-test hashes, runs the PHASE file's verification commands itself, re-checks the hashes again (`TESTS_CHANGED`), and stores that log as `verify.log` (refused `VERIFY_FAILED` on any non-zero exit); a passing run for a phase with no accepted task is refused `NO_TASKS` and records nothing (the phase stays in_progress); stores the report, and your log only as the attachment `verify.caller.log`; status evidence_collected |
 | `maestro phase close <NN>` | needs the freeze intact, the acceptance tests unchanged since start, every task accepted and the intact CLI-run evidence, at least one task, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`); status accepted |
 | `maestro contract check <file> [--tier light or specialized or heavy]` | validates a contract; reads no state |
 | `maestro task add <NN> <task-id> --contract <file>` | registers the task (status open) and stores the contract; only in state executing with phase NN in_progress |
 | `maestro task returned <task-id> --report <file>` | native route: delegated -> returned, recording the report's sha256; needs state executing, the task's phase in_progress, the task delegated by `maestro delegate` with its brief naming the report (`NOT_DELEGATED`), `<file>` exactly that report `.maestro/evidence/<NN>/<task-id>/report.md` (`REPORT_INVALID`) and non-empty (`EVIDENCE_MISSING`) |
 | `maestro task accept <task-id>` | needs state executing, the task's phase in_progress, diff, verify and independent records, a passing verify log, and the task returned from a delegation (`NOT_DELEGATED`) |
+| `maestro task recontract <task-id> --contract <file> --by owner --note "<owner words>"` | replaces the registered contract of a task that is open, returned, reviewed or rework (never delegated or accepted) when the contract itself is wrong, for example a verification command that cannot pass on this shell. Same `task_id` and `implementer`, scope never widened, the new contract valid and shell-portable (`CONTRACT_INVALID`); the previous one is kept as `contract.rev-<n>.json`; every review record is cleared, so diff, verify and the independent review run again before accept; history event with both sha256 values, the changed fields and the note |
 | `maestro task rework <task-id> --reason <r>` | back to rework; review records and the `returned` record cleared, so the task is delegated again before accept |
-| `maestro task recontract <task-id> --contract <file> --by owner --note "<owner words>"` | replaces a wrong registered contract; only in state `planning`, after `maestro plan revise` (`PLAN_NOT_REVISED`), never for an accepted task (`TASK_ACCEPTED`); `--by owner` and a non-empty `--note` required (exit 2); the new contract must be valid for the tier of the last delegation (`heavy` if never delegated) with the same `task_id` (`CONTRACT_INVALID`). Moves the old `contract.json` and the review records (brief, diff, verify, review, report, summary) to `.maestro/evidence/<NN>/<task-id>/superseded/<n>/`, task back to open with no review or `returned` record; a `decisions.jsonl` line and a history event record the old and new sha256 and the note. After the re-freeze, delegate it again with the new file |
 
 ### Delegation and review
 
@@ -115,6 +130,7 @@ ones. A second run never asks.
 | `maestro restore [--from <file>] [--json]` | restores from the newest archive that verifies and has an `ARCHIVED` record in `.maestro/audit/audit.jsonl` (or the given one); at most 20 lines |
 | `maestro audit` | the last 20 attribution lines |
 | `maestro audit verify` | lists `UNATTRIBUTED <path>` for every change (committed since the `maestro init` baseline, working tree, git-ignored files modified since then; `.maestro/` and `.git/` excluded) whose current content sha256 no audit line records, `MAIN_WRITE <path>` when only an actor `main` line records it, and `HIDDEN_FROM_GIT <path>` for every tracked file flagged skip-worktree or assume-unchanged (`git ls-files -v`); a change is found first against the content snapshot `maestro init` wrote to `.maestro/audit/snapshot.json` (without asking git; `.maestro/project/audit-ignore` entries, default `node_modules/`, skipped; `SNAPSHOT_INVALID` when it is missing or altered), then through git run hardened (no replace refs, fsmonitor, hooks or system config); exit 1 if any. The same check gates `maestro phase close`, `executing -> final_audit`, `maestro audit final`, `final_audit -> reporting` and `reporting -> archived` (`AUDIT_NOT_CLEAN`) |
+| `maestro audit attribute <path>... [--run <run-id>] --by owner --note "<owner words>"` | records the current content (sha256) of project files (outside `.maestro/`) as written by past CLI run `<run-id>` (found by its `dispatch.json`), or without `--run` by the owner (actor `owner`); a later change to the file is reported again; `RUN_NOT_FOUND`, `INVALID_PATH`, `MAIN_WRITE` (a path with an actor `main` line is never reassigned); history event `AUDIT_ATTRIBUTED` |
 | `maestro audit final --report <file> --reviewer <id> --open-critical <n>` | Final Independent Audit, state final_audit only: copies the report to `.maestro/project/FINAL-AUDIT.md` and records `{reviewer, open_critical, sha256}` in `state.json`; refused `REVIEWER_NOT_INDEPENDENT` when the reviewer implemented an accepted task, and `AUDIT_NOT_CLEAN` when `maestro audit verify` is not clean |
 | `maestro hooks install [--host <id>] [--dry-run] [--advisory]` | installs the project hooks; prints Codex's manual steps for codex; `--advisory` is refused `OWNER_TERMINAL_REQUIRED` inside an agent session |
 | `maestro hooks status [--host <id>]` | read-only install state |
@@ -164,20 +180,22 @@ Gate refusals (exit 3):
 | `PHASE_EXISTS` | phase new | phase id already registered |
 | `TESTS_MISSING` | phase start | no acceptance tests, or a test path is not on disk |
 | `TESTS_INVALID` | phase start | an acceptance-test path, or its real path (links, junctions, 8.3 names resolved), lies under `.maestro/` or outside the project |
-| `TESTS_CHANGED` | phase evidence (before and after its run), phase close | an acceptance test changed since `phase start`, or no longer resolves to the file hashed then |
+| `TESTS_CHANGED` | phase evidence (before and after its run), phase close | an acceptance test changed since `phase start` (or the last `phase retest`), or no longer resolves to the file hashed then |
+| `CONTRACT_INVALID` (shell) | task add, task recontract | on Windows a verification command quotes an argument with single quotes, which cmd.exe does not understand; use double quotes |
+| `CONCURRENT_UPDATE` | any command that writes phases.json | another maestro command changed phases.json since this one read it; nothing written, run it again (an interrupted `phase start` or `phase close` continues where it stopped) |
+| `RUN_NOT_FOUND`, `INVALID_PATH`, `MAIN_WRITE` | audit attribute | no such CLI run; a path outside the project, under `.maestro/` or not on disk; a path the main agent wrote |
 | `NOT_DELEGATED` | task accept, task returned | the task never came back from `maestro delegate` (accept), or was not delegated / has no brief naming the report (returned) |
 | `REPORT_INVALID` | task returned | `--report` is not the evidence report the delegate brief named |
 | `AUDIT_NOT_CLEAN` | phase close, executing -> final_audit, audit final, final_audit -> reporting, reporting -> archived | `maestro audit verify` reports an `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding, or could not run |
-| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory, update, uninstall | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
+| `OWNER_TERMINAL_REQUIRED` | hooks remove, hooks restore, hooks install --advisory, update, uninstall, mission shelve, mission resume | run inside an agent session (a non-empty `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`); the owner runs it from their own terminal (`MAESTRO_OWNER_TERMINAL=1` is the owner escape, logged) |
+| `SHELF_EXISTS` | mission shelve, mission resume | a shelf of that name already exists under `.maestro/shelves/`; nothing changed |
+| `SHELF_NOT_FOUND` | mission resume | no shelf of that name under `.maestro/shelves/`; nothing changed |
 | `VERIFY_FAILED` | phase evidence, task accept | a PHASE verification command run by the CLI failed (or none is declared); the stored task verify log does not end with `exit 0` |
 | `EVIDENCE_MISSING` | phase evidence, phase close, task returned | empty report, a task not accepted, or no intact CLI-run evidence record |
 | `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |
 | `TASK_EXISTS` | task add | task id already registered |
 | `TASK_ID_CONFLICT` | task add | the task id differs only in case from a registered one (they would share one evidence folder) |
-| `CONCURRENT_WRITE` | every command that writes `phases.json` (phase, task, review, delegate, plan revise) | another maestro command saved `phases.json` after this one read it; nothing was written; run the command again (an interrupted `phase start` or `phase close` continues where it stopped) |
 | `LOCK_TIMEOUT` | every stateful command | waited more than 10 s for the project lock `.maestro/project/.lock` (another command holds it, or it cannot be created); retry, or delete the file if no maestro command is running |
-| `PLAN_NOT_REVISED` | task recontract | state is not `planning`; run `maestro plan revise --by owner --note ...` first |
-| `TASK_ACCEPTED` | task recontract | the task is accepted; its contract is not replaced |
 | `CONTRACT_INVALID` | contract check, task add, task recontract, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `REVIEW_INCOMPLETE` | task accept | diff, verify or independent record missing |
 | `REVIEWER_NOT_INDEPENDENT` | review independent, audit final | reviewer equals the implementer (of the task, or of any accepted task for the final audit) |

@@ -43,7 +43,7 @@ A command that waits more than 10 s exits 3 with `LOCK_TIMEOUT`; a lock left by 
 that is gone, or older than 60 s, is removed by the next command. A write a killed command
 left half done is rolled back or forward on the next load and recorded as a `RECOVERED`
 event. A `phases.json` write from a command that read it before another command saved is
-refused `CONCURRENT_WRITE` (exit 3; run the command again) ([integrity-limits.md](integrity-limits.md)).
+refused `CONCURRENT_UPDATE` (exit 3; run the command again) ([integrity-limits.md](integrity-limits.md)).
 
 The `plan` field of `state.json` moves `draft -> approved -> frozen` with
 `maestro plan approve` and `maestro plan freeze`.
@@ -62,9 +62,8 @@ phase, a different verification command, a different order. It never needs a new
   to n. Every phase that is not `accepted` goes back to `pending`; accepted phases, tasks,
   evidence, the audit baseline and the history stay.
 - Then: edit PLAN.md, `maestro phase revise NN --file <PHASE.md>` for a pending phase or
-  `maestro phase new NN` for a new one, `maestro task recontract <id> --contract <f> --by
-  owner --note "..."` for a task with a wrong contract, submit, questions, discuss,
-  approve, freeze, executing, `maestro phase start NN`.
+  `maestro phase new NN` for a new one, submit, questions, discuss, approve, freeze,
+  executing, `maestro phase start NN`.
 
 ## Phase states (inside executing)
 
@@ -77,7 +76,7 @@ pending -> tests_defined -> in_progress -> evidence_collected -> under_review ->
 | Command | Moves | Refused with |
 |---|---|---|
 | `maestro phase new NN --file <f>` | (none) -> pending | `PHASE_INVALID` (a section missing), `PHASE_EXISTS` (registered, or an unregistered PHASE-NN.md with other bytes; the same bytes, left by an interrupted `phase new`, are copied again), `PLAN_FROZEN` |
-| `maestro phase start NN` | pending -> tests_defined -> in_progress (or rework -> in_progress); a start interrupted at tests_defined (crash or `CONCURRENT_WRITE`) is run again and continues from there through every gate | `ILLEGAL_TRANSITION` (state not executing), `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_MISSING`, `TESTS_INVALID` (a test under `.maestro/`) |
+| `maestro phase start NN` | pending -> tests_defined -> in_progress (or rework -> in_progress); a start interrupted at tests_defined (crash or `CONCURRENT_UPDATE`) is run again and continues from there through every gate | `ILLEGAL_TRANSITION` (state not executing), `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_MISSING`, `TESTS_INVALID` (a test under `.maestro/`) |
 | `maestro phase evidence NN --verify-log <f> --report <f>` | in_progress -> evidence_collected | `PLAN_CHANGED_AFTER_FREEZE`, `EVIDENCE_MISSING` (empty report), `VERIFY_FAILED` (a verification command of the PHASE file, run by the CLI, failed; the caller's log is only an attachment) |
 | `maestro phase close NN` | evidence_collected -> under_review -> accepted; a close interrupted at under_review is run again and continues from there through every gate | `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_CHANGED` (an acceptance test changed since start), `EVIDENCE_MISSING` (a task not accepted, or no intact CLI-run evidence), `NO_TASKS` (no task at all) |
 
@@ -99,7 +98,7 @@ open -> delegated -> returned -> reviewed -> accepted
 | the third of review diff / verify / independent | -> reviewed | `PLAN_NOT_APPROVED` (checked before the task lookup) |
 | `maestro task accept <id>` | reviewed -> accepted | `PLAN_NOT_APPROVED`, `REVIEW_INCOMPLETE`, `VERIFY_FAILED` |
 | `maestro task rework <id> --reason "..."` | reviewed -> rework (review records cleared) | `ILLEGAL_TRANSITION` |
-| `maestro task recontract <id> --contract <f> --by owner --note "..."` (state planning only) | any status but accepted -> open (contract replaced; old contract and review records moved to `superseded/<n>/`; review and `returned` records cleared) | `PLAN_NOT_REVISED` (state not planning), `TASK_ACCEPTED`, `CONTRACT_INVALID` |
+| `maestro task recontract <id> --contract <f> --by owner --note "..."` | open, returned, reviewed or rework -> same status (contract replaced; old one kept as `contract.rev-<n>.json`; review records cleared) | `PLAN_NOT_APPROVED` (state not executing, or the task's phase not in_progress), `ILLEGAL_TRANSITION` (task delegated or accepted), `TAMPER_DETECTED` (registered contract changed), `CONTRACT_INVALID` |
 
 A native delegation stays `delegated` until the review records move it to `reviewed`. Each
 task status change appends a `TASK_STATUS` event, and each stored review record a

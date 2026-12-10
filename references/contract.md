@@ -74,12 +74,11 @@ Format share `expected_output`.
 
 Get the contract right before `maestro task add`: `maestro phase close` needs every task
 of the phase accepted, and the CLI has no command to drop a task. If a registered contract
-turns out to be wrong, the owner revises the plan (`maestro plan revise --by owner --note
-...`), then `maestro task recontract <task-id> --contract <file> --by owner --note "<owner
-words>"` replaces it (task not accepted, same `task_id`, valid for the tier of its last
-delegation or `heavy`). The old `contract.json` and the review records move to
-`superseded/<n>/` in the task's evidence dir, the task goes back to open, and after the
-re-freeze it is delegated again with the new file; the old file is refused `CONTRACT_INVALID`.
+turns out to be wrong, the owner runs `maestro task recontract <task-id> --contract <file>
+--by owner --note "<owner words>"` (task open, returned, reviewed or rework; same `task_id`
+and `implementer`, scope never widened, valid and shell-portable). The old contract is kept
+as `contract.rev-<n>.json` in the task's evidence dir and every review record is cleared, so
+diff, verify and the independent review run again before `task accept`.
 
 Keep each contract small: one objective, a few files. The brief the CLI renders from it
 adds the Karpathy working rules and the reply rule (a summary of at most 20 lines).

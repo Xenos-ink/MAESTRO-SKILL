@@ -78,6 +78,40 @@ Diffs, test reports, logs, research and phase reports. They are written as files
 `.maestro/evidence/` and returned to you for inspection and a decision. You read
 summaries and paths, not raw output.
 
+## Owner repairs
+
+- Files a past CLI run wrote but never recorded (`UNATTRIBUTED` in `maestro audit verify`,
+  for example a run that timed out before 0.5.0): on the owner's decision,
+  `maestro audit attribute <path>... --run <run-id> --by owner --note "<owner words>"`
+  (the run id is in that run's `dispatch.json`), or without `--run` to record them as the
+  owner's. It covers only the current content and never reassigns a `main` write.
+- `CONCURRENT_UPDATE`: another maestro command changed the project state while this one
+  ran; nothing was written, so run it again. Long commands (`phase evidence`,
+  `review verify`) keep what other commands recorded meanwhile.
+- Task ids are unique across phases: prefix them with the phase (`p02t1`).
+
+## Commands: what you run and what only the owner runs
+
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro session`, `maestro doctor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
+
+**You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
+
+**Only the owner runs these**, from their own terminal: `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
+
+**When the owner switches work.** The owner sometimes stops a mission in the middle to do
+something else in the same project folder. Tell them the exact command to run themselves:
+
+```bash
+maestro mission shelve <name> --by owner --note "<the owner's words>"
+maestro mission resume <name> --by owner --note "<the owner's words>"
+maestro mission list
+```
+
+`shelve` puts the whole mission aside under `.maestro/shelves/<name>/` and starts a fresh
+one; `resume` brings the shelved mission back exactly as it was and shelves the mission
+that is active at that moment. Never ask the owner to rename or delete `.maestro/`: the
+shelf keeps the state, the plan, the phases, the evidence, the history and the audit.
+
 ## When the plan has to change
 
 If a frozen plan turns out wrong (a missing phase, a verification command that cannot
@@ -180,7 +214,11 @@ Acceptance tests are written before the phase runs, inside the project and outsi
 `.maestro/`, judged by their real path (links, junctions and 8.3 names resolved):
 `maestro phase start` refuses with `TESTS_MISSING` or `TESTS_INVALID` otherwise, and
 hashes them; a test changed afterwards makes `maestro phase evidence` (before and after its
-run) and `maestro phase close` refuse `TESTS_CHANGED`. A phase is never complete
+run) and `maestro phase close` refuse `TESTS_CHANGED`. When a reviewed task changed an
+acceptance test on purpose (its contract scope names the test), ask the owner; on their
+decision run `maestro phase retest NN --by owner --note "<owner words>"` (phase
+in_progress or evidence_collected, for example a test of an earlier phase that a later
+phase extended). A phase is never complete
 because every task is checked: `maestro phase evidence` runs the PHASE file's verification
 commands itself (`VERIFY_FAILED`), and `maestro phase close` needs at least one task, every
 task accepted, that evidence and a clean `maestro audit verify` (`NO_TASKS`,
@@ -225,6 +263,11 @@ On every prompt it reminds you of the mode (Claude Code).
   at most 20 lines." Do not paste the brief into your own context. When it replies, record
   the return: `maestro task returned <task-id> --report <report path>`; the CLI accepts only
   the report path the brief named, and only for a task `maestro delegate` delegated.
+  Some hosts refuse report files from a subagent (Claude Code: "Subagents should return
+  findings as text"). The brief then has the subagent reply with the full report: save that
+  reply verbatim, unedited, at the report path, and say so in its first line ("Saved by the
+  orchestrator from the subagent's reply"). This applies to review reports too; writing a
+  report's content yourself is still never evidence.
 - CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`, or any
   delegate after a bare `maestro -d` in this session. The vendored relay runs the engine
   (default from the wizard, or `--cli`; `opencode` uses its configured model or `--model`)
@@ -249,6 +292,12 @@ reviewer (a different agent from the implementer, given the diff and the contrac
 read-only) writes its report to a file, which you record with `maestro review independent`.
 Never write that report yourself: reviewer ids are self-declared, so only a report produced
 by another executor is evidence. Failed: `maestro task rework` and delegate the correction.
+If the contract itself is wrong (a verification command that can never pass, while the
+work is right), do not suspend MAESTRO: ask the owner, and on their decision run
+`maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<owner words>"`
+(same task id, implementer and scope or less), then review diff, verify and independent
+again. On Windows write verification commands with double quotes: maestro runs them with
+cmd.exe, and `task add` refuses single-quoted arguments.
 Passed: `maestro task accept` (the task must have come back from `maestro delegate`, else
 `NOT_DELEGATED`). Every review step and the acceptance need state executing
 and the task's phase in_progress (`PLAN_NOT_APPROVED`). Review one task's diff before the
