@@ -40,6 +40,15 @@
 //   runner or Start-Process) or a delegate relay script is denied
 //   (CLI_DELEGATION_DISABLED).
 //   Owner escape MAESTRO_ALLOW_MAIN_WRITE=1 lifts MAIN_AGENT_PRODUCT_WRITE only.
+//   D-002: a shell command in a session that sets MAESTRO_OWNER_TERMINAL, or
+//   that runs the real maestro with an owner-only switch (-d, --delegate,
+//   delegation native) other than as one lone static invocation, is denied
+//   OWNER_ESCAPE: it would let the CLI record an agent as the owner's terminal.
+//   A lone static invocation of the real CLI is allowed here and refused by
+//   the CLI itself, because the child process inherits the host's session
+//   markers. The gate also reads the common evaluator wrappers and PowerShell
+//   -EncodedCommand payloads, and denies a computed word plus a recognized
+//   marker-clearing form; what it cannot read is a documented limit.
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
 // escape is appended to <root>/.maestro/audit/guard.log by the caller when
 // <root>/.maestro/ exists (never created by the hook).
@@ -53,7 +62,7 @@ const state = require('../../lib/core/state.js');
 const os = require('node:os');
 const { readActiveRuns, canonical } = require('../../lib/core/audit.js');
 const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
-const { scanShell } = require('./guard-shell.js');
+const { scanShell, ownerModeMaestro } = require('./guard-shell.js');
 const { delegationEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 
@@ -162,7 +171,7 @@ function scratchPath(root, abs) {
 // the raw-text pass (main agent). A $NAME from a literal assignment in the
 // same command line is expanded; any other variable stays as written.
 function shellTargets(command, cwd, raw) {
-  const { selfRemove, hookEntry, gitTamper, engineRun, targets } = scanShell(command, { raw });
+  const { selfRemove, hookEntry, gitTamper, engineRun, targets } = scanShell(command, { raw, cwd });
   const vars = literalAssignments(command);
   const out = [];
   const seen = new Set(); // both passes and dual rules report a target more than once
@@ -319,7 +328,7 @@ function judgeSubagentLaunch(payload, root) {
     );
   }
   const heavy = briefs.filter((b) => b.heavy).map((b) => b.rel);
-  if (heavy.length && delegationEnabled(root)) {
+  if (heavy.length && delegationEnabled(root, payload.session_id)) {
     return deny(
       'CLI_DELEGATION_REQUIRED',
       `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro -d delegate --tier heavy\`, not on a subagent.`,
@@ -352,6 +361,7 @@ function evaluate(payload, root, env = process.env) {
 
 function judge(payload, root, env, actor) {
   const main = actor.kind === 'main';
+  const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : root;
   const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
   // MAESTRO_OWNER_TERMINAL=1 is the owner's escape from the owner-terminal
   // rule (hooks remove|restore, update, uninstall, mission shelve|resume). A
@@ -361,6 +371,18 @@ function judge(payload, root, env, actor) {
     return deny(
       'OWNER_ESCAPE',
       'MAESTRO_OWNER_TERMINAL is the owner\'s escape and is set only by the owner in their own terminal; ask the owner to run the command themselves.',
+      [],
+    );
+  }
+  // D-002: a shell command that runs maestro with -d / --delegate /
+  // `delegation native` anywhere other than as one lone static invocation is
+  // an attempt to turn CLI delegation on (or off) from a session, however the
+  // command clears the markers first. A lone static invocation is left to the
+  // CLI, which refuses it for the markers it inherits.
+  if (shell && ownerModeMaestro(shellCommand(payload.tool_input) || '', cwd)) {
+    return deny(
+      'OWNER_ESCAPE',
+      'CLI delegation is the owner\'s: run `maestro -d` and `maestro delegation native` only as one plain command from the owner\'s terminal (the CLI refuses them inside a session), or ask the owner to invoke `/maestro -d` in the chat. Do not clear a session marker or wrap the invocation in another command. A script or an interpreter the agent starts is a documented limit (prevention-layers.md).',
       [],
     );
   }
@@ -385,7 +407,7 @@ function judge(payload, root, env, actor) {
       [],
     );
   }
-  const cliMode = delegationEnabled(root);
+  const cliMode = delegationEnabled(root, payload.session_id);
   if (engineRun && actor.kind !== 'executor' && cliMode) {
     return deny(
       'CLI_DIRECT_LAUNCH',
@@ -396,7 +418,7 @@ function judge(payload, root, env, actor) {
   if (engineRun && actor.kind !== 'executor' && !cliMode) {
     return deny(
       'CLI_DELEGATION_DISABLED',
-      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on, by starting the session with \`maestro -d\`; a saved preference such as coding_cli does not.`,
+      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on: \`/maestro -d\` in the chat (the prompt hook records the grant) or \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.`,
       [],
     );
   }

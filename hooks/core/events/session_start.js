@@ -21,6 +21,7 @@ const { writeJson } = require('../../../lib/core/fsx.js');
 const history = require('../../../lib/core/history.js');
 const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
+const session = require('../../../lib/commands/session.js');
 
 const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex'];
 const MAX_CONTEXT = 1990;
@@ -151,16 +152,28 @@ function run(ctx) {
     // a conflict check never blocks the session
   }
   const fresh = payload.source === 'startup' || payload.source === 'clear';
-  const delegation = fresh ? 'native' : readCurrent(root).delegation === 'cli' ? 'cli' : 'native';
+  // Only the trusted owner setting or the chat grant its chained event
+  // authorizes counts. A chat grant belongs to the conversation that received
+  // it: a fresh conversation drops it, and a resume keeps it only for the same
+  // `session_id` (a payload without one cannot bind the grant). The owner's
+  // project setting always applies.
+  const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null;
+  const mode = session.effective(root, sessionId || undefined);
+  const ownerOn = mode.setBy === 'owner-terminal';
+  const chatOn = mode.setBy === 'owner-chat' && sessionId !== null;
+  const delegation = ownerOn || (!fresh && chatOn) ? 'cli' : 'native';
   lines.push(
     delegation === 'cli'
-      ? 'delegation: cli (the user gave -d in this conversation); heavy tasks may go to a CLI implementer through maestro delegate. maestro session shows the mode.'
-      : 'delegation: native subagents only (no -d in this conversation yet). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED). It turns on when the user invokes /maestro -d (you then run maestro -d); maestro session shows the mode.',
+      ? 'delegation: cli (the owner turned -d on: a /maestro -d grant in this conversation or the project setting); heavy tasks may go to a CLI implementer through maestro delegate. maestro session shows the mode.'
+      : 'delegation: native subagents only (no -d in this conversation yet). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED). Only the owner turns it on: /maestro -d in the chat (the hook records the grant) or `maestro -d` in their own terminal; you never add -d yourself. maestro session shows the mode.',
   );
 
+  // Re-read after a possible restore so restored_from written by it survives.
+  const record = { ...readCurrent(root), delegation };
+  if (ownerOn) record.set_by = 'owner-terminal';
+  else if (delegation === 'native') delete record.set_by;
   writeJson(currentPath(root), {
-    ...readCurrent(root),
-    delegation,
+    ...record,
     session_id: payload.session_id || null,
     started_at: new Date().toISOString(),
     closed: false,

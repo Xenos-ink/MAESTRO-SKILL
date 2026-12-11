@@ -23,6 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const session = require('../lib/commands/session.js');
 
 const VALID_CONTRACT = path.join(__dirname, 'fixtures', 'contracts', 'valid.json');
 const FAKE_RELAY_DIR = path.join(__dirname, 'fixtures', 'fake-relay');
@@ -160,7 +161,7 @@ test('4. guard: literal shell variables are expanded and temp scratch writes are
   withHome((home, env) => {
     const proj = mkProject();
     assert.strictEqual(runCli(['init'], { cwd: proj, env }).status, 0);
-    put(path.join(proj, '.maestro', 'session', 'current.json'), JSON.stringify({ delegation: 'cli', hooks: true }));
+    session.grantChat(proj, 's');
     let tmp = os.tmpdir().split(path.sep).join('/');
     if (process.platform === 'win32') tmp = tmp.replace(/^([A-Za-z]):/, (m, d) => `/${d.toLowerCase()}`);
     const verdict = (command, agent) =>

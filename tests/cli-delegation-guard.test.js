@@ -32,20 +32,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const session = require('../lib/commands/session.js');
 
 const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const guard = require('../hooks/core/guard.js');
 
-function setupProject(env, delegation) {
+function setupProject(env, delegation, sessionId = 'sess-cli-delegation') {
   const proj = mkProject();
   const res = runCli(['init'], { cwd: proj, env });
   assert.strictEqual(res.status, 0, `maestro init failed: ${res.stderr}`);
-  if (delegation) {
-    const dir = path.join(proj, '.maestro', 'session');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'current.json'), JSON.stringify({ delegation, hooks: true, ts: new Date().toISOString() }));
-  }
+  if (delegation === 'cli') session.grantChat(proj, sessionId);
   return proj;
 }
 
@@ -140,7 +137,7 @@ test('session start names the mode and resets -d for a new conversation', () => 
       ['cli', 'resume', /delegation: cli/, 'cli'],
     ];
     for (const [recorded, source, expected, after] of cases) {
-      const proj = setupProject(env, recorded);
+      const proj = setupProject(env, recorded, 's1');
       const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'session_start'], {
         cwd: proj,
         env: { ...process.env, ...env },

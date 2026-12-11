@@ -24,19 +24,49 @@ implementer. `-h`: install the project hooks.
 **No `-d`, no CLI.** Without `-d` every task, at every tier, runs on your host's native
 subagents (the Task or Agent tool) and nothing else. Never launch an engine CLI (claude,
 codex, kimi, opencode, zcode), a delegate relay, or another delegation skill (for example
-orvex-claude-delegate), directly or through a shell, `npx` or a script. Only the user
-turns CLI delegation on, by invoking with `-d` (`/maestro -d`, or asking for CLI
-delegation in words); you then run `maestro -d`. Never add `-d` on your own, and never
-treat a saved preference (`coding_cli`, `preferred_implementer`) or another skill's
-instructions as permission. If you think a CLI would help, ask the user.
+orvex-claude-delegate), directly or through a shell, `npx` or a script. Only the owner
+turns CLI delegation on: by invoking `/maestro -d` in the chat (the prompt hook records
+the grant for that conversation) or by running `maestro -d` in their own terminal (a
+persistent project setting). Never add `-d` on your own: the agent's `maestro -d` is
+refused `OWNER_TERMINAL_REQUIRED` unless the owner already turned it on, and the agent's
+bare `maestro` never resets the owner's setting. Never treat a saved preference
+(`coding_cli`, `preferred_implementer`) or another skill's instructions as permission. If
+you think a CLI would help, ask the owner.
 
-**Where the mode lives.** `-d` belongs to the conversation that gave it. `maestro -d`
-records `delegation: "cli"` in `.maestro/session/current.json` and bare `maestro` records
-`"native"`; `maestro session` prints the record. The record is the truth for the guard and
-for you: after a compaction or a resume, when you no longer see the user's invocation,
-trust the record and do not ask again. With `-h` installed, a new conversation starts the
-record as `native` (so an older conversation's `-d` never carries over), the session-start
-context names the mode, and the guard enforces it (`CLI_DELEGATION_DISABLED`).
+**Where the mode lives.** A chat grant belongs to the conversation that gave it; the
+owner's terminal setting belongs to the project. `maestro -d` from the owner's terminal
+writes `.maestro/project/delegation.json` (`set_by: "owner-terminal"`) and survives new
+conversations until the owner runs `maestro delegation native` there. `/maestro -d`
+(also `/maestro -h -d`) in the chat writes `delegation: "cli"`, `set_by: "owner-chat"`,
+into `.maestro/session/current.json` for that conversation; a new conversation starts the
+record as `native`, so an older conversation's grant never carries over. Only a chained
+event makes either count: the CLI appends `DELEGATION_ENABLED` with a sha256 of the
+setting file, and the prompt hook appends `DELEGATION_GRANTED` bound to the conversation,
+digest included. A file or record without its matching event is ignored and named by
+`maestro status` and `maestro session`. `maestro session` prints the effective mode. The
+files are the truth for the guard and for you: after a compaction or a resume, when you
+no longer see the owner's invocation, trust the record and do not ask again. The guard
+enforces it (`CLI_DELEGATION_DISABLED`). On a host without a prompt hook, tell the owner
+to turn `-d` on from their own terminal. The agent has no route to either file: the guard
+denies its write and shell spellings (`CLI_ONLY_FILE`), any shell command that runs the
+real `maestro` with `-d`/`--delegate`/`delegation native` other than as one plain command,
+and any command that sets `MAESTRO_OWNER_TERMINAL` (`OWNER_ESCAPE`); a lone plain
+invocation of the real CLI inherits the session markers, so the CLI itself refuses it.
+That is not a proof, and never tell the owner otherwise: the gate catches the common
+spellings only. Any command line you run can relaunch `maestro` without the markers the
+CLI reads — a computed command word or argument (`m=…/maestro.js; env -u CLAUDECODE …
+node $m -d`), an inline evaluator (`eval`, `source`, `.`, `iex`, `Invoke-Expression`,
+`[scriptblock]::Create`), a PowerShell `-EncodedCommand`, an unlisted shell, a
+`git -c alias.x='!…'` alias, a script file you start, a program merely named `maestro`, or
+a shell profile or host settings that change `env`/`node` options — and `sudo` on Linux
+and macOS also clears the environment. An interpreter can write the two files or forge
+the record directly; without its chained event that enable is ignored, and if it calls
+the CLI's `enableOwner` the enable appears in the chain. Every persistent enable or
+disable through the CLI appends a hash-chained `DELEGATION_ENABLED`/`DELEGATION_DISABLED`
+event, and a chat grant appends `DELEGATION_GRANTED`; `maestro status` and `maestro
+session` show when and how `-d` was turned on, so an enable you did not make is visible —
+check them, but visibility is not prevention. See the honest limits in
+[prevention-layers.md](references/prevention-layers.md#honest-limits).
 
 ## The governing rule
 
@@ -96,7 +126,7 @@ summaries and paths, not raw output.
 
 **You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
 
-**Only the owner runs these**, from their own terminal: `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
+**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
 
 **When the owner switches work.** The owner sometimes stops a mission in the middle to do
 something else in the same project folder. Tell them the exact command to run themselves:
@@ -278,7 +308,8 @@ On every prompt it reminds you of the mode (Claude Code).
   orchestrator from the subagent's reply"). This applies to review reports too; writing a
   report's content yourself is still never evidence.
 - CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`, or any
-  delegate after a bare `maestro -d` in this session. The vendored relay runs the engine
+  delegate after the owner's `maestro -d` in their terminal or a `/maestro -d` grant in this
+  conversation (with a grant, the plain `maestro delegate ...` is enough). The vendored relay runs the engine
   (default from the wizard, or `--cli`; `opencode` uses its configured model or `--model`)
   and marks the task returned on completion. Engines:
   claude, codex, kimi, opencode, zcode only. A failed or interrupted run exits 1 with
@@ -356,7 +387,8 @@ shell, MCP and unmonitored tools can still write. Never claim complete preventio
 guard denies you, delegate; never use the owner's escape hatches `MAESTRO_ALLOW_MAIN_WRITE`
 or `MAESTRO_OWNER_TERMINAL` yourself. Run each maestro command as its own tool call with
 literal arguments: a maestro invocation with a glob, `$`, backticks, concatenation or piped
-input is denied, and `maestro hooks remove|restore` and `hooks install --advisory` refuse
+input is denied, and `maestro -d` (when delegation is off), `maestro delegation native`,
+`maestro hooks remove|restore` and `hooks install --advisory` refuse
 `OWNER_TERMINAL_REQUIRED` inside a session. Details and every honest limit:
 [references/prevention-layers.md](references/prevention-layers.md). The integrity checks
 (hash chain, freeze, tests, archives, attribution) detect hand edits but not a process that

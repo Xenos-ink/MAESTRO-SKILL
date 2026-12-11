@@ -142,8 +142,33 @@ reviewed but never accepted.
 
 ### CLI implementer (`-d`)
 
-Enabled per call (`maestro -d delegate ...`) or for the session by a bare `maestro -d`
-(recorded in `.maestro/session/current.json`). Only heavy tasks are dispatched. The engine
+Enabled only by the owner: `/maestro -d` in the chat (the UserPromptSubmit hook records a
+grant for that conversation in `.maestro/session/current.json`, `set_by: "owner-chat"`,
+and appends the chained `DELEGATION_GRANTED` event bound to its `session_id`) or
+`maestro -d` in the owner's own terminal (`.maestro/project/delegation.json`, `set_by:
+"owner-terminal"`, until the owner runs `maestro delegation native` there). Only the
+matching chained event makes either count: `DELEGATION_ENABLED` records the setting
+file's sha256, and `DELEGATION_GRANTED` records the grant body's digest. A setting file
+or session record without it is ignored and named by `maestro status`. An agent's
+`maestro -d`/`maestro -d delegate` is refused `OWNER_TERMINAL_REQUIRED` when neither is
+on, and the agent has no route to either file: the guard denies its write and shell
+spellings (`CLI_ONLY_FILE`) and any shell command that runs the real `maestro` with
+`-d`/`--delegate`/`delegation native` other than as one plain command, or that sets
+`MAESTRO_OWNER_TERMINAL` (`OWNER_ESCAPE`); a lone plain invocation of the real CLI
+inherits the session markers, so the CLI refuses it. The gate catches the common spellings only. It decodes a
+PowerShell `-EncodedCommand`, reads the common evaluators (`eval`, `source`, `.`,
+`dash`/`zsh`/`ksh`/`fish`, `iex`/`Invoke-Expression`, `[scriptblock]::Create`), and
+denies `git -c alias.x='!…'` and a computed command word or argument together with a
+recognized marker-clearing form. Still a documented limit: a script the agent starts, an
+unrecognized computed-word or marker-clearing spelling, a program merely named `maestro`,
+a planted shell profile or settings `env`, and `sudo` on Linux/macOS. Every persistent
+enable or disable through the CLI appends a hash-chained
+`DELEGATION_ENABLED`/`DELEGATION_DISABLED` event, and `maestro status`/`maestro session`
+show when and how it was set; only an enable whose event records the setting's sha256
+counts, so a file written without the CLI is ignored and named there. A chat grant is
+likewise trusted only with its `DELEGATION_GRANTED` event. See the
+honest limits in [prevention-layers.md](prevention-layers.md#honest-limits). Only heavy
+tasks are dispatched. The engine
 is `--cli <key>` or the wizard's default CLI. The vendored relay is run directly by Node,
 with no shell:
 

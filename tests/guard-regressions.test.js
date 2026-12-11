@@ -21,6 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const session = require('../lib/commands/session.js');
 
 const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
@@ -43,9 +44,8 @@ function setupProject(env) {
   const proj = mkProject();
   const res = runCli(['init'], { cwd: proj, env });
   assert.strictEqual(res.status, 0, `maestro init failed: ${res.stderr}`);
-  const dir = path.join(proj, '.maestro', 'session');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'current.json'), JSON.stringify({ delegation: 'cli', hooks: true, ts: new Date().toISOString() }));
+  // D-002: a chained chat grant is what makes the record count.
+  session.grantChat(proj, 'sess-guard-regressions');
   return proj;
 }
 

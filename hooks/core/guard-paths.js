@@ -18,6 +18,7 @@ const CLI_ONLY_FILES = [
   'project/decisions.jsonl',
   'project/memory.json',
   'project/phases.json',
+  'project/delegation.json', // D-002: the owner's terminal setting only
   'project/audit-ignore', // round 3: what the content snapshot skips is the owner's call
   'session/current.json',
   'session/active-runs.json',

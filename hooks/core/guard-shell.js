@@ -34,6 +34,9 @@
 // One static maestro invocation (main agent) is not scanned further: its
 // quoted argument values are data (staticMaestro).
 
+const path = require('node:path');
+
+const paths = require('../../lib/core/paths.js');
 const { patchPaths } = require('./guard-paths.js');
 
 const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!']);
@@ -687,19 +690,48 @@ function dynamicMaestro(text) {
   });
 }
 
-// For a command line that is exactly ONE static maestro invocation —
-// `maestro ...` or `node <path>/maestro.js ...`, no operator, redirect or
-// dynamic word anywhere — {selfRemove}: its quoted argument values are data,
-// so no other scan applies; selfRemove is hook management outside the
-// allowlist (`hooks status`, `hooks install` without --advisory). Else null.
-function staticMaestro(text) {
+// The skill's own CLI. Only this program (or the bare `maestro`/`npx
+// maestro-skill` spelling) inherits the markers from a lone invocation.
+const SKILL_BIN = path.resolve(__dirname, '..', '..', 'bin', 'maestro.js');
+
+// True when `script` resolves (against the shell's cwd) to the skill's own
+// bin/maestro.js. A file merely NAMED maestro.js elsewhere — including
+// `bin/maestro.js` under a cwd the agent changed to
+// (`.maestro/session/briefs/`) — is not the CLI.
+function isSkillBin(script, cwd) {
+  try {
+    return paths.norm(path.resolve(cwd, script)) === paths.norm(SKILL_BIN);
+  } catch {
+    return false;
+  }
+}
+
+// Index of the real maestro program in `words` (0 or 1), or -1: a bare
+// `maestro` from PATH (no path separator), `npx maestro-skill`, or
+// `node <the skill's bin/maestro.js>`.
+function staticProgramAt(words, cwd) {
+  const first = words[0].value;
+  if (!/[\\/]/.test(first) && MAESTRO_BIN.test(first)) return 0;
+  if (commandName(first) === 'npx' && words[1] && !words[1].dynamic && /^maestro-skill(?:@[^/]*)?$/i.test(words[1].value)) {
+    return 1;
+  }
+  if (commandName(first) === 'node' && words[1] && !words[1].value.startsWith('-') && isSkillBin(words[1].value, cwd)) {
+    return 1;
+  }
+  return -1;
+}
+
+// For a command line that is exactly ONE static maestro invocation — the real
+// CLI and no operator, redirect or dynamic word anywhere — {selfRemove}: its
+// quoted argument values are data, so no other scan applies; selfRemove is
+// hook management outside the allowlist (`hooks status`, `hooks install`
+// without --advisory). Else null.
+function staticMaestro(text, cwd = process.cwd()) {
   const { commands, operators } = invocationWords(text);
   if (operators || commands.length !== 1) return null;
   const words = commands[0].words;
   if (words.some((w) => w.dynamic)) return null;
-  let at = -1;
-  if (MAESTRO_BIN.test(baseName(words[0].value))) at = 0;
-  else if (commandName(words[0].value) === 'node' && words[1] && /\.(?:js|mjs)$/i.test(words[1].value) && MAESTRO_BIN.test(baseName(words[1].value))) at = 1;
+  const at = staticProgramAt(words, cwd);
   if (at < 0) return null;
   const args = words.slice(at + 1).map((w) => w.value.replace(/[\\'"`^]/g, '').toLowerCase());
   const j = args.findIndex((a) => !a.startsWith('-'));
@@ -708,6 +740,165 @@ function staticMaestro(text) {
   const sub = rest.find((a) => !a.startsWith('-'));
   const allowed = ['status', 'install'].includes(sub) && !rest.some((a) => /advisory|remove|restore/.test(a));
   return { selfRemove: !allowed };
+}
+
+// D-002 — a command line that runs maestro with an owner-only switch:
+// `-d`, `--delegate`, or `delegation native`. Detecting the invocation and
+// refusing it covers every spelling where the word `maestro` (or the CLI's
+// bin) is on the line. ONE lone static invocation of the REAL CLI is exempt:
+// it inherits the host's markers, so the CLI itself refuses it inside a
+// session (OWNER_TERMINAL_REQUIRED). What a shell scan cannot read is a
+// documented limit (references/prevention-layers.md): a script the agent
+// starts, a computed command word on a line that also clears the markers in a
+// form this scan does not know, a planted profile or settings env. The common
+// evaluator and wrapper spellings are denied here:
+//   - an inline evaluator or unlisted shell (`eval`, `source`, `.`, `dash`,
+//     `zsh`, `ksh`, `fish`, `busybox`, `iex`, `Invoke-Expression`,
+//     `[scriptblock]::Create`) hides the inner command behind quotes, so the
+//     raw text is searched for a literal maestro invocation;
+//   - a PowerShell `-EncodedCommand`/`-enc`/`-e` payload is decoded and read;
+//   - `git -c alias.x='!<command>'` runs its body through a shell;
+//   - a line that computes a command word or argument (`$`, `$( )`, backtick)
+//     and clears or sets a session marker is denied, because the invocation
+//     is not on the line and the same line removes the markers the CLI reads.
+const OWNER_MODE_FLAG = /^(?:-d|--delegate)$/;
+const COMMA_FLAG = /,(?:-d|--delegate)$/;
+// Evaluator and wrapper words that hide an inner command behind quotes. They
+// count only in command position (the first program word of a simple command,
+// after assignments and `sudo`/`env`-style prefixes): a bare `.` operand
+// (`grep -rn "maestro -d" .`) or the word `start` in prose is not a wrapper.
+const WRAPPER_WORDS = new Set([
+  'cmd',
+  'powershell',
+  'pwsh',
+  'bash',
+  'sh',
+  'dash',
+  'zsh',
+  'ksh',
+  'fish',
+  'busybox',
+  'eval',
+  'source',
+  '.',
+  'iex',
+  'invoke-expression',
+  'start-process',
+  'saps',
+  'start',
+  '[scriptblock]::create',
+]);
+// Prefix launchers and the option words that take the next word as a value.
+const PREFIX_OPTS_WITH_VALUE = new Set([
+  '-u',
+  '--unset',
+  '-C',
+  '--chdir',
+  '-S',
+  '--split-string',
+  '-g',
+  '--group',
+  '-p',
+  '--prompt',
+  '-a',
+  '--argv0',
+  '--user',
+]);
+const GIT_SHELL_ALIAS = /\bgit\b[^\n;|&]*\s(?:-c|--config-env)\s+alias\.[\w.-]+=["']?!/i;
+const RAW_OWNER_MODE = /maestro(?:-skill)?(?:\.(?:js|mjs|cmd|ps1|exe))?["'`]?\s*,\s*["'`]*(?:-d|--delegate)\b|maestro(?:-skill)?(?:\.(?:js|mjs|cmd|ps1|exe))?\s+(?:-d|--delegate|delegation\s+native)\b/i;
+// `CLAUDE*` covers PowerShell's wildcard clear `Env:CLAUDE*`; the names are
+// exact, so `CLAUDE_CONFIG_DIR` or `CLAUDE_HOME` in prose is not a marker.
+const MARKER_NAME =
+  /\b(?:CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CODEX_SANDBOX|CODEX_THREAD_ID|KIMI_SESSION_ID|ZCODE_SESSION|OPENCODE|MAESTRO_EXECUTOR_TOKEN)\b|\bCLAUDE\*/i;
+// A form that clears or sets a session marker. Only meaningful together with a
+// computed word: a literal `maestro -d` is caught by the invocation rule.
+const CLEARS_MARKER = /(?:^|[\s;&|(])(?:unset|export\s+-n|declare\s+\+x|typeset\s+\+x|exec\s+-c)\b|\benv\s+(?:-[^\s]+\s+)*(?:-u\b|--unset|-i\b|--ignore-environment)|\b(?:Remove-Item|Clear-Item|Set-Item)\s+Env:|\$env:[A-Za-z_]\w*\s*=|\[Environment\]::SetEnvironmentVariable/i;
+
+function commandRunsOwnerMode(cmd) {
+  const at = cmd.words.findIndex((w, k) => namesMaestro(cmd.words, k));
+  if (at < 0) return false;
+  const rest = cmd.words.slice(at + 1).map((w) => w.value.replace(/[\\'"`^]/g, '').toLowerCase());
+  if (rest.some((v) => OWNER_MODE_FLAG.test(v) || COMMA_FLAG.test(v))) return true;
+  const j = rest.findIndex((v) => v === 'delegation');
+  return j >= 0 && rest.slice(j + 1).some((v) => v === 'native');
+}
+
+// True when the shell may compute a word from a variable or substitution.
+const computesWord = (text) =>
+  text.includes('`') || invocationWords(text).commands.some((cmd) => cmd.words.some((w) => w.dynamic));
+
+// The first program word of a simple command, after leading assignments and
+// prefix launchers (`sudo`, `env`, `command`, `exec`, `nohup`, `time`, shell
+// keywords) with their options and option values. null when there is none.
+function programWord(words) {
+  let i = 0;
+  for (;;) {
+    while (i < words.length && (ASSIGNMENT.test(words[i].value) || PS_VARIABLE.test(words[i].value))) i++;
+    if (i >= words.length) return null;
+    const raw = words[i].value;
+    const name = raw.toLowerCase();
+    if (!PREFIX_WORDS.has(name) && !PREFIX_WORDS.has(commandName(raw))) return raw;
+    i++;
+    while (i < words.length) {
+      const prev = words[i - 1].value;
+      if (words[i].value.startsWith('-') || PREFIX_OPTS_WITH_VALUE.has(prev)) i++;
+      else break;
+    }
+  }
+}
+
+// The wrapper/evaluator name a program word denotes, or null. Leading shell
+// punctuation (`& ([scriptblock]::Create`) and a `.exe` suffix are ignored.
+function wrapperName(raw) {
+  const name = commandName(raw.replace(/^[({&!\s]+/, ''));
+  return name.startsWith('[scriptblock]::create') ? '[scriptblock]::create' : name;
+}
+
+// True when a command of `text` starts with a wrapper/evaluator word, so the
+// quoted text after it may hide a maestro invocation. A launcher before the
+// wrapper (`timeout 5 bash -c …`) is recognized by the wrapper's own
+// inner-command flag (`-c`, `-Command`, `-EncodedCommand`, `cmd /c`).
+const INNER_COMMAND_FLAG = /^(?:-[a-z]*c[a-z]*|\/[ckr]|-command|-encodedcommand|-enc|-e)$/i;
+function commandWrapper(text) {
+  return invocationWords(text).commands.some((cmd) => {
+    const raw = programWord(cmd.words);
+    if (raw !== null && WRAPPER_WORDS.has(wrapperName(raw))) return true;
+    return cmd.words.some(
+      (w, k) =>
+        k + 1 < cmd.words.length &&
+        INNER_COMMAND_FLAG.test(cmd.words[k + 1].value) &&
+        WRAPPER_WORDS.has(wrapperName(w.value)),
+    );
+  });
+}
+
+// PowerShell base64 payloads of `-EncodedCommand` / `-enc` / `-e`, decoded as
+// UTF-16LE. The write scan reads the same form.
+function encodedPayloads(text) {
+  const out = [];
+  for (const cmd of invocationWords(text).commands) {
+    const name = cmd.words[0] ? commandName(cmd.words[0].value) : '';
+    if (name !== 'powershell' && name !== 'pwsh') continue;
+    for (let i = 1; i < cmd.words.length; i++) {
+      if (!/^-(?:encodedcommand|enc|e)$/i.test(cmd.words[i].value)) continue;
+      const decoded = decodeEncodedCommand(cmd.words[i + 1] && cmd.words[i + 1].value);
+      if (typeof decoded === 'string') out.push(decoded);
+    }
+  }
+  return out;
+}
+
+// True when `text` runs maestro in the owner-only mode anywhere other than as
+// one lone static invocation of the real CLI.
+function ownerModeMaestro(text, cwd = process.cwd(), depth = 0) {
+  if (depth > MAX_DEPTH) return true; // fail closed on nested encoding
+  if (staticMaestro(text, cwd)) return false;
+  for (const decoded of encodedPayloads(text)) {
+    if (ownerModeMaestro(decoded, cwd, depth + 1)) return true;
+  }
+  if (invocationWords(text).commands.some(commandRunsOwnerMode)) return true;
+  if (computesWord(text) && CLEARS_MARKER.test(text) && MARKER_NAME.test(text)) return true;
+  return (commandWrapper(text) || GIT_SHELL_ALIAS.test(text)) && RAW_OWNER_MODE.test(text);
 }
 
 // Round 3 R3 (HOOK_ENTRY_INVOKED): the text names the hook entry
@@ -829,10 +1020,10 @@ const result = (ctx) => ({
 // the main agent): the dynamic-maestro and hook-entry checks, and the
 // exemption of ONE static maestro invocation, whose quoted argument values
 // are data (a --reason holding `>` or `;` is not a redirect or a chain).
-function scanShell(command, { raw = false } = {}) {
+function scanShell(command, { raw = false, cwd = process.cwd() } = {}) {
   const ctx = { main: raw, selfRemove: false, hookEntry: false, gitTamper: null, engineRun: null, applyPatch: false, targets: [] };
   if (raw) {
-    const lone = staticMaestro(command);
+    const lone = staticMaestro(command, cwd);
     if (lone) {
       ctx.selfRemove = lone.selfRemove;
       ctx.hookEntry = hookEntryNamed(command);
@@ -849,4 +1040,4 @@ function scanShell(command, { raw = false } = {}) {
   return result(ctx);
 }
 
-module.exports = { scanShell };
+module.exports = { scanShell, staticMaestro, ownerModeMaestro };

@@ -48,7 +48,8 @@ Limits per host:
 
 | Normalized event | Behaviour |
 |---|---|
-| session_start | after a compaction (source compact, or on kimi-code and codex a newer archive than the last restore): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record. |
+| session_start | after a compaction (source compact, or on kimi-code and codex a newer archive than the last restore): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. |
+| user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the session record for the payload's `session_id` and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the record is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt from a conversation other than the open record is ignored with a context line. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
 | pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
 | pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)) |
 | post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok}` in `.maestro/audit/changes.jsonl` |
@@ -65,6 +66,7 @@ The owner's hook list, and where each item lives:
 - PreCompact, archive important context: pre_compact (zcode: Stop checkpoint).
 - PostCompact or SessionStart after compaction, restore and check integrity: session_start
   with hash-verified restore.
+- UserPromptSubmit, name the delegation mode and record a `/maestro -d` chat grant: user_prompt_submit.
 - PreToolUse, block the main agent from editing project code: pre_tool_use guard.
 - PostToolUse, document important tool results: post_tool_use audit line.
 - Stop, check the session state was saved: stop checkpoint.

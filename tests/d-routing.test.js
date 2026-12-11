@@ -43,6 +43,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const VALID_CONTRACT = path.join(__dirname, 'fixtures', 'contracts', 'valid.json');
 const guard = require('../hooks/core/guard.js');
+const session = require('../lib/commands/session.js');
 
 const GOAL_TEXT = [
   '# Goal',
@@ -102,7 +103,10 @@ function walkToExecuting(root, env) {
 }
 
 function setMode(root, delegation) {
-  put(path.join(root, '.maestro', 'session', 'current.json'), JSON.stringify({ delegation, hooks: true }));
+  // D-002: only the trusted owner setting or a chained chat grant counts, so
+  // the fixture records one exactly as the CLI/hook does.
+  if (delegation === 'cli') session.grantChat(root, 'sess-d-routing');
+  else session.disableOwner(root);
 }
 
 function contractFile(root, id, scope) {

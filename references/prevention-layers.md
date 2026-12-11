@@ -182,14 +182,32 @@ pre_tool_use hook.
   which is read as an extraction into the session directory). Run a maestro command with such text as
   its own tool call. Do not rephrase it to slip past the scan: use a read-only command, the
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
-- Hook removal is also refused by the CLI itself (it holds however the command line was
-  spelled): `maestro hooks remove`, `maestro hooks restore` and
-  `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process runs
-  inside an agent session, detected by any non-empty one of the environment markers
+- Owner-terminal commands are also refused by the CLI itself (it holds however the command
+  line was spelled): `maestro -d` (and `maestro -d delegate`) when CLI delegation is not
+  already on, `maestro delegation native`, `maestro hooks remove`, `maestro hooks restore`
+  and `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process
+  runs inside an agent session, detected by any non-empty one of the environment markers
   `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`,
   `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`. The owner runs
   them from their own terminal; `MAESTRO_OWNER_TERMINAL=1` is the owner's escape (logged
-  to `guard.log` as `MAESTRO_OWNER_TERMINAL`), never yours to set.
+  to `guard.log` as `MAESTRO_OWNER_TERMINAL`), never yours to set. The guard also denies
+  (`OWNER_ESCAPE`) a shell command that sets or names `MAESTRO_OWNER_TERMINAL`, and any
+  shell command line that runs `maestro` with `-d`, `--delegate` or `delegation native`
+  unless the whole line is one static maestro invocation. A lone invocation inherits the
+  session markers, so the CLI refuses it itself. Gating the invocation, rather than
+  enumerating the ways to clear a marker, covers `env -u`/`env -i` (also abbreviations
+  and clusters), `NAME=`, `export -n`, `declare +x`/`typeset +x`, `unset` with globs,
+  braces, backslashes, loops or a marker after another operand, `exec -c`, cmd `set`,
+  PowerShell `$env:NAME = …`, `Remove-Item`/`Clear-Item Env:`, `gci env: | … | ri`,
+  `[Environment]::SetEnvironmentVariable(...)`, and wrappers (`bash -c`, `cmd /c`,
+  `Start-Process`). What remains is a script file or an interpreter the agent runs, whose
+  contents the scan cannot see, and `sudo` on Linux and macOS (`env_reset` drops the
+  markers): the honest limits below. The chat grant's conversation binding
+  (`.maestro/session/current.json` `session_id`) is enforced by the hooks, which see the
+  host's payload id (SessionStart resets it; UserPromptSubmit binds it; the guard compares
+  it); `maestro session` and `maestro delegate` run as CLI processes without that id and
+  read the open record, so a concurrent conversation's grant is visible to them until a
+  SessionStart replaces the record.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
@@ -274,8 +292,12 @@ follow `cd` or expand variables or command substitutions: a relative target is r
 against the session directory, so such a command (`D=..; echo x > .maestro/$D/src/a.js`)
 is judged by the spelling it carries. A maestro invocation whose command word itself is
 computed (`$m ho*s remove` with `$m` holding `maestro`) names no maestro word and is not
-caught by the dynamic-invocation rule; the CLI's own `OWNER_TERMINAL_REQUIRED` refusal is
-what stops it removing the hooks. The raw pass and the round-3 rules (dynamic maestro
+caught by the dynamic-invocation rule; `OWNER_TERMINAL_REQUIRED` still stops it removing
+the hooks, because that command does not clear the markers. For `-d` that backstop does
+not hold when the same line clears them: the gate denies a computed word together with a
+marker-clearing form it recognizes (`env -u`, `unset`, `export -n`, `declare +x`,
+`Remove-Item Env:`, `$env:X =`, …), and any other such spelling is a documented limit
+below. The raw pass and the round-3 rules (dynamic maestro
 invocations, the hook entry, git tampering) run for the main agent only; a subagent or
 CLI executor gets the segment pass, which a comment or an escaped quote can still
 desynchronize. Hard links are checked for Write/Edit-class targets and for shell write
@@ -341,10 +363,30 @@ write product code and then make the audit agree with it: spawn the hook entry i
 a forged payload, append a line to `.maestro/audit/changes.jsonl`, or rewrite the content
 snapshot together with the pinned sha256 in `state.json`. The guard denies the visible
 spellings (`HOOK_ENTRY_INVOKED`, `CLI_ONLY_FILE`, `GIT_TAMPER`), but not what an
-interpreter does inside its own process. The owner-terminal rule for hook removal rests on
-environment markers: Claude Code's `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` are known; the
-markers for the other hosts are best effort, and a process that clears its environment is
-judged an owner terminal.
+interpreter does inside its own process. The owner-terminal rule — for hook removal,
+  update, uninstall, mission shelve/resume, `maestro -d` and `maestro delegation native` —
+  rests on environment markers: Claude Code's `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`
+  are known; the markers for the other hosts are best effort. The guard denies any shell
+  command line that runs the REAL `maestro` with `-d`/`--delegate`/`delegation native`
+  unless it is one lone static invocation (the bare command, `npx maestro-skill`, or
+  `node <the skill's>/bin/maestro.js` — a file merely named `maestro` is not the CLI and
+  gets no exemption). It also decodes a PowerShell `-EncodedCommand`/`-enc`/`-e` payload
+  (base64 UTF-16LE) and reads the common evaluator wrappers (`eval`, `source`, `.`,
+  `dash`/`zsh`/`ksh`/`fish`, `iex`/`Invoke-Expression`, `[scriptblock]::Create`,
+  `git -c alias.x='!…'`). That covers the common spellings only. Still judged an owner
+  terminal: a command line that computes a command word or argument when the scan does
+  not recognize its marker-clearing form, a script file the agent starts, a planted shell
+  profile or `.claude/settings*.json` `env` (`NODE_OPTIONS=--require …`), an interpreter
+  (`node -e "delete process.env.CLAUDECODE; …"`), or `sudo` on Linux and macOS
+  (`env_reset`). The same interpreter can write `.maestro/project/delegation.json` or call
+  `lib/commands/session.js` `enableOwner` directly. Every enable or disable through the
+  CLI appends a hash-chained `DELEGATION_ENABLED`/`DELEGATION_DISABLED` event (setter,
+  time, and the setting file's sha256); a setting file without a matching enable is
+  ignored, and `maestro status`/`maestro session` name it as an unrecorded change.
+  `enableOwner` itself writes the event, so an interpreter that calls it makes a visible
+  enable. A chat grant is likewise honoured only with its chained `DELEGATION_GRANTED`
+  event, so a directly forged `owner-chat` record is ignored and named. Recomputing the
+  whole hash chain is still possible with local code (integrity-limits.md).
 
 MCP write verbs outside the guard list get through. An `mcp__*` tool is treated as a write
 only when its name contains a known verb as a substring (write, edit, create, update,
