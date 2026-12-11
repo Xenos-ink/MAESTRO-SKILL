@@ -219,6 +219,11 @@ rule: step 2 of [references/lifecycle.md](references/lifecycle.md).
 | 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md`; the report must exist and be non-empty before archiving (`REPORT_MISSING`) | (written in state reporting) |
 | 20 | Archive the session | Only from reporting: writes and verifies the final archive, then performs reporting → archived (refused `AUDIT_NOT_CLEAN` unless `maestro audit verify` is clean); on `ARCHIVE_FAILED` the mission stays in reporting, so run it again | `maestro archive --reason final` |
 
+When the user asks to fix review findings, step 2 reads the latest
+`.maestro/review/*/FIX-REQUEST.md` (with its `INDEX.md` and `F-NNN.md` files) and folds
+those findings and constraints into the goal and the plan; the folder is input, never
+edited.
+
 To pause: `maestro state transition suspended --reason "..."`; to resume, transition to the
 state `maestro status` shows after "from". Full step rules, gate predicates and known gaps:
 [references/lifecycle.md](references/lifecycle.md); the tables of mission, phase and task

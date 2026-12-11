@@ -221,6 +221,12 @@ PATH (npm's global bin usually is). Running `npm link` inside the folder yoursel
 `.claude/skills/maestro` in the project; for another host, use the folder you installed
 into. This step needs no network and adds no dependencies.
 
+`maestro link` also puts every separately invoked skill in the skill folder next to
+`maestro` in the same host skills folders — today `/maestro-review` — as a directory
+junction on Windows, a directory symlink elsewhere, or a copy where links are refused.
+`maestro unlink` removes only entries MAESTRO made, and `maestro doctor` reports their
+state.
+
 Check it:
 
 ```bash
@@ -401,6 +407,11 @@ describe the work.
 | `maestro -h` | install the project hooks |
 | `maestro -d -h` | both |
 | `maestro -h -d` | the same as `-d -h`; order and repetition do not matter |
+
+For a deep, read-only review, type `/maestro-review`: it proves every finding against
+the code and writes `.maestro/review/<YYYYMMDD-HHMM>/` (`INDEX.md`, one `F-NNN.md` per
+finding, `FIX-REQUEST.md`), then asks you to run `/maestro` to fix the findings through
+the normal gates. `maestro findings check <dir>` validates such a folder.
 
 `-d` belongs to the conversation that gives it: type `/maestro -d` in the agent session (or
 ask the agent for CLI delegation), not only in your own terminal. The agent then runs
