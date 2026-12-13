@@ -1,6 +1,7 @@
 {
   "name": "maestro-skill",
-  "version": "0.8.0",
+  "version": "0.9.0",
+  "license": "MIT",
   "description": "An agent skill and CLI that make the main coding agent an orchestrator and reviewer that plans, delegates every task and accepts work only on evidence.",
   "keywords": [
     "agent-skill",

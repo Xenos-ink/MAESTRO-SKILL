@@ -17,15 +17,10 @@ const delegatesDir = path.join(repoRoot, 'delegates');
 const manifestPath = path.join(delegatesDir, 'UPSTREAM.json');
 const verifyScript = path.join(repoRoot, 'scripts', 'verify-delegates.js');
 
-// Read-only comparison source for the vendoring test (mission §7 P5).
-// Only ever read; the test skips when this machine does not have it.
-const sourceDir = path.join(
-  os.homedir(),
-  '.claude',
-  'skills',
-  'orvex-claude-delegate',
-  'delegates'
-);
+// Read-only comparison source for the vendoring test (mission §7 P5): a
+// directory holding a second hash-verified UPSTREAM.json. Only ever read; the
+// test skips when the variable is unset or the directory does not exist.
+const sourceDir = process.env.MAESTRO_DELEGATES_SOURCE;
 
 // Files authored by this repo inside delegates/, not vendored from upstream.
 const authoredFiles = new Set(['UPSTREAM.json', 'NOTICE.md']);
@@ -59,9 +54,9 @@ test('every file listed in delegates/UPSTREAM.json matches its sha256', () => {
   }
 });
 
-test('the sha256 of every copied file equals the orvex UPSTREAM.json entry for the same path', (t) => {
-  if (!fs.existsSync(path.join(sourceDir, 'UPSTREAM.json'))) {
-    t.skip(`orvex source not present on this machine: ${sourceDir}`);
+test('the sha256 of every copied file equals the source UPSTREAM.json entry for the same path', (t) => {
+  if (!sourceDir || !fs.existsSync(path.join(sourceDir, 'UPSTREAM.json'))) {
+    t.skip(`source manifest not available (set MAESTRO_DELEGATES_SOURCE): ${sourceDir || '(unset)'}`);
     return;
   }
   const source = JSON.parse(
@@ -79,12 +74,12 @@ test('the sha256 of every copied file equals the orvex UPSTREAM.json entry for t
   for (const rel of Object.keys(vendored)) {
     assert.ok(
       Object.hasOwn(source.files, rel),
-      `path is present in the orvex manifest: ${rel}`
+      `path is present in the source manifest: ${rel}`
     );
     assert.strictEqual(
       vendored[rel],
       source.files[rel],
-      `sha256 equals the orvex entry for ${rel}`
+      `sha256 equals the source entry for ${rel}`
     );
   }
 });

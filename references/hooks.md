@@ -40,9 +40,10 @@ Limits per host:
   generated plugin is experimental and does guard and audit only.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
 - Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro`
-  write allow, SessionStart context; the caveats above), Kimi run live (the
-  Kimi finding above), ZCode could not be started on the test machine, and
-  Codex and OpenCode are not installed. The records live in tests/live/.
+  write allow, SessionStart context; the caveats above), ZCode could not be
+  started on the test machine, and Codex and OpenCode are not installed. The
+  Claude Code record lives in tests/live/; the Kimi record was withdrawn with
+  its transcripts (D-003), pending a new 0.9.0 run.
 
 ## What each event does
 

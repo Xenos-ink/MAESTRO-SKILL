@@ -2,7 +2,7 @@
 
 // P25a acceptance tests — `maestro --version`, `maestro version`, `maestro
 // link`, `maestro unlink` and `maestro update [--dry-run]`: installing and
-// updating MAESTRO becomes one command each, following the orvex pattern (the
+// updating MAESTRO becomes one command each, following the npm-link pattern (the
 // global `maestro` is an `npm link` symlink made inside the skill folder, so
 // the command always points at the skill folder). Written test-first: none of
 // these commands exists yet, so every test below fails today — `--version` is
@@ -414,7 +414,7 @@ test('update over a git checkout pulls, links, verifies, refreshes hooks and rep
       );
 
       // The shim runs, and — because npm link points at the skill folder, the
-      // orvex pattern — it reports the NEW version of the clone.
+      // npm-link pattern — it reports the NEW version of the clone.
       const shim = shimPathOf(prefix);
       assert.ok(fs.existsSync(shim), `update must leave the shim at ${shim}`);
       const run = runShim(shim, ['--version'], childEnv);

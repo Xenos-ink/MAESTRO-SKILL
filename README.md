@@ -334,10 +334,10 @@ A failed step stops the run with exit 1 and the last line names the step
   conversation and a new conversation starts as `native`. Type `/maestro -d` in the agent
   session; `maestro session` shows the mode.
 - The agent says it has no Agent (subagent) tool, or cannot delegate at all: another
-  orchestrator is set up in the same project. orvex-claude-delegate adds `"Agent"` to
-  `permissions.deny` in `.claude/settings.json` and installs its own guard. `maestro doctor`
-  prints a `conflict:` line for each. Use one orchestrator per project: remove the orvex
-  hooks and that deny rule there, or work with `-d`.
+  orchestrator is set up in the same project. It can add `"Agent"` to `permissions.deny` in
+  `.claude/settings.json` and install its own guard. `maestro doctor` prints a `conflict:`
+  line for each. Use one orchestrator per project: remove that orchestrator's hooks and
+  deny rule there, or work with `-d`.
 - `maestro phase evidence` or `maestro phase close` refuses `TESTS_CHANGED` after a reviewed
   task (of this or a later phase) added cases to an acceptance test on purpose: re-record the hashes with
   `maestro phase retest <NN> --by owner --note "<why>"`.
@@ -553,8 +553,8 @@ other files appear as the lifecycle runs. It also lists the private `.maestro` f
 npm test
 ```
 
-This runs 244 tests with the built-in Node test runner. Records of the live runs on
-Claude Code and Kimi Code are in [tests/live/](tests/live/).
+This runs 244 tests with the built-in Node test runner. The Claude Code live record is in
+[tests/live/](tests/live/); a new live run on 0.9.0 is to be recorded there later.
 
 ## Verification
 
@@ -577,11 +577,15 @@ Each success criterion of the approved goal, and the test files that prove it.
 
 ## Credits
 
-- Session management follows the approach of [orvex](https://github.com/Xenos-ink/orvex).
 - CLI delegation uses a pinned, hash-verified copy of
-  [delegate-skills](https://github.com/amElnagdy/delegate-skills) (MIT, see
-  [delegates/LICENSE](delegates/LICENSE)).
+  [delegate-skills](https://github.com/amElnagdy/delegate-skills) (MIT, Copyright (c) 2026
+  Ahmed Mohammed / amElnagdy; see [delegates/LICENSE](delegates/LICENSE)).
 - The working rules follow
-  [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
+  [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) by
+  forrestchang (MIT, per its README).
 
 Details: [references/lineage.md](references/lineage.md).
+
+## License
+
+MIT, Copyright (c) 2026 Ali Nasser. See [LICENSE](LICENSE).

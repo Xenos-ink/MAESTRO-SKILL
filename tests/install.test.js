@@ -52,7 +52,7 @@
 // `not-installed`, `broken`, `foreign-contaminated`, `backup-pending`.
 //
 // PER-HOST CONFIG SHAPES (each expectation cites its source; the reference
-// is C:/Users/localadmin/.claude/skills/orvex-claude-delegate):
+// is a host-hook installer checkout, not shipped):
 //
 // claude-code — .claude/settings.json, top-level `hooks` map of grouped
 //   entries {matcher?, hooks: [{type:'command', command, timeout}]}

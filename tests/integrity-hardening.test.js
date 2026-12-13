@@ -1,7 +1,7 @@
 'use strict';
 
 // Track S hardening — regression tests for the red-team findings
-// (.orvex/mission/artifacts/REDTEAM-FINDINGS.md, Track S code bullets: D1,
+// (the build workspace's REDTEAM-FINDINGS.md, not shipped; Track S code bullets: D1,
 // D2, D3, D4, D5, D7/D8/D9, D11 dispatch side, D12, plus the "Track S
 // additions" from the independent audit: H1, H3, M2; the docs-only bullets
 // D6/D10/D20 are deliberately NOT tested here).

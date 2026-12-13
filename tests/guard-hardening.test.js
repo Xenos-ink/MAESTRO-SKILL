@@ -1,7 +1,7 @@
 'use strict';
 
-// P14g — guard hardening regression tests (red-team findings, Track G of
-// .orvex/mission/artifacts/REDTEAM-FINDINGS.md). Written test-first: the
+// P14g — guard hardening regression tests (red-team findings, Track G of the
+// build workspace's REDTEAM-FINDINGS.md, not shipped). Written test-first: the
 // hardening does NOT exist yet, so every Track G test below FAILS on the
 // bypass it reproduces — an allow where the contract requires a deny, or a
 // deny with the wrong code word. The controls test at the end pins the

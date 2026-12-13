@@ -1,6 +1,6 @@
 'use strict';
 
-// -d routing (owner principle, after orvex-claude-delegate):
+// -d routing (owner principle):
 //   With -d (session record delegation "cli") every coding task goes to a CLI
 //   implementer. Native subagents keep the work around it: planning, review
 //   of returned work, web research, evidence gathering, and LIGHT tests

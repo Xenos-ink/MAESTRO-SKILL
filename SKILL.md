@@ -24,7 +24,8 @@ implementer. `-h`: install the project hooks.
 **No `-d`, no CLI.** Without `-d` every task, at every tier, runs on your host's native
 subagents (the Task or Agent tool) and nothing else. Never launch an engine CLI (claude,
 codex, kimi, opencode, zcode), a delegate relay, or another delegation skill (for example
-orvex-claude-delegate), directly or through a shell, `npx` or a script. Only the owner
+another skill's relay or dispatch script), directly or through a shell, `npx` or a
+script. Only the owner
 turns CLI delegation on: by invoking `/maestro -d` in the chat (the prompt hook records
 the grant for that conversation) or by running `maestro -d` in their own terminal (a
 persistent project setting). Never add `-d` on your own: the agent's `maestro -d` is
@@ -276,7 +277,7 @@ not change (`PLAN_CHANGED_AFTER_FREEZE`). Details: [references/phases.md](refere
 | specialized | planning, architecture analysis, review of returned work, security review, test design, light tests | specialized native subagent; with `-d` its scope may list test files only |
 | heavy | coding: features, refactoring, bug fixing, heavy tests | native subagent without `-d`; with `-d` a CLI implementer, always |
 
-With `-d` the split is fixed, after orvex-claude-delegate: every coding task goes to a CLI
+With `-d` the split is fixed: every coding task goes to a CLI
 implementer, and subagents keep the work around it (planning, reviewing what an implementer
 returned, web research, evidence gathering, and light tests you direct). A heavy test suite
 is coding: CLI. `maestro delegate` refuses a light or specialized contract that would write
@@ -439,4 +440,4 @@ yourself. Host table and limits: [references/hooks.md](references/hooks.md).
 - [references/integrity-limits.md](references/integrity-limits.md): what the integrity checks verify and cannot prove
 - [references/karpathy.md](references/karpathy.md): the four principles
 - [references/cli.md](references/cli.md): every command, flag, exit code and code word
-- [references/lineage.md](references/lineage.md): orvex, delegate-skills, pins and license
+- [references/lineage.md](references/lineage.md): delegate-skills, Karpathy guidelines, pins and license

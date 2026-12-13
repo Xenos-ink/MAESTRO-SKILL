@@ -1,8 +1,8 @@
 'use strict';
 
-// P17ga — guard hardening round 2, regression tests (Track G2 of
-// .orvex/mission/artifacts/HARDENING2-PLAN.md, payloads from
-// .orvex/mission/artifacts/REDTEAM2-FINDINGS.md). Written test-first: the
+// P17ga — guard hardening round 2, regression tests (Track G2 of the build
+// workspace's HARDENING2-PLAN.md, payloads from its REDTEAM2-FINDINGS.md, not
+// shipped). Written test-first: the
 // hardening does NOT exist yet, so every payload below FAILS on the bypass it
 // reproduces — an ALLOW where the contract requires a deny. Pinned cases and
 // the controls test pin the behaviour that must survive the fix. Nothing may

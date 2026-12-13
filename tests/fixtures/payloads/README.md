@@ -21,7 +21,7 @@ root; the test rewrites `cwd` to the temp project and rewrites each relative
 absolute paths). JSON cannot carry comments, so every fixture's provenance is
 recorded here instead.
 
-Reference files cited (orvex-claude-delegate checkout):
+Reference files cited (a host-hook reference checkout, not shipped):
 
 - `hooks/core/lib/emit.js` — per-host deny/allow output contracts.
 - `hooks/adapters/<host>/README.md` — matchers (tool names), deny channels.
@@ -31,7 +31,7 @@ Per host:
 
 - **claude-code/** — snake_case payload (`hook_event_name`, `session_id`,
   `cwd`, `tool_name`, `tool_input`) — VERIFIED (`references/host-hooks.md`
-  §2b/§2c; `hooks/core/orvex-hook.js` reads `payload.tool_name`,
+  §2b/§2c; its hook entry reads `payload.tool_name`,
   `payload.tool_input.file_path|command`). Tool names `Write`/`Bash` —
   VERIFIED (adapter README matcher). `agent_id` marks subagent context —
   VERIFIED (`references/host-hooks.md:68-71,163-166`).

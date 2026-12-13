@@ -39,9 +39,9 @@
 //               --dry-run` — the same source of truth, deterministic, and
 //               explicitly allowed by the phase contract.
 //   README      Every success-criteria row of the approved GOAL.md — the 12
-//               rows pinned in GOAL_SUCCESS_ROWS below, because .orvex/ (the
-//               build workspace that held GOAL.md) is not shipped in a clean
-//               clone — appears in a README.md section (heading or body) that
+//               rows pinned in GOAL_SUCCESS_ROWS below, because the build
+//               workspace that held GOAL.md is not shipped in a clean clone —
+//               appears in a README.md section (heading or body) that
 //               also names at least one test file that exists under tests/
 //               (written <name>.test.js or tests/<name>.test.js). A single
 //               mapping table covering all rows satisfies this.
@@ -104,8 +104,8 @@ function readRepoFile(rel) {
 
 // The success-criteria rows of the approved GOAL.md (first column of the table
 // under the "معايير النجاح" heading). Pinned here as a constant because GOAL.md
-// lives under .orvex/, a build-workspace folder that is not shipped in a clean
-// clone; the test must be self-contained and never read .orvex/.
+// lives in the build workspace, a folder that is not shipped in a clean
+// clone; the test must be self-contained and never read it.
 const GOAL_SUCCESS_ROWS = [
   'Flags',
   'Wizard',

@@ -237,7 +237,7 @@ maestro uninstall --yes       # no question (needed when there is no terminal)
 - الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
 - الأمر `maestro` يفشل برسالة `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME\.agents\skills\maestro\bin\maestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
 - الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: العلم `-d` يخص المحادثة، وكل محادثة جديدة تبدأ بالوضع `native`. اكتب `/maestro -d` داخل جلسة الوكيل، والأمر `maestro session` يعرض الوضع الحالي.
-- الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. فـ orvex-claude-delegate يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات orvex وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
+- الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. قد يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات ذلك المنسّق وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
 - الأمر `maestro phase evidence` أو `maestro phase close` يرفض بـ `TESTS_CHANGED` بعد أن أضافت مهمة مُراجَعة (من المرحلة نفسها أو من مرحلة لاحقة) حالات إلى اختبار قبول عن قصد: سجّل البصمات من جديد بالأمر `maestro phase retest <NN> --by owner --note "<السبب>"`.
 - الأمر `maestro audit verify` يعرض ملفات كتبها تشغيل CLI قديم ولم يسجّلها (تشغيل انتهى بـ timeout قبل الإصدار 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner --note "<السبب>"`. معرّف التشغيل موجود في `.maestro/evidence/<NN>/<task>/run*/dispatch.json`. وبدون `--run` تُسجَّل الملفات باسمك. التسجيل يغطي محتواها الحالي فقط، فأي تعديل لاحق يظهر من جديد.
 - مهمة لا يمكن قبولها لأن عقدها نفسه خاطئ (مثلًا أمر تحقق مكتوب بعلامات تنصيص مفردة كما في bash، وهي لا يفهمها cmd.exe على Windows): `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<السبب>"`. يحافظ على معرّف المهمة والمنفّذ والنطاق (يمكنه تضييقه فقط)، ويحتفظ بالعقد القديم، ويمسح نتائج المراجعة حتى تُعاد. والعقود الجديدة التي فيها أوامر تحقق بعلامات مفردة تُرفض على Windows عند `task add`.
@@ -385,7 +385,7 @@ MAESTRO-SKILL/
 npm test
 ```
 
-يشغّل هذا الأمر ٢٤٤ اختبارًا بأداة الاختبار المدمجة في Node. وسجلات التشغيل الحي على Claude Code و Kimi Code موجودة في [tests/live/](tests/live/).
+يشغّل هذا الأمر ٢٤٤ اختبارًا بأداة الاختبار المدمجة في Node. وسجل التشغيل الحي على Claude Code موجود في [tests/live/](tests/live/)؛ وسيُسجَّل تشغيل حي جديد على 0.9.0 هناك لاحقًا.
 
 ## التحقق
 
@@ -408,8 +408,11 @@ npm test
 
 ## الشكر والمصادر
 
-- إدارة الجلسات تتبع نهج [orvex](https://github.com/Xenos-ink/orvex).
-- التفويض عبر سطر الأوامر يستخدم نسخة مثبتة ومتحققًا من بصماتها من [delegate-skills](https://github.com/amElnagdy/delegate-skills) (رخصة MIT، انظر [delegates/LICENSE](delegates/LICENSE)).
-- قواعد العمل تتبع [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
+- التفويض عبر سطر الأوامر يستخدم نسخة مثبتة ومتحققًا من بصماتها من [delegate-skills](https://github.com/amElnagdy/delegate-skills) (رخصة MIT، حقوق النشر (c) 2026 Ahmed Mohammed / amElnagdy؛ انظر [delegates/LICENSE](delegates/LICENSE)).
+- قواعد العمل تتبع [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) لـ forrestchang (رخصة MIT، بحسب README الخاص بها).
 
 التفاصيل في [references/lineage.md](references/lineage.md).
+
+## الترخيص
+
+رخصة MIT، حقوق النشر (c) 2026 Ali Nasser. انظر [LICENSE](LICENSE).

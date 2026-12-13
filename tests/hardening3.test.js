@@ -1,8 +1,8 @@
 'use strict';
 
-// P19a — hardening round 3, regression tests (every decision of
-// .orvex/mission/artifacts/HARDENING3-PLAN.md, reproducing the red team's
-// pass-3 attacks R1-R8 from .orvex/mission/artifacts/REDTEAM3-REPORT.md).
+// P19a — hardening round 3, regression tests (every decision of the build
+// workspace's HARDENING3-PLAN.md, reproducing the red team's pass-3 attacks
+// R1-R8 from its REDTEAM3-REPORT.md, not shipped).
 // Written test-first: the hardening does NOT exist yet, so every test below
 // fails today exactly because the attack SUCCEEDS today — an exit 0 where a
 // gate refusal is required, an ALLOW where the contract requires a deny, a

@@ -29,10 +29,9 @@ Verification commands, Atomic tasks, Evidence. The status is kept by the CLI in
 `.maestro/project/phases.json`, never in the markdown; checked boxes mean nothing to a gate.
 
 Every phase also has a `## Goal criteria` section citing at least one `SC-NN` id from
-GOAL.md, and every GOAL.md criterion is cited by at least one phase (a manual criterion may
-instead be covered by the final audit). `maestro goal check` refuses `GOAL_UNTRACED` when a
-criterion is cited by no phase, or when a non-accepted phase cites an unknown id or has no
-such section.
+GOAL.md, and every GOAL.md criterion is cited by at least one phase. `maestro goal check`
+refuses `GOAL_UNTRACED` when a criterion is cited by no phase, or when a non-accepted
+phase cites an unknown id or has no such section.
 
 Register every phase during planning, before the freeze:
 `maestro phase new NN --file <draft>`. After `maestro plan freeze` it is refused with
@@ -110,5 +109,5 @@ The tests are product files, so an executor writes them, never you. Plan it this
    acceptance tests themselves are product files, so their audit lines must come from the
    executor that wrote them.
 
-This is stricter than orvex: a closed checklist proves nothing, and neither does a log you
-wrote; only the verification the CLI re-ran does.
+A closed checklist proves nothing, and neither does a log you wrote; only the verification
+the CLI re-ran does.

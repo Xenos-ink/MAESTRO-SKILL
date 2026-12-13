@@ -1,10 +1,11 @@
 # Karpathy practices
 
-Four principles to reduce the common mistakes of coding agents, taken from the
-andrej-karpathy-skills guidelines (repository `multica-ai/andrej-karpathy-skills`; the
-locally installed plugin is `karpathy-skills`, skill `karpathy-guidelines`). Credit to
-their authors; MAESTRO restates them and applies them in two places: your own planning,
-and every delegation brief.
+Four principles to reduce the common mistakes of coding agents, taken from
+[andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) by
+forrestchang (MIT, per its README; the repository has no LICENSE file). The locally
+installed plugin is `karpathy-skills`, skill `karpathy-guidelines`. Credit to their
+authors; MAESTRO restates them and applies them in two places: your own planning, and
+every delegation brief.
 
 ## 1. Think before coding
 

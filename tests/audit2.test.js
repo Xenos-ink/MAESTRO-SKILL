@@ -1,7 +1,7 @@
 'use strict';
 
-// P21a — final re-audit regression tests (the five findings F1–F5 of
-// .orvex/mission/artifacts/AUDIT2-FINDINGS.md). Written test-first: the fixes
+// P21a — final re-audit regression tests (the five findings F1–F5 of the
+// build workspace's AUDIT2-FINDINGS.md, not shipped). Written test-first: the fixes
 // do NOT exist yet, so the core assertions below FAIL today exactly because
 // the finding still holds — an ALLOW where the contract requires a deny, a
 // wrong code word from a mis-resolved root, an exit 0 where a refusal is

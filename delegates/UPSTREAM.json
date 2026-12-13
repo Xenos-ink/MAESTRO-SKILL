@@ -2,7 +2,7 @@
   "repo": "https://github.com/amElnagdy/delegate-skills",
   "tag": "v0.5.0",
   "commit": "3aa72d681a79e2a9d09bd9a316353003ae1cb4a7",
-  "vendored_from": "orvex-claude-delegate vendored copy (hash-verified)",
+  "vendored_from": "hash-verified copy of the pinned upstream commit",
   "files": {
     "LICENSE": "dffe5f1e6f7e1c2ecc0eb684e452c941fe6b71f142196af0d7f1d57604048e64",
     "UPSTREAM-README.md": "cc64242be0d2e732b05136cd1aab807279481882a4e2e585f96fc0f6953c4638",

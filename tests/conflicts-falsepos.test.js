@@ -16,8 +16,8 @@
 //      {subagentDenied: [file...], foreignHooks: [file...]} — `Agent` or
 //      `Task` (or Agent(...)/Task(...)) in permissions.deny of
 //      <root>/.claude/settings.json, settings.local.json or
-//      <home>/.claude/settings.json; and hook commands of another
-//      orchestrator (orvex-hook.js) in the project's settings.
+//      <home>/.claude/settings.json; and a PreToolUse hook in the project's
+//      settings that is not MAESTRO's and whose matcher covers Agent/Task.
 //      `maestro doctor` prints a `conflict:` line for each, and session
 //      start adds a WARNING line naming the file.
 
@@ -81,7 +81,7 @@ test('3. a denied Agent tool and another orchestrator\'s hooks are reported', ()
       path.join(root, '.claude', 'settings.json'),
       JSON.stringify({
         permissions: { deny: ['Agent'] },
-        hooks: { PreToolUse: [{ matcher: 'Agent|Task', hooks: [{ type: 'command', command: 'node "C:/x/orvex-claude-delegate/hooks/core/orvex-hook.js" --host claude-code' }] }] },
+        hooks: { PreToolUse: [{ matcher: 'Agent|Task', hooks: [{ type: 'command', command: 'node "C:/x/other-orchestrator/hooks/guard.js" --host claude-code' }] }] },
       }),
     );
     const { check } = require('../lib/core/conflicts.js');
@@ -93,7 +93,7 @@ test('3. a denied Agent tool and another orchestrator\'s hooks are reported', ()
     const doc = runCli(['doctor'], { cwd: root, env });
     assert.strictEqual(doc.status, 0, doc.stderr);
     assert.match(doc.stdout, /conflict: .*Agent.*permissions\.deny/);
-    assert.match(doc.stdout, /conflict: .*orvex/i);
+    assert.match(doc.stdout, /conflict: .*another orchestrator/i);
 
     const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'session_start'], {
       cwd: root,
@@ -107,5 +107,36 @@ test('3. a denied Agent tool and another orchestrator\'s hooks are reported', ()
     const clean = setup(env);
     const none = check(clean, path.join(clean, 'no-home'));
     assert.deepStrictEqual(none, { subagentDenied: [], foreignHooks: [] });
+  });
+});
+
+test('4. only a foreign PreToolUse hook covering Agent/Task is reported', () => {
+  withHome((home, env) => {
+    const { check } = require('../lib/core/conflicts.js');
+    const writeSettings = (root, matcher, command) => {
+      fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, '.claude', 'settings.json'),
+        JSON.stringify({ hooks: { PreToolUse: [{ matcher, hooks: [{ type: 'command', command }] }] } }),
+      );
+    };
+    const found = (root) => check(root, path.join(root, 'no-home'));
+
+    const bashOnly = setup(env);
+    writeSettings(bashOnly, 'Bash', 'node "C:/x/other-orchestrator/hooks/guard.js" --host claude-code');
+    assert.deepStrictEqual(found(bashOnly).foreignHooks, [], 'a hook that cannot cover Agent/Task is not a conflict');
+
+    const agentHook = setup(env);
+    writeSettings(agentHook, 'Agent', 'node "C:/x/any-guard.js" --host claude-code');
+    assert.deepStrictEqual(found(agentHook).foreignHooks, [path.join(agentHook, '.claude', 'settings.json')]);
+
+    const wildcard = setup(env);
+    writeSettings(wildcard, '*', 'node "C:/x/any-guard.js" --host claude-code');
+    assert.strictEqual(found(wildcard).foreignHooks.length, 1, 'a "*" matcher covers Agent/Task');
+
+    const own = setup(env);
+    const install = runCli(['hooks', 'install', '--host', 'claude-code'], { cwd: own, env });
+    assert.strictEqual(install.status, 0, install.stderr);
+    assert.deepStrictEqual(found(own), { subagentDenied: [], foreignHooks: [] }, "MAESTRO's own hook is not a conflict");
   });
 });

@@ -201,7 +201,7 @@ Gate refusals (exit 3):
 | `NO_TASKS` | phase evidence, phase close | evidence: the phase has no accepted task (nothing recorded, the phase stays in_progress); close: the phase has no task; it closes only with at least one accepted task |
 | `TASK_EXISTS` | task add | task id already registered |
 | `TASK_ID_CONFLICT` | task add | the task id differs only in case from a registered one (they would share one evidence folder) |
-| `LOCK_TIMEOUT` | every stateful command | waited more than 10 s for the project lock `.maestro/project/.lock` (another command holds it, or it cannot be created); retry, or delete the file if no maestro command is running |
+| `LOCK_TIMEOUT` | every stateful command | waited more than 10 s for the project lock `.maestro/project/.lock`, held by another command; retry, or delete the file if no maestro command is running. A lock file the filesystem refuses to create fails at once with `EPERM`/`EACCES`, not after the timeout |
 | `CONTRACT_INVALID` | contract check, task add, task recontract, delegate | a field is missing or wrong (named), an extra key, or the file differs from the registered contract |
 | `FINDING_INVALID` | findings check | an `F-NNN.md` misses one of the ten `## <section>` headings (named), its `## Severity` is outside `critical`/`high`/`medium`/`low`, `## Where (file:line)` has no `path:line`, its name is not spelled `F-NNN.md`, its first `# ` heading does not start with its id, or it is not a regular file |
 | `FINDINGS_INDEX_MISMATCH` | findings check | an `INDEX.md` table row has no `F-NNN.md`, an `F-NNN.md` has no row, a row is duplicated, or a row's severity differs from the file (`## Coverage` is not parsed); `INDEX.md` missing or not a regular file |

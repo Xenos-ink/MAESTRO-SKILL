@@ -13,7 +13,7 @@ Source: `lib/delegation/tiers.js` (routing and the plan gate), `lib/delegation/d
 
 ## With `-d`: coding goes to a CLI, everything around it to subagents
 
-The principle comes from orvex-claude-delegate and delegate-skills: the main agent
+The principle comes from delegate-skills: the main agent
 orchestrates, CLI implementers write the code, and native subagents do the work around
 it. Under `-d`:
 

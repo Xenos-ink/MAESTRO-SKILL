@@ -1,8 +1,8 @@
 'use strict';
 
 // Track S2 hardening (round 2) — regression tests, written test-first
-// (.orvex/mission/artifacts/HARDENING2-PLAN.md, Track S2 bullets; the attacks
-// are the red team's second pass, .orvex/mission/artifacts/REDTEAM2-FINDINGS.md
+// (the build workspace's HARDENING2-PLAN.md, Track S2 bullets; the attacks
+// are the red team's second pass, its REDTEAM2-FINDINGS.md, not shipped,
 // N1, N2, N4, N11, N13, N14 and the N12 "delegate does not print the override"
 // gap). Docs-only parts of the round (references/*.md rewrites) are NOT tested
 // here. Round 1 lives in tests/integrity-hardening.test.js (Track S / Track G).

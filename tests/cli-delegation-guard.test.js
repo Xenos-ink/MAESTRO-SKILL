@@ -18,7 +18,7 @@
 //     - the same engine through Start-Process / start;
 //     - node / bun / deno running a delegate script: a path containing
 //       `<name>-delegate/scripts/` (the vendored relays, other delegate
-//       skills such as orvex-claude-delegate), or a file named relay.mjs or
+//       skills), or a file named relay.mjs or
 //       dispatch.mjs;
 //     - any of the above inside sh/bash -c, powershell -Command, cmd /c.
 //   With delegation "cli" these commands are not denied by this rule.
@@ -68,7 +68,7 @@ const DENIED = [
   ['Bash', 'pnpm dlx opencode-ai run "task"'],
   ['PowerShell', 'Start-Process codex -ArgumentList "exec task"'],
   ['Bash', 'node delegates/skills/codex-delegate/scripts/relay.mjs --brief b.md --cd .'],
-  ['Bash', 'node ~/.claude/skills/orvex-claude-delegate/scripts/delegation/dispatch.mjs --role x --implementer kimi'],
+  ['Bash', 'node ~/.claude/skills/other-delegate/scripts/delegation/dispatch.mjs --role x --implementer kimi'],
   ['PowerShell', 'node $HOME\\.agents\\skills\\kimi-delegate\\scripts\\relay.mjs --brief b.md'],
   ['Bash', 'node ./relay.mjs --brief b.md'],
   ['Bash', 'cd src && codex exec "task"'],

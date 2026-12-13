@@ -5,6 +5,84 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-13
+
+The guard, the state store, the planning doctrine and CLI delegation are hardened, the two
+review and test skills ship, and MAESTRO is MIT licensed.
+
+### Added
+
+- `maestro goal check <file>` validates a GOAL.md (the eight sections and `SC-NN`
+  criteria) and refuses `GOAL_INVALID`; `goal_defined` and `plan submit` are hard
+  gates. Every phase carries a `## Goal criteria` section citing at least one `SC-NN`,
+  the plan index lists the ids, and an accepted phase's citations always count
+  (`GOAL_UNTRACED` otherwise).
+- `maestro delegation native` turns CLI delegation off from the owner's terminal.
+  `maestro -d` records a persistent setting in `.maestro/project/delegation.json` whose
+  sha256 is chained into a `DELEGATION_ENABLED` event; `/maestro -d` in the chat grants
+  it for that conversation only, bound to its session id by a chained
+  `DELEGATION_GRANTED` event. The agent's own `-d` and `delegation native` are refused
+  `OWNER_TERMINAL_REQUIRED`.
+- The `/maestro-review` skill: a read-only deep review of the owner's categories, written
+  to `.maestro/review/<YYYYMMDD-HHMM>/` (INDEX.md with coverage, F-NNN.md findings,
+  FIX-REQUEST.md), with secrets and personal data redacted. `maestro findings check <dir>`
+  validates the folder.
+- The `/maestro-test` skill: exhaustive discovery of every testable point into
+  `.maestro/test/<YYYYMMDD-HHMM>/` (TEST-PLAN.md, AUTOMATED.md, UI.md, MANUAL.md,
+  REPORT.md); expected results come from intended behaviour, never from current output.
+  `maestro testplan check <file>` validates the plan.
+- `maestro link`, `unlink` and `doctor` also link every `skills/*/SKILL.md` next to
+  maestro in the host's skills folder, keeping every user-added or user-changed file.
+- MIT `LICENSE` (Copyright (c) 2026 Ali Nasser); `package.json` declares
+  `"license": "MIT"`, and both READMEs have a license section.
+
+### Changed
+
+- The guard's shell parser is harder to bypass: `${...}` is read inside the expression, a
+  quote desync fails closed, `<%ae>` and `<a@b>` are not redirects, and a
+  backtick-newline is read both as a PowerShell continuation and as a bash substitution.
+  The documented false denials are gone, and the honest limits stay in
+  references/prevention-layers.md.
+- The guard reads deleters and downloaders (`rd`/`rmdir`, `unlink`, `shred`,
+  `Clear-Content`, `curl`, `wget`, `iwr`/`irm`) and detects hook removal with a read-only
+  exemption.
+- State writes take an exclusive project lock (`.maestro/project/.lock`, 10 s
+  `LOCK_TIMEOUT`, stale recovery by pid and age, re-entrant); a lock file the folder
+  refuses to create fails at once with `EPERM`/`EACCES`.
+- `state.json` is committed by one rename, plan approve/freeze/revise write one transition
+  patch, `phases.json` saves are staged and locked, and `history.recover` logs a rollback
+  or rollforward as `RECOVERED`; an interrupted `phase start` or `phase close` resumes
+  through every gate.
+- Briefs carry "Why this task exists" (the phase objective, `SC-NN` ids and the GOAL.md
+  path) and a fixed "Report format"; a rework brief cites this round's review, failed
+  verify log and diff. New BRIEF.md and REVIEW-BRIEF.md templates; the heavy label reads
+  "cheapest able".
+- The conflict check is generic: a foreign `PreToolUse` hook covering Agent or Task is
+  reported with neutral wording, and MAESTRO's own hook is not.
+- `npm test` runs every `tests/acceptance/*.test.js` file after the top-level tests.
+- The planning doctrine captures intent first (the literal ask, the underlying need, and a
+  choice to ask now, open QUESTIONS.md, or decide), replies in the user's language while
+  headings, markers, keys and code words stay English, and limits a phase to one to five
+  tasks ordered by risk with a `Depends on` line; the FINAL-REPORT order and the CONTRACT
+  example are corrected.
+- The Credits sections credit delegate-skills and the Karpathy guidelines with their
+  licenses, and the entry that named another orchestrator was removed.
+
+### Fixed
+
+- A1-03: resuming from `suspended` is checked against the hash chain, so an edited
+  `previous_state` is refused `TAMPER_DETECTED`.
+- A1-06: admin-share UNC spellings of CLI-only files are classified by their drive form.
+- A1-11: a task id that differs only in case is refused `TASK_ID_CONFLICT` before any
+  write.
+- Rework status and evidence are saved in one commit, and stale evidence is not cited
+  after a recontract.
+
+### Removed
+
+- The live records of the withdrawn Kimi run and its raw transcript files; a new live run
+  is to be recorded on 0.9.0.
+
 ## [0.8.0] - 2026-12-02
 
 The owner sometimes stops a mission in the middle to work on something else in the same
@@ -215,14 +293,15 @@ Field fixes: a MAESTRO session could not delegate from the first try.
 
 - `maestro doctor` and the session-start context report setups that block
   delegation: the Agent tool listed in `permissions.deny` of a Claude Code
-  settings file (orvex-claude-delegate adds it, so no native subagent can
-  run), and another orchestrator's hooks (orvex) in the same project.
+  settings file (another orchestrator can add it, so no native subagent can
+  run), and another orchestrator's hooks in the same project.
   `doctor --json` carries them under `conflicts`.
 
 ## [0.4.0] - 2026-11-24
 
 With `-d`, coding goes only to a CLI implementer; subagents keep the work
-around it. The principle follows orvex-claude-delegate and delegate-skills.
+around it. The principle follows delegate-skills
+(https://github.com/amElnagdy/delegate-skills).
 
 ### Changed
 
