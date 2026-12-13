@@ -222,10 +222,11 @@ PATH (npm's global bin usually is). Running `npm link` inside the folder yoursel
 into. This step needs no network and adds no dependencies.
 
 `maestro link` also puts every separately invoked skill in the skill folder next to
-`maestro` in the same host skills folders — today `/maestro-review` — as a directory
-junction on Windows, a directory symlink elsewhere, or a copy where links are refused.
-`maestro unlink` removes only entries MAESTRO made, and `maestro doctor` reports their
-state.
+`maestro` in the same host skills folders — `/maestro-review` and `/maestro-test` — as a
+directory junction on Windows, a directory symlink elsewhere, or a copy where links are
+refused. `maestro unlink` removes only entries MAESTRO made, and `maestro doctor` reports
+their state. A copy records what was copied, so an update refreshes an untouched copy, and
+`maestro unlink` keeps any file you added or changed inside it and reports what it kept.
 
 Check it:
 
@@ -412,6 +413,16 @@ For a deep, read-only review, type `/maestro-review`: it proves every finding ag
 the code and writes `.maestro/review/<YYYYMMDD-HHMM>/` (`INDEX.md`, one `F-NNN.md` per
 finding, `FIX-REQUEST.md`), then asks you to run `/maestro` to fix the findings through
 the normal gates. `maestro findings check <dir>` validates such a folder.
+
+For exhaustive testing, type `/maestro-test`: it maps the code, gives every testable
+point an `S-NNN` id and one category (`Automated`, `UI`, `Manual`), writes the missing
+automated tests through the same gated, delegated and independently reviewed lifecycle,
+runs the Automated and UI scenarios, and writes `.maestro/test/<YYYYMMDD-HHMM>/`
+(`TEST-PLAN.md`, `AUTOMATED.md`, `UI.md`, `MANUAL.md`, `REPORT.md`). Every scenario
+carries one exact expected result taken from the intended behaviour. `maestro testplan
+check .maestro/test/<stamp>/TEST-PLAN.md` validates the plan and refuses
+`TESTPLAN_INVALID` for a missing field, a category outside the three, or a vague
+expected result ("works", "ok", "passes").
 
 `-d` belongs to the conversation that gives it: type `/maestro -d` in the agent session (or
 ask the agent for CLI delegation), not only in your own terminal. The agent then runs
