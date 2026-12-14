@@ -126,8 +126,8 @@ const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
 
-const HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'opencode'];
-const JSON_HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode']; // opencode has no foreign-entry config
+const HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'opencode', 'antigravity'];
+const JSON_HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'antigravity']; // opencode has no foreign-entry config
 
 // Native container event names per host (mission §6.7 rows; adapter READMEs).
 const EVENTS = {
@@ -135,6 +135,7 @@ const EVENTS = {
   codex: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
   'kimi-code': ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
   zcode: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop'],
+  antigravity: ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'],
 };
 
 // Normalized (snake_case) names carried by `--event <normalized>` in every
@@ -143,6 +144,7 @@ const EVENTS = {
 const NORMALIZED_EVENT = {
   SessionStart: 'session_start',
   UserPromptSubmit: 'user_prompt_submit',
+  PreInvocation: 'user_prompt_submit',
   PreToolUse: 'pre_tool_use',
   PostToolUse: 'post_tool_use',
   PostToolUseFailure: 'post_tool_use_failure',
@@ -169,6 +171,8 @@ const targetPath = (host, proj) => {
       return path.join(proj, '.zcode', 'config.json');
     case 'opencode':
       return path.join(proj, '.opencode', 'plugins', 'maestro.js');
+    case 'antigravity':
+      return path.join(proj, '.agents', 'hooks.json');
     default:
       throw new Error(`unknown host ${host}`);
   }
@@ -215,6 +219,12 @@ function seedConfig(proj, host) {
   } else if (host === 'kimi-code') {
     content = '# kimi project settings\ntheme = "dark"\n\n[[hooks]]\nevent = "SessionStart"\n'
       + `command = 'node ${FOREIGN_JS} --boot'\ntimeout = 9\n`;
+  } else if (host === 'antigravity') {
+    content = `${JSON.stringify(
+      { 'foreign-hook': { SessionStart: [{ type: 'command', command: FOREIGN_CMD, timeout: 9 }] } },
+      null,
+      2,
+    )}\n`;
   } else {
     throw new Error(`seedConfig: no foreign seed for ${host}`);
   }
@@ -268,6 +278,7 @@ function containerOf(doc, host) {
   if (host === 'claude-code') return doc.hooks || {};
   if (host === 'codex') return doc; // root-level event map (install.js:226,244-246)
   if (host === 'zcode') return (doc.hooks && doc.hooks.events) || {};
+  if (host === 'antigravity') return doc.maestro || {};
   throw new Error(`containerOf: no JSON container mapping for ${host}`);
 }
 
@@ -666,12 +677,13 @@ test('doctor never writes (mtime and bytes unchanged) and reports each state', (
       assert.ok(!states[entry.host], `each host appears exactly once (${entry.host})`);
       states[entry.host] = entry.state;
     }
-    assert.deepStrictEqual(Object.keys(states).sort(), [...HOSTS].sort(), 'doctor covers exactly the five hosts');
+    assert.deepStrictEqual(Object.keys(states).sort(), [...HOSTS].sort(), 'doctor covers all supported hosts');
     assert.strictEqual(states['claude-code'], 'foreign-contaminated');
     assert.strictEqual(states['kimi-code'], 'installed');
     assert.strictEqual(states.zcode, 'backup-pending');
     assert.strictEqual(states.codex, 'not-installed');
     assert.strictEqual(states.opencode, 'not-installed');
+    assert.strictEqual(states.antigravity, 'not-installed');
 
     assert.strictEqual(runCli(['doctor'], { cwd: proj, env }).status, 0, 'plain doctor exits 0');
     assert.deepStrictEqual(snapshotDir(proj), before, 'doctor must not write anything');

@@ -34,6 +34,9 @@ function deny(host, reason) {
   if (host === 'claude-code') {
     return { code: 0, stdout: json({ decision: 'block', reason }), stderr: '' };
   }
+  if (host === 'antigravity') {
+    return { code: 0, stdout: json({ decision: 'deny', reason }), stderr: '' };
+  }
   if (host === 'codex') {
     return {
       code: 0,
@@ -54,6 +57,9 @@ function context(host, event, text) {
   if (host === 'claude-code' || host === 'codex') {
     const hookEventName = HOOK_EVENT_NAMES[event] || event;
     return { code: 0, stdout: json({ hookSpecificOutput: { hookEventName, additionalContext: text } }), stderr: '' };
+  }
+  if (host === 'antigravity') {
+    return { code: 0, stdout: json({ injectSteps: [{ systemMessage: { systemMessage: text } }] }), stderr: '' };
   }
   if (host === 'zcode') return { code: 0, stdout: json({ additionalContext: text }), stderr: '' };
   return { code: 0, stdout: `${text}\n`, stderr: '' };

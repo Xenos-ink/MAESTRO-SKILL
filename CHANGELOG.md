@@ -67,6 +67,9 @@ review and test skills ship, and MAESTRO is MIT licensed.
   example are corrected.
 - The Credits sections credit delegate-skills and the Karpathy guidelines with their
   licenses, and the entry that named another orchestrator was removed.
+- The 0.8.1 Antigravity hooks adapter and owner-only command guard are included; its
+  conversation-bound delegation record and prompt-set mode are replaced by the owner setting
+  and the chained chat grant.
 
 ### Fixed
 
@@ -77,11 +80,44 @@ review and test skills ship, and MAESTRO is MIT licensed.
   write.
 - Rework status and evidence are saved in one commit, and stale evidence is not cited
   after a recontract.
+- The owner-only commands are refused inside a Kimi Code session: Kimi Code 2.10.0 exports
+  `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child, and the
+  CLI reads them as session markers.
+- The guard refuses the owner-only delegation switches itself on the hosts whose session
+  markers are not verified (antigravity, codex, zcode); claude-code, kimi-code and opencode
+  are verified and keep the CLI's own refusal.
+- A bare `maestro` run no longer drops the chat grant of the conversation.
 
 ### Removed
 
 - The live records of the withdrawn Kimi run and its raw transcript files; a new live run
   is to be recorded on 0.9.0.
+
+## [0.8.1] - 2026-12-09
+
+### Added
+
+- Antigravity hooks adapter (`maestro hooks install --host antigravity`,
+  `.agents/hooks.json`): session start, PreInvocation (mode reminder),
+  PreToolUse guard, PostToolUse audit, Stop checkpoint; camelCase payloads
+  normalized (pull request #4 by MeoDaking).
+
+### Fixed
+
+- The delegation mode is tied to the conversation that set it. `maestro [-d]`
+  records the host's conversation id with the mode (`delegation_session`);
+  the guard, `maestro delegate`, the prompt reminder and session start count
+  `cli` only for that conversation. Before, the record was one per project
+  folder: a resumed or parallel conversation could show another one's `-d`.
+- A prompt that starts with `/maestro` sets the mode at once from the user's
+  words (`-d`: cli, none: native) instead of waiting for the agent to run
+  `maestro`.
+- `maestro mission shelve` reset the mode to native and `resume` brought back
+  the shelved mission's mode; both now keep the conversation's mode.
+- The guard refuses `maestro update`, `maestro uninstall` and
+  `maestro mission shelve|resume` in a session by name
+  (`OWNER_TERMINAL_REQUIRED`), also on hosts whose session markers the CLI
+  does not know.
 
 ## [0.8.0] - 2026-12-02
 

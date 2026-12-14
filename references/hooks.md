@@ -14,6 +14,7 @@ payload on stdin and answers in the host's format. Source: `hooks/install.js`,
 | kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; project hooks NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18) |
 | zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; could not be started on the test machine |
 | opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
+| antigravity | `.agents/hooks.json` | SessionStart, PreInvocation (user_prompt_submit), PreToolUse, PostToolUse, Stop | next session start when a newer archive exists | contract-tested only |
 
 Matchers: claude-code guards `Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent|mcp__.*`;
 zcode guards `^(Write|Edit|ApplyPatch|Bash)$`; codex and kimi-code get no matcher, and the
@@ -33,11 +34,20 @@ Limits per host:
   hooks.
 - kimi-code runs PreCompact for its side effect only (its return value is ignored), and its
   SessionStart has no compact source; hooks run through Git Bash on Windows.
+- kimi-code exports no project hooks, but Kimi Code 2.10.0 does put `KIMI_CODE_SESSION_ID`
+  and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child (live-verified 2026-12-13), so the
+  CLI's own owner-terminal check still refuses `maestro -d` and `maestro delegation native`
+  in a Kimi session. The guard's host rule covers the hosts whose markers are not verified
+  (antigravity, codex, zcode); claude-code, kimi-code and opencode are verified.
 - codex has no PostToolUseFailure. Its hooks run only after two manual steps the installer
   prints: set `features.hooks = true` in the Codex config, then run `/hooks` in a Codex
   session and trust the project hooks.
 - opencode has no session, stop or compaction hook: no automatic archive or restore. The
   generated plugin is experimental and does guard and audit only.
+- antigravity has no PreCompact or SessionEnd hook (checkpoints run on Stop, and restore
+  uses the newer-archive check at SessionStart). PreInvocation fires before every model
+  call, so the hook injects context only on `invocationNum === 0`; camelCase toolCall
+  payloads are normalized in `hooks/core/maestro-hook.js`.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
 - Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro`
   write allow, SessionStart context; the caveats above), ZCode could not be
@@ -49,7 +59,7 @@ Limits per host:
 
 | Normalized event | Behaviour |
 |---|---|
-| session_start | after a compaction (source compact, or on kimi-code and codex a newer archive than the last restore): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. |
+| session_start | after a compaction (source compact, or on kimi-code, codex and antigravity a newer archive than the last restore): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. |
 | user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the session record for the payload's `session_id` and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the record is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt from a conversation other than the open record is ignored with a context line. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
 | pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
 | pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)) |

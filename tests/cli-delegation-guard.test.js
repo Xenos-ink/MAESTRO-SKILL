@@ -135,9 +135,11 @@ test('session start names the mode and resets -d for a new conversation', () => 
       ['cli', 'clear', /native subagents only/, 'native'],
       ['cli', 'compact', /delegation: cli/, 'cli'],
       ['cli', 'resume', /delegation: cli/, 'cli'],
+      // 0.8.1: a resumed conversation does not inherit another one's -d.
+      ['cli', 'resume', /native subagents only/, 'native', 'another-conversation'],
     ];
-    for (const [recorded, source, expected, after] of cases) {
-      const proj = setupProject(env, recorded, 's1');
+    for (const [recorded, source, expected, after, by = 's1'] of cases) {
+      const proj = setupProject(env, recorded, by);
       const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'session_start'], {
         cwd: proj,
         env: { ...process.env, ...env },

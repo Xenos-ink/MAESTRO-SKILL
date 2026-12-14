@@ -12,7 +12,7 @@ const guard = require('../guard.js');
 function run(ctx) {
   if (!ctx.payload) throw new Error('payload is not a JSON object');
   const root = ctx.root();
-  const verdict = guard.evaluate(ctx.payload, root, ctx.env);
+  const verdict = guard.evaluate(ctx.payload, root, ctx.env, { host: ctx.host });
   const base = {
     host: ctx.host,
     event: ctx.event,

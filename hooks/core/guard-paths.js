@@ -30,7 +30,7 @@ const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;
 
 // Keys whose string values (at any depth of tool_input) name a target path;
 // `files` may also hold an array of path strings.
-const PATH_KEYS = new Set(['file_path', 'filePath', 'notebook_path', 'path', 'source', 'destination', 'target', 'files']);
+const PATH_KEYS = new Set(['file_path', 'filePath', 'notebook_path', 'path', 'Path', 'TargetFile', 'source', 'destination', 'target', 'files']);
 
 const DRIVE = /^[A-Za-z]:$/;
 

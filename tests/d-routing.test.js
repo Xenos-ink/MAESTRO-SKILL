@@ -102,6 +102,9 @@ function walkToExecuting(root, env) {
   ok(root, env, ['phase', 'start', '01']);
 }
 
+// The record `maestro -d` writes in conversation sess-d-routing (0.8.1: the
+// mode carries the conversation that set it).
+const CONVERSATION = 'sess-d-routing';
 function setMode(root, delegation) {
   // D-002: only the trusted owner setting or a chained chat grant counts, so
   // the fixture records one exactly as the CLI/hook does.
@@ -138,7 +141,8 @@ function project() {
 }
 
 test('1. with -d a non-test scope on a light or specialized contract is refused CLI_REQUIRED', () => {
-  withHome((home, env) => {
+  withHome((home, homeEnv) => {
+    const env = { ...homeEnv, CLAUDE_CODE_SESSION_ID: CONVERSATION }; // the agent shell of that conversation
     const root = mkProject();
     walkToExecuting(root, env);
     const code = contractFile(root, 't1', ['src/util.js']);

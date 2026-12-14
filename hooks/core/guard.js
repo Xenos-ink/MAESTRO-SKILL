@@ -46,9 +46,13 @@
 //   OWNER_ESCAPE: it would let the CLI record an agent as the owner's terminal.
 //   A lone static invocation of the real CLI is allowed here and refused by
 //   the CLI itself, because the child process inherits the host's session
-//   markers. The gate also reads the common evaluator wrappers and PowerShell
-//   -EncodedCommand payloads, and denies a computed word plus a recognized
-//   marker-clearing form; what it cannot read is a documented limit.
+//   markers. On a host whose markers the CLI does not know, or whose markers
+//   are not verified (antigravity, codex, zcode) the guard refuses the
+//   owner-only switches itself, except a redundant `-d` while the owner
+//   setting is already on (it writes nothing).
+// The gate also reads the common evaluator wrappers and PowerShell
+// -EncodedCommand payloads, and denies a computed word plus a recognized
+// marker-clearing form; what it cannot read is a documented limit.
 // The shell scan is a heuristic (§6.9 honest limits). Every deny and every
 // escape is appended to <root>/.maestro/audit/guard.log by the caller when
 // <root>/.maestro/ exists (never created by the hook).
@@ -62,19 +66,41 @@ const state = require('../../lib/core/state.js');
 const os = require('node:os');
 const { readActiveRuns, canonical } = require('../../lib/core/audit.js');
 const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
-const { scanShell, ownerModeMaestro } = require('./guard-shell.js');
-const { delegationEnabled } = require('../../lib/commands/session.js');
+const { scanShell, ownerModeMaestro, ownerModeInvocation } = require('./guard-shell.js');
+const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 
-const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'applypatch', 'apply_patch', 'patch']);
-const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command']);
+const WRITE_TOOLS = new Set([
+  'write',
+  'edit',
+  'multiedit',
+  'notebookedit',
+  'applypatch',
+  'apply_patch',
+  'patch',
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+]);
+const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec_command', 'run_command']);
 // MCP servers of the host itself (Claude desktop app task list, sessions and
 // panes; widgets; the built-in and Chrome browsers; scheduled tasks; the
 // connector registry). Their write-like verbs (update_plan, set_setting)
 // never touch project files.
 const HOST_UI_MCP = /^mcp__(?:ccd_[a-z_]*|visualize|claude_browser|claude-in-chrome|scheduled-tasks|mcp-registry)__/;
-// Native subagent launchers (Claude Code Task/Agent, OpenCode task).
-const SUBAGENT_TOOLS = new Set(['task', 'agent']);
+// Native subagent launchers (Claude Code Task/Agent, OpenCode task, Antigravity invoke_subagent).
+const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent']);
+// Hosts whose session markers the CLI knows (lib/core/owner.js SESSION_MARKERS)
+// AND whose markers were verified: claude-code (CLAUDECODE,
+// CLAUDE_CODE_ENTRYPOINT, live-verified), kimi-code (KIMI_CODE_SESSION_ID,
+// KIMI_CODE_WORKSPACE_ID, live-verified in Kimi Code 2.10.0) and opencode
+// (OPENCODE, verified in the installed @opencode/cli binary). On every other
+// host (antigravity, and codex and zcode whose markers are not verified) a
+// lone static `maestro -d` would not be refused by the CLI, so the guard
+// refuses it itself.
+const MARKER_HOSTS = new Set(['claude-code', 'kimi-code', 'opencode']);
 // A case-insensitive substring, wherever the verb sits in the name
 // (fileWrite, overwrite_file, writeFile, edit.file).
 const MCP_WRITE_VERB = /write|edit|create|update|delete|remove|move|rename|patch|insert|replace|append|upload|apply|save|generate/i;
@@ -199,7 +225,7 @@ function shellJoin(argv) {
 }
 
 function shellCommand(input) {
-  for (const value of [input.command, input.cmd]) {
+  for (const value of [input.command, input.cmd, input.CommandLine]) {
     const text = Array.isArray(value) ? shellJoin(value) : value;
     if (typeof text === 'string' && text !== '') return text;
   }
@@ -346,7 +372,7 @@ function deny(code, message, labels) {
 //   {decision: 'allow' | 'deny', code?, reason?, escape?, targets?, actor?}
 // actor (resolveActor) is set for every write or shell tool call.
 // Throws on a malformed payload (the caller fails closed).
-function evaluate(payload, root, env = process.env) {
+function evaluate(payload, root, env = process.env, opts = {}) {
   const cls = toolClass(payload.tool_name, payload.tool_input);
   if (cls === null) return { decision: 'allow' };
   const actor = resolveActor(payload, root, env);
@@ -355,11 +381,15 @@ function evaluate(payload, root, env = process.env) {
     if (!input || typeof input !== 'object') throw new Error(`${payload.tool_name}: tool_input is missing or not an object`);
     return { ...judgeSubagentLaunch(payload, root), actor };
   }
-  const verdict = judge(payload, root, env, actor);
+  const verdict = judge(payload, root, env, actor, opts);
   return { ...verdict, actor };
 }
 
-function judge(payload, root, env, actor) {
+// A maestro invocation (maestro, maestro.js, flags such as -d -h first) of an
+// owner-only subcommand.
+const OWNER_ONLY = /(?:^|[\s;&|("'/\\])(?:maestro(?:-skill)?(?:\.js|\.cmd|\.ps1|\.exe)?)(?:\s+-[A-Za-z]+)*\s+(?:update|uninstall|mission\s+(?:shelve|resume))\b/i;
+
+function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
   const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : root;
   const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
@@ -379,10 +409,37 @@ function judge(payload, root, env, actor) {
   // an attempt to turn CLI delegation on (or off) from a session, however the
   // command clears the markers first. A lone static invocation is left to the
   // CLI, which refuses it for the markers it inherits.
-  if (shell && ownerModeMaestro(shellCommand(payload.tool_input) || '', cwd)) {
+  if (shell) {
+    const command = shellCommand(payload.tool_input) || '';
+    if (ownerModeMaestro(command, cwd)) {
+      return deny(
+        'OWNER_ESCAPE',
+        'CLI delegation is the owner\'s: run `maestro -d` and `maestro delegation native` only as one plain command from the owner\'s terminal (the CLI refuses them inside a session), or ask the owner to invoke `/maestro -d` in the chat. Do not clear a session marker or wrap the invocation in another command. A script or an interpreter the agent starts is a documented limit (prevention-layers.md).',
+        [],
+      );
+    }
+    // On a host whose session markers the CLI does not know (antigravity) a
+    // lone static `maestro -d` is not refused by the CLI either, so the guard
+    // refuses it here. A redundant enable while the owner setting is already
+    // on writes nothing and is allowed.
+    if (opts.host && !MARKER_HOSTS.has(opts.host)) {
+      const kind = ownerModeInvocation(command);
+      if (kind === 'disable' || (kind === 'enable' && !settingEnabled(root))) {
+        return deny(
+          'OWNER_ESCAPE',
+          'On this host the CLI has no verified session marker to refuse `maestro -d` / `maestro delegation native` itself: CLI delegation is the owner\'s, so ask the owner to run it from their own terminal. You never turn -d on or off yourself.',
+          [],
+        );
+      }
+    }
+  }
+  // The CLI refuses the owner-only commands by the host's session markers in
+  // the environment; a host whose markers are unknown (Antigravity) would not
+  // be caught there. In a session the guard refuses them by name as well.
+  if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
     return deny(
-      'OWNER_ESCAPE',
-      'CLI delegation is the owner\'s: run `maestro -d` and `maestro delegation native` only as one plain command from the owner\'s terminal (the CLI refuses them inside a session), or ask the owner to invoke `/maestro -d` in the chat. Do not clear a session marker or wrap the invocation in another command. A script or an interpreter the agent starts is a documented limit (prevention-layers.md).',
+      'OWNER_TERMINAL_REQUIRED',
+      '`maestro update`, `maestro uninstall` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }

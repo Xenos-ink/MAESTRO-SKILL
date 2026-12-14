@@ -188,7 +188,8 @@ pre_tool_use hook.
   and `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process
   runs inside an agent session, detected by any non-empty one of the environment markers
   `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`,
-  `KIMI_SESSION_ID`, `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`. The owner runs
+  `KIMI_SESSION_ID`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
+  `ZCODE_SESSION`, `OPENCODE` or `MAESTRO_EXECUTOR_TOKEN`. The owner runs
   them from their own terminal; `MAESTRO_OWNER_TERMINAL=1` is the owner's escape (logged
   to `guard.log` as `MAESTRO_OWNER_TERMINAL`), never yours to set. The guard also denies
   (`OWNER_ESCAPE`) a shell command that sets or names `MAESTRO_OWNER_TERMINAL`, and any

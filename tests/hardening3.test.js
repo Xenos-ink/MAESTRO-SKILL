@@ -71,7 +71,8 @@
 //   `maestro hooks install --advisory` refuse when the process runs inside
 //   an agent session — detected by any NON-EMPTY one of the env markers
 //   CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, CODEX_SANDBOX, CODEX_THREAD_ID,
-//   KIMI_SESSION_ID, ZCODE_SESSION, OPENCODE, or MAESTRO_EXECUTOR_TOKEN —
+//   KIMI_SESSION_ID, KIMI_CODE_SESSION_ID, KIMI_CODE_WORKSPACE_ID,
+//   ZCODE_SESSION, OPENCODE, or MAESTRO_EXECUTOR_TOKEN —
 //   unless MAESTRO_OWNER_TERMINAL=1 is set (owner escape). Plain
 //   `maestro hooks install` (without --advisory) stays allowed in-session.
 //   `maestro hooks status` prints `<host>: <state> (<config>)` with the
@@ -201,6 +202,8 @@ const SESSION_MARKERS = [
   'CODEX_SANDBOX',
   'CODEX_THREAD_ID',
   'KIMI_SESSION_ID',
+  'KIMI_CODE_SESSION_ID',
+  'KIMI_CODE_WORKSPACE_ID',
   'ZCODE_SESSION',
   'OPENCODE',
   'MAESTRO_EXECUTOR_TOKEN',

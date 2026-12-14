@@ -32,7 +32,8 @@
 //     * Refuses inside an agent session with exit 3 OWNER_TERMINAL_REQUIRED —
 //       the same rule and markers as `maestro hooks remove`: any NON-EMPTY
 //       one of CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, CODEX_SANDBOX,
-//       CODEX_THREAD_ID, KIMI_SESSION_ID, ZCODE_SESSION, OPENCODE,
+//       CODEX_THREAD_ID, KIMI_SESSION_ID, KIMI_CODE_SESSION_ID,
+//       KIMI_CODE_WORKSPACE_ID, ZCODE_SESSION, OPENCODE,
 //       MAESTRO_EXECUTOR_TOKEN refuses; MAESTRO_OWNER_TERMINAL=1 is the owner
 //       escape. On refusal NOTHING runs and NOTHING changes.
 //     * Steps, in order, each printed as ONE line
@@ -112,6 +113,8 @@ const SESSION_MARKERS = new Set([
   'CODEX_SANDBOX',
   'CODEX_THREAD_ID',
   'KIMI_SESSION_ID',
+  'KIMI_CODE_SESSION_ID',
+  'KIMI_CODE_WORKSPACE_ID',
   'ZCODE_SESSION',
   'OPENCODE',
   'MAESTRO_EXECUTOR_TOKEN',

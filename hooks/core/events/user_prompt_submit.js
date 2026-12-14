@@ -55,8 +55,10 @@ function run(ctx) {
     // from the host's prompt payload; a prompt without a session_id, or from
     // a conversation other than the open record, never overwrites the record.
     // session.grantChat writes the record and appends the chained
-    // DELEGATION_GRANTED event the record is trusted by.
-    if (grants(payload.prompt) && sessionId) {
+    // DELEGATION_GRANTED event the record is trusted by. A host whose payload
+    // does not carry the user's own words (a follow-up model call) never
+    // grants: maestro-hook.js sets ctx.grant false.
+    if (ctx.grant !== false && grants(payload.prompt) && sessionId) {
       const sameConversation = !record.session_id || record.session_id === sessionId;
       if (sameConversation) session.grantChat(root, sessionId);
       else ignored = true;

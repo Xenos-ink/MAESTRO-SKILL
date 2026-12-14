@@ -23,7 +23,7 @@ const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
 const session = require('../../../lib/commands/session.js');
 
-const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex'];
+const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex', 'antigravity'];
 const MAX_CONTEXT = 1990;
 const MAX_LINE = 300;
 const MAX_NOTE = 200;

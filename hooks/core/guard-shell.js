@@ -809,7 +809,7 @@ const RAW_OWNER_MODE = /maestro(?:-skill)?(?:\.(?:js|mjs|cmd|ps1|exe))?["'`]?\s*
 // `CLAUDE*` covers PowerShell's wildcard clear `Env:CLAUDE*`; the names are
 // exact, so `CLAUDE_CONFIG_DIR` or `CLAUDE_HOME` in prose is not a marker.
 const MARKER_NAME =
-  /\b(?:CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CODEX_SANDBOX|CODEX_THREAD_ID|KIMI_SESSION_ID|ZCODE_SESSION|OPENCODE|MAESTRO_EXECUTOR_TOKEN)\b|\bCLAUDE\*/i;
+  /\b(?:CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CODEX_SANDBOX|CODEX_THREAD_ID|KIMI_SESSION_ID|KIMI_CODE_SESSION_ID|KIMI_CODE_WORKSPACE_ID|ZCODE_SESSION|OPENCODE|MAESTRO_EXECUTOR_TOKEN)\b|\bCLAUDE\*/i;
 // A form that clears or sets a session marker. Only meaningful together with a
 // computed word: a literal `maestro -d` is caught by the invocation rule.
 const CLEARS_MARKER = /(?:^|[\s;&|(])(?:unset|export\s+-n|declare\s+\+x|typeset\s+\+x|exec\s+-c)\b|\benv\s+(?:-[^\s]+\s+)*(?:-u\b|--unset|-i\b|--ignore-environment)|\b(?:Remove-Item|Clear-Item|Set-Item)\s+Env:|\$env:[A-Za-z_]\w*\s*=|\[Environment\]::SetEnvironmentVariable/i;
@@ -886,6 +886,38 @@ function encodedPayloads(text) {
     }
   }
   return out;
+}
+
+// The owner-mode kind of one simple command: 'enable' when a maestro
+// invocation's leading flags hold -d / --delegate (also a short cluster such
+// as -hd), 'disable' when its subcommand is `delegation native`, else null.
+function ownerModeKind(cmd) {
+  const at = cmd.words.findIndex((w, k) => namesMaestro(cmd.words, k));
+  if (at < 0) return null;
+  const args = cmd.words.slice(at + 1).map((w) => w.value.replace(/[\\'"`^]/g, '').toLowerCase());
+  let i = 0;
+  for (; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') {
+      i += 1;
+      break;
+    }
+    if (!a.startsWith('-')) break;
+    if (a === '--delegate' || /^-[a-z]*d[a-z]*$/.test(a)) return 'enable';
+  }
+  const rest = args.slice(i);
+  return rest[0] === 'delegation' && rest.slice(1).some((v) => v === 'native') ? 'disable' : null;
+}
+
+// The owner-mode kind of an invocation in `text`, including a lone static one
+// (`maestro -d`): 'enable' / 'disable' / null. On a host whose session markers
+// the CLI does not know, the guard must refuse these itself.
+function ownerModeInvocation(text) {
+  for (const cmd of invocationWords(text).commands) {
+    const kind = ownerModeKind(cmd);
+    if (kind) return kind;
+  }
+  return null;
 }
 
 // True when `text` runs maestro in the owner-only mode anywhere other than as
@@ -1040,4 +1072,4 @@ function scanShell(command, { raw = false, cwd = process.cwd() } = {}) {
   return result(ctx);
 }
 
-module.exports = { scanShell, staticMaestro, ownerModeMaestro };
+module.exports = { scanShell, staticMaestro, ownerModeMaestro, ownerModeInvocation };
