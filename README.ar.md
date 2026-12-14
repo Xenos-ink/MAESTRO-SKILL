@@ -236,7 +236,7 @@ maestro uninstall --yes       # no question (needed when there is no terminal)
 - الأمر `maestro update` يتوقف عند الخطوة الأولى: نسخة git فيها تغييرات محلية أو على فرع آخر لا يمكن تقديمها مباشرة (أصلحها بـ git ثم أعد التشغيل)؛ والمجلد الذي ليس نسخة git ولا مسجَّلًا في ملف قفل أداة skills يجب إعادة تثبيته (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
 - الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
 - الأمر `maestro` يفشل برسالة `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME\.agents\skills\maestro\bin\maestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
-- الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: العلم `-d` يخص المحادثة، وكل محادثة جديدة تبدأ بالوضع `native`. اكتب `/maestro -d` داخل جلسة الوكيل، والأمر `maestro session` يعرض الوضع الحالي.
+- الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: الأمر `maestro -d` في طرفيتك أنت يفعّل تفويض CLI للمشروع كله ويبقى مفعّلًا حتى تشغّل `maestro delegation native` في الطرفية نفسها. شخّص المسألة من جذر المشروع نفسه: الأمر `maestro status` يعرض الوضع ومن فعّله ومتى ويذكر الإعداد الذي يتجاهله، والأمر `maestro session` يطبع السجل. وإذا ذكر `maestro status` ملف `delegation.json` متجاهَلًا (أي أنه بلا حدث `DELEGATION_ENABLED` مطابق)، فشغّل `maestro -d` مرة أخرى من طرفيتك.
 - الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. قد يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات ذلك المنسّق وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
 - الأمر `maestro phase evidence` أو `maestro phase close` يرفض بـ `TESTS_CHANGED` بعد أن أضافت مهمة مُراجَعة (من المرحلة نفسها أو من مرحلة لاحقة) حالات إلى اختبار قبول عن قصد: سجّل البصمات من جديد بالأمر `maestro phase retest <NN> --by owner --note "<السبب>"`.
 - الأمر `maestro audit verify` يعرض ملفات كتبها تشغيل CLI قديم ولم يسجّلها (تشغيل انتهى بـ timeout قبل الإصدار 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner --note "<السبب>"`. معرّف التشغيل موجود في `.maestro/evidence/<NN>/<task>/run*/dispatch.json`. وبدون `--run` تُسجَّل الملفات باسمك. التسجيل يغطي محتواها الحالي فقط، فأي تعديل لاحق يظهر من جديد.
@@ -262,7 +262,7 @@ maestro config wizard --answer default-cli=opencode --model <provider/model>
 maestro config model opencode <provider/model> [--variant <v>]
 ```
 
-ولتشغيل واحد فقط: `maestro -d delegate ... --model <m> [--variant <v>]`.
+ولتشغيل واحد فقط: `maestro delegate --contract <file> --tier heavy --model <m> [--variant <v>]`. ومع تفعيل تفويض CLI (إعداد `-d` الخاص بك) ينفّذ ذلك التشغيل عبر منفّذ CLI، وبدونه يطبع الأمر بريفًا أصليًا. والوكيل لا يضيف `-d` بنفسه أبدًا.
 
 بعد ذلك، في المشروع الذي تريد العمل عليه:
 
@@ -273,7 +273,7 @@ maestro doctor
 ```
 
 - الأمر `maestro init` ينشئ المجلد `.maestro/` في جذر المشروع.
-- الأمر `maestro -h` يثبّت خطافات المشروع للبيئة الحالية (من المتغير `MAESTRO_HOST`، والافتراضي `claude-code`). ولبيئة أخرى استخدم `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode>`.
+- الأمر `maestro -h` يثبّت خطافات المشروع للبيئة الحالية (من المتغير `MAESTRO_HOST`، والافتراضي `claude-code`). ولبيئة أخرى استخدم `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode|antigravity>`.
 - الأمر `maestro doctor` يعرض حالة الخطافات لكل بيئة ويفحص الملفات المضمّنة.
 
 أخيرًا اكتب في جلسة الوكيل `/maestro` أو `/maestro -d` أو `/maestro -h` ثم صف العمل المطلوب.
@@ -281,7 +281,8 @@ maestro doctor
 | الأمر | الأثر |
 |---|---|
 | `maestro` | تنسيق عبر الوكلاء الفرعيين الأصليين |
-| `maestro -d` | المهام الثقيلة (كتابة الكود وإعادة الهيكلة وإصلاح الأخطاء والاختبارات) تذهب إلى أداة برمجة عبر سطر الأوامر |
+| `maestro -d` | المهام الثقيلة (كتابة الكود وإعادة الهيكلة وإصلاح الأخطاء والاختبارات) تذهب إلى أداة برمجة عبر سطر الأوامر؛ ومن طرفيتك يفعّل تفويض CLI للمشروع حتى تشغّل `maestro delegation native` |
+| `maestro delegation native` | إيقاف تفويض CLI للمشروع (من طرفيتك) |
 | `maestro -h` | تثبيت خطافات المشروع |
 | `maestro -d -h` | الاثنان معًا |
 | `maestro -h -d` | مثل السابق تمامًا، فالترتيب والتكرار لا يغيّران شيئًا |
@@ -290,10 +291,16 @@ maestro doctor
 
 وللاختبار الشامل اكتب `/maestro-test`: يرسم خريطة الشيفرة، ويعطي كل نقطة قابلة للاختبار معرّفًا `S-NNN` وفئة واحدة (`Automated` أو `UI` أو `Manual`)، ويكتب الاختبارات الآلية الناقصة عبر دورة الحياة نفسها المبوَّبة والمفوَّضة والمراجَعة مراجعة مستقلة، ثم يشغّل سيناريوهات Automated وUI، ويكتب المجلد `.maestro/test/<YYYYMMDD-HHMM>/` (ملفات `TEST-PLAN.md` و`AUTOMATED.md` و`UI.md` و`MANUAL.md` و`REPORT.md`). ولكل سيناريو نتيجة متوقعة واحدة دقيقة مأخوذة من السلوك المقصود. ويتحقق `maestro testplan check .maestro/test/<stamp>/TEST-PLAN.md` من الخطة، ويرفض `TESTPLAN_INVALID` عند غياب حقل أو خروج الفئة عن الثلاث أو غموض النتيجة المتوقعة ("works" أو "ok" أو "passes").
 
-العلم `-d` يخص المحادثة التي أُعطي فيها: اكتب `/maestro -d` داخل جلسة الوكيل (أو اطلب من الوكيل التفويض لأداة خارجية)، ولا يكفي تشغيله في طرفيتك فقط. عندها يشغّل الوكيل `maestro -d`، فيُسجَّل `delegation: "cli"` في الملف `.maestro/session/current.json`، أما `maestro` بلا علم فيسجّل `"native"`. ومع تثبيت الخطافات تبدأ كل محادثة جديدة بالوضع `native`، فلا ينتقل `-d` من محادثة سابقة، أما ضغط المحادثة (compaction) فيبقي الوضع كما هو. وللتحقق في أي وقت:
+العلم `-d` قرارك أنت، ويأتي في صورتين:
+
+- من طرفيتك، الأمر `maestro -d` يفعّل تفويض CLI للمشروع كله: يكتب الملف `.maestro/project/delegation.json` ويبقى مفعّلًا في كل محادثة قادمة، حتى تشغّل `maestro delegation native` في الطرفية نفسها.
+- داخل جلسة الوكيل، الأمر `/maestro -d` يمنح تفويض CLI لهذه المحادثة فقط (`delegation: "cli"` و`set_by: "owner-chat"` مربوطان بـ`session_id` الخاص بها). تبدأ كل محادثة جديدة بالوضع `native`، أما ضغط المحادثة (compaction) فيبقي المنح كما هو.
+
+الوكيل لا يفعّل `-d` ولا يعطّله أبدًا: ما دام تفويض CLI مطفأً فإن أمره `maestro -d` مرفوض بالرمز `OWNER_TERMINAL_REQUIRED` (أو `OWNER_ESCAPE` على البيئات التي لا يتحقق الحارس من علاماتها)، وأمر `maestro` المجرد من الوكيل لا يلغي إعدادك ولا منحة المحادثة. وللتحقق في أي وقت:
 
 ```bash
-maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "hooks": true, ...}
+maestro status    # الوضع، ومن فعّله ومتى
+maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "set_by": "owner-terminal", "set_at": "..."}
 ```
 
 وبدون `-d` لا تعمل أي أداة خارجية: مع الخطافات يرفض الحارس تشغيل أي محرك أو relay بالرمز `CLI_DELEGATION_DISABLED`.
@@ -315,7 +322,7 @@ maestro mission list
 ## ما الذي يُفرض
 
 - حماية كود المنتج: عند تثبيت الخطافات تُمنع كتابة الوكيل الرئيسي خارج `.maestro/` قبل أن تحدث.
-- توجيه التفويض: مع `-d` تذهب كل مهمة برمجة (ميزات، إعادة هيكلة، إصلاح أخطاء، اختبارات ثقيلة) إلى أداة خارجية عبر `maestro -d delegate --tier heavy`. أما الوكلاء الفرعيون فيقتصر عملهم على التخطيط، ومراجعة ما أرجعه المنفّذ، والبحث في الويب، وجمع الأدلة، وكتابة الاختبارات الخفيفة. والأمر `maestro delegate` يرفض أي عقد غير ثقيل يكتب كودًا (`CLI_REQUIRED`). ومع الخطافات يرفض الحارس أيضًا:
+- توجيه التفويض: مع تفعيل `-d` تذهب كل مهمة برمجة (ميزات، إعادة هيكلة، إصلاح أخطاء، اختبارات ثقيلة) إلى أداة خارجية عبر `maestro delegate --tier heavy`؛ والوكيل لا يضيف علم `-d` بنفسه لأن أمره مرفوض ما دام تفويض CLI مطفأً. أما الوكلاء الفرعيون فيقتصر عملهم على التخطيط، ومراجعة ما أرجعه المنفّذ، والبحث في الويب، وجمع الأدلة، وكتابة الاختبارات الخفيفة. والأمر `maestro delegate` يرفض أي عقد غير ثقيل يكتب كودًا (`CLI_REQUIRED`). ومع الخطافات يرفض الحارس أيضًا:
   - تشغيل وكيل فرعي بلا بريف من مايسترو (`SUBAGENT_WITHOUT_BRIEF`)؛
   - كتابة وكيل فرعي لكود غير اختباري مع `-d` (`CLI_DELEGATION_REQUIRED`)؛
   - أي تشغيل مباشر لمحرك (`CLI_DIRECT_LAUNCH` مع `-d`، و`CLI_DELEGATION_DISABLED` بدونه).

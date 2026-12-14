@@ -330,9 +330,13 @@ A failed step stops the run with exit 1 and the last line names the step
   folder: `node $HOME\.agents\skills\maestro\bin\maestro.js link` (PowerShell) or
   `node ~/.agents/skills/maestro/bin/maestro.js link` (bash). In PowerShell write
   `$HOME`, not `~`: node does not expand `~` there.
-- The agent says `-d` is off although you ran `maestro -d` in your terminal: `-d` is per
-  conversation and a new conversation starts as `native`. Type `/maestro -d` in the agent
-  session; `maestro session` shows the mode.
+- The agent says `-d` is off although you ran `maestro -d` in your terminal: `maestro -d`
+  from your own terminal turns CLI delegation on for the whole project and keeps it on
+  until you run `maestro delegation native` in the same terminal. Diagnose it in the same
+  project root: `maestro status` shows the mode, who turned it on and when, and names a
+  setting it ignores; `maestro session` prints the record. If `maestro status` names an
+  ignored `delegation.json` ("no matching DELEGATION_ENABLED event"), run `maestro -d`
+  again from your own terminal.
 - The agent says it has no Agent (subagent) tool, or cannot delegate at all: another
   orchestrator is set up in the same project. It can add `"Agent"` to `permissions.deny` in
   `.claude/settings.json` and install its own guard. `maestro doctor` prints a `conflict:`
@@ -382,7 +386,9 @@ maestro config wizard --answer default-cli=opencode --model <provider/model>
 maestro config model opencode <provider/model> [--variant <v>]
 ```
 
-One run can override it: `maestro -d delegate ... --model <m> [--variant <v>]`.
+One run can override it: `maestro delegate --contract <file> --tier heavy --model <m> [--variant <v>]`.
+With CLI delegation on (your `-d` setting) that run goes to the CLI implementer; without it the
+command prints a native brief. The agent never adds `-d` itself.
 
 Then, in the project you want to work on:
 
@@ -395,7 +401,7 @@ maestro doctor
 - `maestro init` creates `.maestro/` in the project root.
 - `maestro -h` installs the project hooks for the current host (`MAESTRO_HOST`, default
   `claude-code`). For another host use
-  `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode>`.
+  `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode|antigravity>`.
 - `maestro doctor` reports the hook state for every host and checks the vendored files.
 
 Finally, in the agent session, type `/maestro`, `/maestro -d` or `/maestro -h` and
@@ -404,7 +410,8 @@ describe the work.
 | Command | Effect |
 |---|---|
 | `maestro` | orchestration with native subagents |
-| `maestro -d` | heavy tasks (coding, refactoring, bug fixes, tests) go to a coding CLI |
+| `maestro -d` | heavy tasks (coding, refactoring, bug fixes, tests) go to a coding CLI; from your own terminal it turns CLI delegation on for the project, until `maestro delegation native` |
+| `maestro delegation native` | turn CLI delegation off for the project (your own terminal) |
 | `maestro -h` | install the project hooks |
 | `maestro -d -h` | both |
 | `maestro -h -d` | the same as `-d -h`; order and repetition do not matter |
@@ -424,15 +431,24 @@ check .maestro/test/<stamp>/TEST-PLAN.md` validates the plan and refuses
 `TESTPLAN_INVALID` for a missing field, a category outside the three, or a vague
 expected result ("works", "ok", "passes").
 
-`-d` belongs to the conversation that gives it: type `/maestro -d` in the agent session (or
-ask the agent for CLI delegation), not only in your own terminal. The agent then runs
-`maestro -d`, which records `delegation: "cli"` in `.maestro/session/current.json`; bare
-`maestro` records `"native"`. With hooks installed, every new conversation starts as
-`native`, so a `-d` from an earlier conversation never carries over, and a compaction
-keeps the mode. Check it any time:
+`-d` is yours to give, and it comes in two forms:
+
+- From your own terminal, `maestro -d` turns CLI delegation on for the project: it writes
+  `.maestro/project/delegation.json` and stays on for every later conversation, until you
+  run `maestro delegation native` in the same terminal.
+- In the agent session, `/maestro -d` grants CLI delegation for that conversation only
+  (`delegation: "cli"`, `set_by: "owner-chat"`, bound to its `session_id`). A new
+  conversation starts as `native`; a compaction keeps the grant.
+
+The agent never turns `-d` on or off: while CLI delegation is off, its own `maestro -d`
+is refused `OWNER_TERMINAL_REQUIRED` (and `OWNER_ESCAPE` on the hosts whose session markers
+the guard cannot verify), and the agent's bare `maestro` never
+resets your setting or your grant. Check the mode, and how and when it was turned on, at
+any time:
 
 ```bash
-maestro session   # prints the record, for example {"delegation": "cli", "hooks": true, ...}
+maestro status    # the mode, and who turned it on and when
+maestro session   # prints the record, for example {"delegation": "cli", "set_by": "owner-terminal", "set_at": "..."}
 ```
 
 Without `-d` no external CLI runs: with hooks the guard denies any launch of an engine
@@ -462,10 +478,12 @@ refused with a clear message. Every command: [references/cli.md](references/cli.
 
 - Product-code guard: with hooks installed, a write by the main agent outside `.maestro/`
   is denied before it runs.
-- Delegation routing. With `-d`, every coding task (features, refactors, bug fixes, heavy
-  tests) goes to a CLI implementer through `maestro -d delegate --tier heavy`. Subagents
-  only plan, review what an implementer returned, research the web, gather evidence and
-  write light tests. `maestro delegate` refuses a non-heavy contract that would write code
+- Delegation routing. With `-d` on, every coding task (features, refactors, bug fixes,
+  heavy tests) goes to a CLI implementer through `maestro delegate --tier heavy`; the agent
+  never adds the `-d` flag itself, because its own `maestro -d` is refused while CLI
+  delegation is off. Subagents only
+  plan, review what an implementer returned, research the web, gather evidence and write
+  light tests. `maestro delegate` refuses a non-heavy contract that would write code
   (`CLI_REQUIRED`). With hooks, the guard also denies:
   - a subagent launch without a maestro brief (`SUBAGENT_WITHOUT_BRIEF`);
   - a subagent write to non-test code under `-d` (`CLI_DELEGATION_REQUIRED`);

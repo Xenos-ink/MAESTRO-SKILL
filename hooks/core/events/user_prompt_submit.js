@@ -17,8 +17,8 @@ const session = require('../../../lib/commands/session.js');
 
 const CLI = [
   'MAESTRO delegation: cli (-d). Coding (features, refactors, bug fixes, heavy tests) goes only to a CLI implementer:',
-  'maestro -d delegate --contract <file> --tier heavy. Subagents (with a maestro brief) do planning, review of returned',
-  'work, web research, evidence gathering and light tests only. You never write product code; never launch an engine directly.',
+  'maestro delegate --contract <file> --tier heavy (never add -d yourself). Subagents (with a maestro brief) do planning,',
+  'review of returned work, web research, evidence gathering and light tests only. You never write product code; never launch an engine directly.',
 ].join(' ');
 const NATIVE = [
   'MAESTRO delegation: native (no -d). Every task runs on a native subagent launched with the brief maestro delegate',

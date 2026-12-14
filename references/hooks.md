@@ -35,10 +35,12 @@ Limits per host:
 - kimi-code runs PreCompact for its side effect only (its return value is ignored), and its
   SessionStart has no compact source; hooks run through Git Bash on Windows.
 - kimi-code exports no project hooks, but Kimi Code 2.10.0 does put `KIMI_CODE_SESSION_ID`
-  and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child (live-verified 2026-12-13), so the
+  and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child (verified statically in the spawn
+  code of the installed binary; a live env check is still pending), so the
   CLI's own owner-terminal check still refuses `maestro -d` and `maestro delegation native`
   in a Kimi session. The guard's host rule covers the hosts whose markers are not verified
-  (antigravity, codex, zcode); claude-code, kimi-code and opencode are verified.
+  (antigravity, codex, zcode); claude-code is live-verified, opencode and kimi-code are
+  verified statically.
 - codex has no PostToolUseFailure. Its hooks run only after two manual steps the installer
   prints: set `features.hooks = true` in the Codex config, then run `/hooks` in a Codex
   session and trust the project hooks.
@@ -49,6 +51,12 @@ Limits per host:
   call, so the hook injects context only on `invocationNum === 0`; camelCase toolCall
   payloads are normalized in `hooks/core/maestro-hook.js`.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
+- On a host whose session markers are not verified (antigravity, codex, zcode), the guard
+  refuses the agent's own `maestro -d` itself (`OWNER_ESCAPE`). When the owner has already
+  turned CLI delegation on for the conversation (a `/maestro -d` grant), the refusal says
+  so and points at the command without `-d` (`maestro delegate --contract <file> --tier
+  heavy`), which runs in CLI mode under the grant; otherwise it names the owner as the one
+  who runs it from their own terminal.
 - Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro`
   write allow, SessionStart context; the caveats above), ZCode could not be
   started on the test machine, and Codex and OpenCode are not installed. The

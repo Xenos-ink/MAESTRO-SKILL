@@ -23,7 +23,7 @@
 //      file is denied CLI_DELEGATION_REQUIRED; a test file follows the usual
 //      plan gate. Without -d the usual plan gate only.
 //   4. Guard, with -d: a direct engine or relay launch by the main agent or a
-//      subagent is denied CLI_DIRECT_LAUNCH (use maestro -d delegate).
+//      subagent is denied CLI_DIRECT_LAUNCH (use maestro delegate).
 //   5. Hook event user_prompt_submit: in a project with .maestro/ it adds
 //      context naming the mode (claude-code: hookSpecificOutput
 //      additionalContext with hookEventName UserPromptSubmit); outside a
@@ -217,7 +217,7 @@ test('4. with -d a direct engine or relay launch is refused CLI_DIRECT_LAUNCH', 
     for (const agent of [undefined, 'a1']) {
       const v = guard.evaluate(payload(root, 'Bash', { command }, agent), root, {});
       assert.strictEqual(v.code, 'CLI_DIRECT_LAUNCH', `${command} (${agent || 'main'})`);
-      assert.match(v.reason, /maestro -d delegate/);
+      assert.match(v.reason, /maestro delegate --contract <file> --tier heavy/);
     }
   }
 });

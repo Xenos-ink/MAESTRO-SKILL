@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const testplan = require('../lib/core/testplan.js');
 
 const FIELDS = [
   'ID',
@@ -169,3 +170,132 @@ test('testplan check refuses an ID that differs from its heading (P5)', () => {
   const res = check(scenario().replace('**ID:** S-001', '**ID:** S-002'));
   assertInvalid(res, 'match the heading');
 });
+
+// ---------------------------------------------------------------------------
+// 13-p13t2 regressions (M1): a fence never crosses a scenario heading.
+//
+// The file is split at the `## S-NNN` headings before the fences are read, so
+// a stray fence at the end of one scenario cannot swallow the next one and
+// hide it from the check.
+// ---------------------------------------------------------------------------
+
+// S-001 is complete but ends with a stray fence; S-002 has an invalid
+// category and misses four fields.
+function planWithStrayFence() {
+  return [
+    '## S-001 A scenario',
+    '',
+    '**ID:** S-001',
+    '**Category:** Automated',
+    '**Path / entry point:** `src/auth.js:12` login()',
+    '**Preconditions:** user alice exists',
+    '**Test data:** alice / correct-horse',
+    '**Steps:**',
+    '1. Call login("alice", "correct-horse").',
+    '**Expected result:** Returns { ok: true }.',
+    '**Evidence:** `node --test tests/auth.test.js`',
+    '**Status:** pending',
+    '```',
+    '',
+    '## S-002 A broken scenario',
+    '',
+    '**ID:** S-002',
+    '**Category:** Bogus',
+    '**Steps:**',
+    '1. Call login("alice", "correct-horse").',
+    '```bash',
+    'curl -s -c sid.txt http://localhost/login',
+    '```',
+    '**Expected result:** Returns { ok: true }.',
+    '**Status:** pending',
+    '',
+  ].join('\n');
+}
+
+test('testplan check refuses the scenario a stray fence would have hidden (M1)', () => {
+  const res = check(planWithStrayFence());
+  assertInvalid(res, 'S-002');
+  assert.ok(res.stderr.includes('Category'), `the refusal names the invalid category: ${res.stderr}`);
+  assert.ok(res.stderr.includes('Preconditions'), `the refusal names the missing field: ${res.stderr}`);
+});
+
+test('testplan check keeps the fence of the second scenario inside its value (M1)', () => {
+  const parsed = testplan.blocks(planWithStrayFence());
+  assert.strictEqual(parsed.length, 2, `two scenarios are read: ${parsed.length}`);
+  assert.strictEqual(parsed[1].id, 'S-002');
+  assert.match(
+    parsed[1].fields.Steps,
+    /curl -s -c sid\.txt/,
+    `the fenced lines belong to the field above them: ${parsed[1].fields.Steps}`,
+  );
+});
+
+test('testplan check reads a scenario heading inside a fenced block as a heading (M1)', () => {
+  const parsed = testplan.blocks(
+    [
+      '## S-001 A scenario',
+      '',
+      '**ID:** S-001',
+      '**Category:** Automated',
+      '**Path / entry point:** `src/auth.js:12` login()',
+      '**Preconditions:** user alice exists',
+      '**Test data:** alice / correct-horse',
+      '**Steps:**',
+      '1. Call login("alice", "correct-horse").',
+      '**Expected result:**',
+      '```markdown',
+      '## S-002 A scenario',
+      '```',
+      '**Evidence:** `node --test tests/auth.test.js`',
+      '**Status:** pending',
+      '',
+    ].join('\n'),
+  );
+  assert.strictEqual(parsed.length, 2, `the split comes first: ${parsed.length}`);
+  assert.strictEqual(parsed[1].id, 'S-002');
+});
+
+// ---------------------------------------------------------------------------
+// 13-p13t3 regression (L1): a value made only of fence markers is empty.
+//
+// An empty `**Status:**` followed by a lone stray fence (read as text) or by
+// an empty fenced block used to count as a filled field. A fence is not a
+// value, so the scenario is refused.
+// ---------------------------------------------------------------------------
+
+function planWithFenceOnlyStatus(fence) {
+  return [
+    '## S-001 A scenario',
+    '',
+    '**ID:** S-001',
+    '**Category:** Automated',
+    '**Path / entry point:** `src/auth.js:12` login()',
+    '**Preconditions:** user alice exists',
+    '**Test data:** alice / correct-horse',
+    '**Steps:**',
+    '1. Call login("alice", "correct-horse").',
+    '**Expected result:** Returns { ok: true }.',
+    '**Evidence:** `node --test tests/auth.test.js`',
+    '**Status:**',
+    ...fence,
+    '---',
+    '',
+  ].join('\n');
+}
+
+for (const [label, fence] of [
+  ['a lone stray fence', ['```']],
+  ['an empty fenced block', ['```', '```']],
+]) {
+  test(`testplan check refuses a Status whose value is ${label} (L1)`, () => {
+    const res = check(planWithFenceOnlyStatus(fence));
+    assertInvalid(res, 'Status');
+  });
+}
+
+test('testplan check accepts a value whose fenced block carries content (L1)', () => {
+  const text = planWithFenceOnlyStatus(['```text', 'pending', '```']);
+  const res = check(text);
+  assert.strictEqual(res.status, 0, `exit 0 expected (stdout: ${res.stdout} stderr: ${res.stderr})`);
+});
+

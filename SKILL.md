@@ -12,7 +12,7 @@ evidence. Executors do the work. The `maestro` CLI records the state and enforce
 **Calling the CLI.** `maestro` below means the `maestro` command if `maestro --help`
 works, otherwise `node <this skill's directory>/bin/maestro.js`. Never ask the user to fix
 PATH mid-task; use the `node` form and continue. Flags go before the
-command (`maestro -d delegate ...`). Exit codes: 0 ok, 1 runtime or executor failure,
+command (`maestro -h`; `maestro -d` is the owner's, never yours). Exit codes: 0 ok, 1 runtime or executor failure,
 2 usage error, 3 gate refusal. A refusal prints a code word and one reason line. Fix the
 cause; never work around a gate. Every command and code word: [references/cli.md](references/cli.md).
 
@@ -160,9 +160,11 @@ it applies to git-ignored files only.
 
 1. No `.maestro/` yet: run `maestro init` in the project root (it refuses the home
    directory and a filesystem root).
-2. Run `maestro` with the user's flags (`maestro -d -h`, ...). It runs the one-time wizard
-   if needed, records the session (`delegation: cli|native`, `hooks`), installs hooks with
-   `-h`, and prints the state and the next allowed transitions.
+2. Run `maestro` yourself, with the user's other flags (`maestro -h`, ...); never add `-d`
+   yourself (the owner's terminal setting or their chat grant already decide the mode).
+   It runs the one-time wizard if needed, records the session
+   (`delegation: cli|native`, `hooks`), installs hooks with `-h`, and prints the state and
+   the next allowed transitions.
    - If the wizard cannot prompt (no terminal), run `maestro config wizard --json`, show the
      user the discovered engines, ask which one is the default CLI (or `none`) — and for
      `opencode`, also ask which model (`provider/model[#variant]`) to use — then run
@@ -199,7 +201,7 @@ rule: step 2 of [references/lifecycle.md](references/lifecycle.md).
 
 | # | Step | What you do | Command |
 |---|---|---|---|
-| 1 | Initialize / restore | See "Session start" | `maestro init`, `maestro -d -h`, `maestro restore` |
+| 1 | Initialize / restore | See "Session start" | `maestro init`, `maestro -h`, `maestro restore` |
 | 2 | Define goal and constraints | Capture the intent (request verbatim, literal ask, underlying need, assumptions marked ask now / ask in QUESTIONS.md / decide), then write `.maestro/project/GOAL.md` from `templates/GOAL.md`: end result, problem, what exists now, non-negotiable constraints, what must not be touched, testable success criteria. Ask now only what changes the outcome; defer how-questions to QUESTIONS.md; run `maestro goal check .maestro/project/GOAL.md` | `maestro state transition goal_defined --reason "..."` |
 | 3 | Analyze repository | Light subagents read and summarize; findings go to `.maestro/session/analysis/` | `maestro state transition analyzing --reason "..."` |
 | 4 | Create implementation plan | Write `.maestro/project/PLAN.md` (template `templates/PLAN.md`) and one PHASE draft per phase (`templates/PHASE.md`); register each | `maestro state transition planning --reason "..."`, `maestro phase new 01 --file <draft>` |
@@ -313,9 +315,10 @@ On every prompt it reminds you of the mode (Claude Code).
   reply verbatim, unedited, at the report path, and say so in its first line ("Saved by the
   orchestrator from the subagent's reply"). This applies to review reports too; writing a
   report's content yourself is still never evidence.
-- CLI path (`-d`): `maestro -d delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`, or any
-  delegate after the owner's `maestro -d` in their terminal or a `/maestro -d` grant in this
-  conversation (with a grant, the plain `maestro delegate ...` is enough). The vendored relay runs the engine
+- CLI path: `maestro delegate --contract <file> --tier heavy [--cli <key>] [--model <m>] [--variant <v>]`.
+  Never add `-d` yourself: the same command routes the task to a CLI implementer when the owner
+  has turned CLI delegation on (their terminal setting or a `/maestro -d` grant in this
+  conversation), and prints a native brief otherwise. The vendored relay runs the engine
   (default from the wizard, or `--cli`; `opencode` uses its configured model or `--model`)
   and marks the task returned on completion. Engines:
   claude, codex, kimi, opencode, zcode only. A failed or interrupted run exits 1 with
@@ -417,7 +420,7 @@ Details: [references/karpathy.md](references/karpathy.md).
 
 Hooks are installed per project with `maestro -h` (host from `MAESTRO_HOST`, else
 claude-code) or `maestro hooks install --host <id>`; check them with `maestro doctor`.
-Hosts: claude-code, codex, kimi-code, zcode, opencode. Removing hooks is the owner's job
+Hosts: claude-code, codex, kimi-code, zcode, opencode, antigravity. Removing hooks is the owner's job
 from their own terminal; the guard denies it inside a session. Updating MAESTRO is the
 owner's action too: they run `maestro update` from their own terminal; never run it (or
 `maestro link`/`maestro unlink`) in a session. A host without hooks gets

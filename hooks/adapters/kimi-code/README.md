@@ -38,14 +38,14 @@ PreCompact (archive), SessionEnd.
 - Hooks run through Git Bash on Windows, so the command uses forward slashes.
 - No `user_prompt_submit` (MAESTRO does not use it).
 - Kimi Code 2.10.0 exports `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID` into every
-  Bash tool child (live-verified 2026-12-13 in the installed binary), so the CLI refuses the
-  owner-only commands (`maestro -d`, `maestro delegation native`) in a Kimi session even
-  though no hook runs. `KIMI_SESSION_ID` is kept for older builds.
+  Bash tool child (see "Verified vs assumed" below), so the CLI refuses the owner-only
+  commands (`maestro -d`, `maestro delegation native`) in a Kimi session even though no
+  hook runs.
 
 ## Verified vs assumed
 
 - VERIFIED (reference adapter): the `[[hooks]]` block shape and text-level merge (install.js:177-195, 589-704); exactly four fields per block (README:5-8); the event list (README:10-19, minus user_prompt_submit); PreCompact return ignored; Git Bash on Windows.
 - VERIFIED LIVE (2026-11-18, Kimi Code 2.5.3): the project file `.kimi-code/local.toml` is not loaded; hooks come only from `~/.kimi-code/config.toml`. This contradicts the earlier assumption that the reference adapter's project-level `local.toml` is read.
-- VERIFIED LIVE (2026-12-13, Kimi Code 2.10.0): the Bash tool child environment carries `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID`, so the CLI sees a Kimi session and refuses the owner-only commands.
+- VERIFIED (static, 2026-12-13, Kimi Code 2.10.0): the spawn code of the installed binary puts `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child, so the CLI sees a Kimi session and refuses the owner-only commands; `KIMI_SESSION_ID` is kept for older builds. A live env check is still pending.
 - NOT VERIFIED: the newer-archive restore at the next SessionStart (no hook ran in the live session, so it could not be checked).
 - ASSUMPTION: `timeout` is in seconds (60).

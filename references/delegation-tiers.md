@@ -19,7 +19,7 @@ it. Under `-d`:
 
 | Work | Who |
 |---|---|
-| features, refactors, bug fixes, heavy tests (any code) | CLI implementer, `maestro -d delegate --tier heavy` |
+| features, refactors, bug fixes, heavy tests (any code) | CLI implementer, `maestro delegate --contract <file> --tier heavy` (never add `-d` yourself) |
 | planning, architecture, review of what an implementer returned | specialized subagent |
 | web research, evidence gathering, reading and summarizing | light subagent |
 | light tests written under your direction | specialized subagent, scope test files only |
@@ -149,8 +149,9 @@ and appends the chained `DELEGATION_GRANTED` event bound to its `session_id`) or
 "owner-terminal"`, until the owner runs `maestro delegation native` there). Only the
 matching chained event makes either count: `DELEGATION_ENABLED` records the setting
 file's sha256, and `DELEGATION_GRANTED` records the grant body's digest. A setting file
-or session record without it is ignored and named by `maestro status`. An agent's
-`maestro -d`/`maestro -d delegate` is refused `OWNER_TERMINAL_REQUIRED` when neither is
+or session record without it is ignored and named by `maestro status`. An agent that
+tries to turn CLI delegation on itself (`maestro -d`, or the `delegate` command with
+`-d`) is refused `OWNER_TERMINAL_REQUIRED` when neither is
 on, and the agent has no route to either file: the guard denies its write and shell
 spellings (`CLI_ONLY_FILE`) and any shell command that runs the real `maestro` with
 `-d`/`--delegate`/`delegation native` other than as one plain command, or that sets

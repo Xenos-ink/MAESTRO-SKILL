@@ -95,7 +95,8 @@ const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent']);
 // Hosts whose session markers the CLI knows (lib/core/owner.js SESSION_MARKERS)
 // AND whose markers were verified: claude-code (CLAUDECODE,
 // CLAUDE_CODE_ENTRYPOINT, live-verified), kimi-code (KIMI_CODE_SESSION_ID,
-// KIMI_CODE_WORKSPACE_ID, live-verified in Kimi Code 2.10.0) and opencode
+// KIMI_CODE_WORKSPACE_ID, verified statically in the spawn code of Kimi Code
+// 2.10.0; a live env check is still pending) and opencode
 // (OPENCODE, verified in the installed @opencode/cli binary). On every other
 // host (antigravity, and codex and zcode whose markers are not verified) a
 // lone static `maestro -d` would not be refused by the CLI, so the guard
@@ -357,7 +358,7 @@ function judgeSubagentLaunch(payload, root) {
   if (heavy.length && delegationEnabled(root, payload.session_id)) {
     return deny(
       'CLI_DELEGATION_REQUIRED',
-      `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro -d delegate --tier heavy\`, not on a subagent.`,
+      `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself; the owner has turned CLI delegation on), not on a subagent.`,
       [],
     );
   }
@@ -425,6 +426,16 @@ function judge(payload, root, env, actor, opts = {}) {
     if (opts.host && !MARKER_HOSTS.has(opts.host)) {
       const kind = ownerModeInvocation(command);
       if (kind === 'disable' || (kind === 'enable' && !settingEnabled(root))) {
+        // R3-1: under an owner grant the CLI delegation is already on, so
+        // the command works without -d. The agent is told to drop the
+        // switch, not to ask the owner for it.
+        if (kind === 'enable' && delegationEnabled(root, payload.session_id)) {
+          return deny(
+            'OWNER_ESCAPE',
+            'CLI delegation is already on for this conversation: run the command without -d (`maestro delegate --contract <file> --tier heavy`); you never turn -d on or off yourself.',
+            [],
+          );
+        }
         return deny(
           'OWNER_ESCAPE',
           'On this host the CLI has no verified session marker to refuse `maestro -d` / `maestro delegation native` itself: CLI delegation is the owner\'s, so ask the owner to run it from their own terminal. You never turn -d on or off yourself.',
@@ -468,7 +479,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (engineRun && actor.kind !== 'executor' && cliMode) {
     return deny(
       'CLI_DIRECT_LAUNCH',
-      `${engineRun} launches an engine CLI directly; with -d a CLI implementer runs only through \`maestro -d delegate --contract <file> --tier heavy\`, which renders the contract, runs the vendored relay and records the evidence.`,
+      `${engineRun} launches an engine CLI directly; with -d a CLI implementer runs only through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself), which renders the contract, runs the vendored relay and records the evidence.`,
       [],
     );
   }
@@ -510,7 +521,7 @@ function judge(payload, root, env, actor, opts = {}) {
     if (code.length) {
       return deny(
         'CLI_DELEGATION_REQUIRED',
-        `CLI delegation is on (-d): a subagent writes test files only, and ${code.join(', ')} is code. Send the coding to a CLI implementer through \`maestro -d delegate --tier heavy\`.`,
+        `CLI delegation is on (-d): a subagent writes test files only, and ${code.join(', ')} is code. Send the coding to a CLI implementer through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself).`,
         code,
       );
     }

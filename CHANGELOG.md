@@ -70,6 +70,18 @@ review and test skills ship, and MAESTRO is MIT licensed.
 - The 0.8.1 Antigravity hooks adapter and owner-only command guard are included; its
   conversation-bound delegation record and prompt-set mode are replaced by the owner setting
   and the chained chat grant.
+- The doctrine and the prompt reminder no longer tell the agent to run `maestro -d delegate`:
+  the agent runs `maestro delegate --contract <file> --tier heavy`, which routes the task to a
+  CLI implementer when the owner has turned CLI delegation on and prints a native brief
+  otherwise. The agent never adds `-d`. The README points at the same command.
+- The guard's refusal of the agent's own `maestro -d` under an owner grant names the grant and
+  points at the command without `-d` (`maestro delegate --contract <file> --tier heavy`).
+- `maestro testplan check` refuses a scenario whose field is left empty (a trailing `---` or a
+  heading is not a value), and a value may be written as a paragraph after a blank line: a `#`
+  comment and a `---` line inside a fenced code block belong to the value. The plan is split at
+  the `## S-NNN` headings before the fences are read, so a fence never crosses a scenario
+  heading: a stray fence can no longer hide the next scenario from the check, and only a bare
+  fence closes a block.
 
 ### Fixed
 
@@ -81,11 +93,12 @@ review and test skills ship, and MAESTRO is MIT licensed.
 - Rework status and evidence are saved in one commit, and stale evidence is not cited
   after a recontract.
 - The owner-only commands are refused inside a Kimi Code session: Kimi Code 2.10.0 exports
-  `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child, and the
+  `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child (verified
+  statically in the installed binary; the live env check is still pending), and the
   CLI reads them as session markers.
 - The guard refuses the owner-only delegation switches itself on the hosts whose session
-  markers are not verified (antigravity, codex, zcode); claude-code, kimi-code and opencode
-  are verified and keep the CLI's own refusal.
+  markers are not verified (antigravity, codex, zcode); claude-code is live-verified, and
+  opencode and kimi-code are verified statically, so they keep the CLI's own refusal.
 - A bare `maestro` run no longer drops the chat grant of the conversation.
 
 ### Removed

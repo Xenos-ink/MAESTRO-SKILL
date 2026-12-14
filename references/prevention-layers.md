@@ -168,7 +168,7 @@ pre_tool_use hook.
   supported route is still `maestro delegate`.
 - Direct engine launch with `-d` (main agent and subagents), `CLI_DIRECT_LAUNCH`: the same
   launches are denied under `-d` too; the only route to a CLI implementer is
-  `maestro -d delegate --tier heavy`.
+  `maestro delegate --contract <file> --tier heavy` (never add `-d` yourself).
 - Subagent launch (Task, Agent; every mode), `SUBAGENT_WITHOUT_BRIEF`: the tool input must
   name an existing `.maestro/evidence/<NN>/<task>/brief.md` or `.maestro/session/briefs/*.md`.
   Under `-d` a brief whose first line says `tier heavy` is denied `CLI_DELEGATION_REQUIRED`.
@@ -183,7 +183,7 @@ pre_tool_use hook.
   its own tool call. Do not rephrase it to slip past the scan: use a read-only command, the
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
 - Owner-terminal commands are also refused by the CLI itself (it holds however the command
-  line was spelled): `maestro -d` (and `maestro -d delegate`) when CLI delegation is not
+  line was spelled): `maestro -d` (and the `delegate` command with `-d`) when CLI delegation is not
   already on, `maestro delegation native`, `maestro hooks remove`, `maestro hooks restore`
   and `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process
   runs inside an agent session, detected by any non-empty one of the environment markers
