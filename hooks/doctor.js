@@ -16,7 +16,24 @@ const path = require('node:path');
 
 const installer = require('./install.js');
 
-function inspect(root, host) {
+function codexRuntime(root, entries) {
+  const script = path.join(__dirname, 'adapters', 'codex', 'probe.js');
+  const res = spawnSync(process.execPath, [script, root], {
+    input: JSON.stringify(entries), encoding: 'utf8', windowsHide: true, timeout: 9000, maxBuffer: 4096,
+  });
+  const state = res.status === 0 ? res.stdout.trim() : 'unknown';
+  const messages = {
+    trusted: 'trusted and enabled in Codex (execution not tested)',
+    untrusted: 'UNTRUSTED: Codex skips unapproved hooks. Review them in /hooks',
+    disabled: 'DISABLED: check /hooks and features.hooks',
+    'not-loaded': 'NOT LOADED: check project trust, features.hooks and /hooks',
+    unknown: 'UNKNOWN: cannot verify runtime trust. Check /hooks in Codex',
+  };
+  const runtime = Object.hasOwn(messages, state) ? state : 'unknown';
+  return { runtime, detail: messages[runtime] };
+}
+
+function inspect(root, host, { runtime = false } = {}) {
   const target = installer.targetFile(root, host);
   const config = installer.rel(root, target);
   const buf = installer.readBuffer(target);
@@ -42,7 +59,10 @@ function inspect(root, host) {
       const detail = missing.length ? `missing events: ${missing.join(', ')}` : `entries do not invoke ${installer.CORE}`;
       return { ...fact, state: 'broken', detail };
     }
-    if (host === 'codex') return { ...fact, state: 'installed', detail: 'configuration present, runtime trust not verified' };
+    if (host === 'codex') {
+      const trust = runtime ? codexRuntime(root, ours) : { runtime: 'unknown', detail: 'runtime trust not verified' };
+      return { ...fact, state: 'installed', ...trust };
+    }
     return { ...fact, state: 'installed' };
   }
   if (hasBackup) return { ...fact, state: 'backup-pending', detail: 'run "maestro hooks restore --host ' + host + '"' };
@@ -58,7 +78,7 @@ function vendored() {
 
 function report(root) {
   const delegates = vendored();
-  return installer.HOSTS.map((host) => ({ ...inspect(root, host), delegates }));
+  return installer.HOSTS.map((host) => ({ ...inspect(root, host, { runtime: true }), delegates }));
 }
 
 module.exports = { inspect, report, vendored };

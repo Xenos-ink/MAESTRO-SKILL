@@ -3,7 +3,7 @@
 // P9 — session_start (§6.7):
 //   source=compact → restore the newest valid archive (§6.8) and inject a
 //     bounded (< 2000 chars) summary of the nine items plus file references.
-//   hosts without a compact source (kimi-code, codex) → the same restore when
+//   hosts without a compact source (including older Codex payloads) → the same restore when
 //     the newest archive is newer than the last restored_from in
 //     .maestro/session/current.json; never twice for the same archive.
 //   otherwise (startup/resume) → status, next action, and every
@@ -23,7 +23,7 @@ const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
 const session = require('../../../lib/commands/session.js');
 
-const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'codex', 'antigravity'];
+const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'antigravity'];
 const MAX_CONTEXT = 1990;
 const MAX_LINE = 300;
 const MAX_NOTE = 200;
@@ -131,8 +131,10 @@ function run(ctx) {
   const before = readCurrent(root);
   const lastRestore = before.restored_from || null;
 
-  const wantRestore =
-    payload.source === 'compact' || (NO_COMPACT_SOURCE_HOSTS.includes(ctx.host) && hasNewerArchive(root, lastRestore));
+  // Codex and Claude both identify a native compaction. Do not replay a
+  // checkpoint on normal startup, resume, or a fork with an explicit source.
+  const fallback = NO_COMPACT_SOURCE_HOSTS.includes(ctx.host) || (ctx.host === 'codex' && !payload.source);
+  const wantRestore = payload.source === 'compact' || (fallback && hasNewerArchive(root, lastRestore));
 
   let lines;
   if (wantRestore) {

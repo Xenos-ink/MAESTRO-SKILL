@@ -63,7 +63,14 @@ function run(ctx) {
       if (sameConversation) session.grantChat(root, sessionId);
       else ignored = true;
     }
-    const lines = [session.delegationEnabled(root, sessionId) ? CLI : NATIVE];
+    const cli = session.delegationEnabled(root, sessionId);
+    const lines = [cli ? CLI : NATIVE];
+    if (ctx.host === 'codex') {
+      lines[0] = cli
+        ? 'MAESTRO delegation: cli. Coding only via maestro delegate --tier heavy with a contract. Never add -d or run engines directly.'
+        : 'MAESTRO delegation: native. No engine CLI or -d.';
+      lines.push('No product edits by the lead. Use maestro status for progress. Brief only, fork_turns="none" when supported. Wait for completion without polling logs.');
+    }
     if (ignored) {
       lines.push(
         `MAESTRO: this /maestro -d was not granted to conversation ${sessionId}; the open session record belongs to another conversation. Start a new conversation or ask the owner to run \`maestro -d\` in their own terminal.`,

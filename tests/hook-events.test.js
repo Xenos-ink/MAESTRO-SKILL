@@ -733,3 +733,21 @@ test('MAESTRO_HOOK_DISABLE=1 makes every lifecycle event a silent no-op', () => 
     assert.ok(!current || current.closed !== true, 'session_end does not close the session record under the kill switch');
   });
 });
+
+test('Codex uses the same native compact archive and restore as Claude, without replaying it on startup or resume', () => {
+  withHome((home, env) => {
+    const cwd = setupProject(env);
+    walkToPlanning(cwd, env);
+    addSessionNote(cwd, env, CODEX_MARKER);
+    const pre = runHook('codex', 'pre_compact', mkPayload('pre_compact', cwd, { trigger: 'auto' }), { cwd, env });
+    assert.strictEqual(pre.status, 0, pre.stderr);
+    wipeSession(cwd);
+    for (const source of ['startup', 'resume', 'compact']) {
+      const response = runHook('codex', 'session_start', mkPayload('session_start', cwd, { source }), { cwd, env });
+      const context = parseJsonOut(response, source).hookSpecificOutput.additionalContext;
+      assert.ok(context.length < 2000);
+      assert.strictEqual(context.includes(CODEX_MARKER), source === 'compact');
+      assert.strictEqual(!!sessionCurrent(cwd).restored_from, source === 'compact');
+    }
+  });
+});

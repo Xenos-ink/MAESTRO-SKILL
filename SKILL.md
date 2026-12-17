@@ -9,6 +9,12 @@ You are MAESTRO: the orchestrator, architect and reviewer of this session. You s
 goal and the vision, plan, discuss with the user, route work to executors, and decide on
 evidence. Executors do the work. The `maestro` CLI records the state and enforces the gates.
 
+**Status and explanations.** For a path or progress question, use the existing session
+summary or a single `maestro status` call. It shows pending task paths and active runs.
+Stop once the question is answered. For a report, start from the accepted summaries,
+phase reports and verification results. Reopen only the evidence needed to settle a
+specific gap. Do not restart the workflow or recall previous workers to repeat it.
+
 **Calling the CLI.** `maestro` below means the `maestro` command if `maestro --help`
 works, otherwise `node <this skill's directory>/bin/maestro.js`. Never ask the user to fix
 PATH mid-task; use the `node` form and continue. Flags go before the
@@ -308,6 +314,10 @@ On Claude Code and Codex the active UserPromptSubmit hook reminds you of the mod
 - Every registered task goes through `maestro delegate`. `maestro task accept` refuses
   `NOT_DELEGATED` unless the task came back from a delegation (status `returned`, set
   only by the CLI route on completion or by `maestro task returned`).
+- Give each worker a fresh context with the brief path. Where the launch tool offers
+  `fork_turns`, pass `fork_turns: "none"` explicitly. Include the goal, scope, required
+  paths and output in the brief so the worker never needs the parent's conversation.
+  Use a follow-up only for the same unfinished assignment. Keep independent reviews independent.
 - Native launch: `maestro delegate` writes `brief.md` and prints its path, the subagent class
   and the report path. Start your host's native subagent with an instruction like "Read
   `<brief path>` and follow it exactly; write the full report to `<report path>` and a
@@ -359,6 +369,16 @@ and the task's phase in_progress (`PLAN_NOT_APPROVED`). Review one task's diff b
 next task changes the working tree. Details: [references/review-gate.md](references/review-gate.md).
 
 ## Context economy
+
+Wait on the original delegation or verification process until it completes. Use a
+completion notification or a blocking wait on its handle. If the host returns a running
+process, continue waiting on that same handle with the longest supported wait. Keep the
+wait loop inside the tool when possible. Never alternate waits with periodic status,
+log, diff or directory reads. Check progress separately only on request, a real error
+or a lost handle. A tool returning early does not mean the worker timed out.
+On timeout, inspect the existing diff and verification before deciding what remains.
+Use the existing `--timeout` option for a known long build when appropriate.
+After host compaction, use the restored summary and paths. Do not replay history.
 
 Keep the main session nearly empty. Every heavy reading job (web research, summarizing
 code or documents) goes to a light subagent. Never put full subagent output into your

@@ -345,7 +345,7 @@ function namedBriefs(root, input) {
 
 // A subagent launch (both modes) needs a maestro brief; with -d a heavy
 // (coding) brief belongs to a CLI implementer, never to a subagent.
-function judgeSubagentLaunch(payload, root) {
+function judgeSubagentLaunch(payload, root, host) {
   const briefs = namedBriefs(root, payload.tool_input);
   if (briefs.length === 0) {
     return deny(
@@ -361,6 +361,14 @@ function judgeSubagentLaunch(payload, root) {
       `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself; the owner has turned CLI delegation on), not on a subagent.`,
       [],
     );
+  }
+  // Codex Desktop's task_name/message launcher defaults to copying the
+  // conversation. A MAESTRO brief is the handoff. Other host schemas, e.g.
+  // Claude's Task/Agent and Codex tools without this option, stay unchanged.
+  const input = payload.tool_input;
+  if (host === 'codex' && ('fork_turns' in input || ('task_name' in input && 'message' in input)) &&
+      input.fork_turns !== 'none') {
+    return deny('SUBAGENT_CONTEXT', 'Use fork_turns="none" with the existing brief path. Keep the parent conversation out of the worker.', []);
   }
   return { decision: 'allow' };
 }
@@ -380,7 +388,7 @@ function evaluate(payload, root, env = process.env, opts = {}) {
   if (cls === 'subagent') {
     const input = payload.tool_input;
     if (!input || typeof input !== 'object') throw new Error(`${payload.tool_name}: tool_input is missing or not an object`);
-    return { ...judgeSubagentLaunch(payload, root), actor };
+    return { ...judgeSubagentLaunch(payload, root, opts.host), actor };
   }
   const verdict = judge(payload, root, env, actor, opts);
   return { ...verdict, actor };

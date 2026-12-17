@@ -147,6 +147,12 @@ ones. A second run never asks.
 
 Hosts: claude-code, codex, kimi-code, zcode, opencode, antigravity.
 
+For Codex, `installed` only describes the file. `maestro doctor --json` also reports
+`runtime` for an installed configuration. Check for `trusted` before relying on
+the guard. For `untrusted` review the project commands in `/hooks`. For `disabled`,
+`not-loaded` or `unknown` check the host and project settings. The probe does
+not modify trust.
+
 ### Install and update
 
 These commands act on the skill folder, the folder that holds the running

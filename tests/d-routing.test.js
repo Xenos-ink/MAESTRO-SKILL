@@ -149,6 +149,14 @@ test('1. with -d a non-test scope on a light or specialized contract is refused 
     const tests = contractFile(root, 't2', ['tests/util.test.js']);
     ok(root, env, ['task', 'add', '01', 't1', '--contract', code]);
     ok(root, env, ['task', 'add', '01', 't2', '--contract', tests]);
+    const audit = require('../lib/core/audit.js');
+    audit.addActiveRun(root, 'test-token', { task_id: 't2', engine: 'kimi', started_at: '2026-01-01' });
+    const status = ok(root, env, ['status']).stdout;
+    assert.ok(status.indexOf('task: t2') < status.indexOf('task: t1'));
+    assert.ok(status.includes('active record: kimi'));
+    assert.ok(status.includes('.maestro/evidence/01/t2/'));
+    assert.ok(!status.includes('test-token'));
+    audit.removeActiveRun(root, 'test-token');
 
     setMode(root, 'cli');
     const refused = runCli(['delegate', '--contract', code, '--tier', 'specialized'], { cwd: root, env });
@@ -276,13 +284,18 @@ test('Codex prompt and launch handlers use the existing grant and research brief
     const brief = '.maestro/session/briefs/research.md';
     put(path.join(cwd, brief), '# Read README only');
     for (const tool_name of ['Agent', 'spawn_agent', 'collaboration.spawn_agent']) {
-      const launch = (message) => runHook('pre_tool_use', cwd, env, {
-        ...ctx, tool_name, tool_input: { task_name: 'research', message },
+      const launch = (message, opts = {}) => runHook('pre_tool_use', cwd, env, {
+        ...ctx, tool_name, tool_input: { task_name: 'research', message, ...opts },
       }, 'codex');
       const denied = JSON.parse(launch('Read README').stdout).hookSpecificOutput;
       assert.strictEqual(denied.permissionDecision, 'deny');
       assert.match(denied.permissionDecisionReason, /SUBAGENT_WITHOUT_BRIEF/);
-      const allowed = launch('Read ' + brief);
+      for (const opts of [{}, { fork_turns: 'all' }]) {
+        const out = JSON.parse(launch('Read ' + brief, opts).stdout).hookSpecificOutput;
+        assert.strictEqual(out.permissionDecision, 'deny');
+        assert.match(out.permissionDecisionReason, /SUBAGENT_CONTEXT/);
+      }
+      const allowed = launch('Read ' + brief, { fork_turns: 'none' });
       assert.strictEqual(allowed.status, 0);
       assert.strictEqual(allowed.stdout, '');
     }

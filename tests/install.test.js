@@ -942,3 +942,22 @@ test('-ls works before setup, --cli saves only the default, delegate options rem
     assert.deepStrictEqual(snapshotDir(cwd), before);
   });
 });
+
+test('Codex trust requires the enabled project commands, not an unrelated or partial registration', () => {
+  const { classify } = require('../hooks/adapters/codex/probe.js');
+  const root = mkProject();
+  const expected = [{ event: 'pre_tool_use', command: 'guard' }, { event: 'session_start', command: 'start' }];
+  const hooks = ['preToolUse', 'sessionStart'].map((eventName, index) => ({
+    command: expected[index].command, sourcePath: targetPath('codex', root), eventName,
+    source: 'project', trustStatus: 'trusted', enabled: true,
+  }));
+  const check = (patch, errors = []) => classify(root, expected, [{ cwd: root, hooks: [hooks[0], { ...hooks[1], ...patch }], errors }]);
+  assert.strictEqual(check({}), 'trusted');
+  assert.strictEqual(check({ trustStatus: 'untrusted' }), 'untrusted');
+  assert.strictEqual(check({ enabled: false }), 'disabled');
+  assert.strictEqual(check({ command: 'other' }), 'not-loaded');
+  assert.strictEqual(check({ source: 'user' }), 'not-loaded');
+  assert.strictEqual(check({ trustStatus: undefined }), 'unknown');
+  assert.strictEqual(check({}, ['bad config']), 'unknown');
+  assert.strictEqual(classify(root, expected, []), 'unknown');
+});
