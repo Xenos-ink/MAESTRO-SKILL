@@ -15,12 +15,15 @@ for the session directory. A bare or partial `.maestro/` directory never makes a
 |---|---|
 | `-d`, `--delegate` | CLI delegation for heavy tasks. Owner's terminal: bare `maestro -d` persists the project setting (also while a chat grant is active); from the chat the owner invokes `/maestro -d` and the prompt hook grants it for that conversation, bound to its `session_id`. An agent's `-d` is refused `OWNER_TERMINAL_REQUIRED` when neither is on. Every persistent enable appends a hash-chained `DELEGATION_ENABLED` history event with the setting file's sha256, and a chat grant appends `DELEGATION_GRANTED` with the grant body's sha256; only the matching event makes the file or record count. `maestro status` and `maestro session` show it and name a file without its event as ignored. |
 | `-h`, `--hooks` | install the project hooks (bare `maestro -h`) |
+| `-c`, `-k`, `-a`, `-z`, `-o`, `-cl` | with `-h` select codex, kimi-code, antigravity, zcode, opencode, claude-code respectively. One host per invocation, overriding MAESTRO_HOST. |
+| `maestro -ls` | list hook hosts, supported CLI implementers, detected engines and saved default. Does not run setup or change the project. |
+| `maestro --cli <engine>` | owner's terminal, set the global default CLI using the wizard's discovery checks. Can be combined with `-h -d -c` after initialization. Alone it neither grants delegation nor starts a task. `delegate --cli <engine>` still overrides one task only. |
 | `--help` | usage; `maestro help` prints the same |
 | `--version` | prints `maestro <VERSION>`; `maestro version` prints the same |
 
 Flags come before the command. Order and repetition do not matter: `-d -h`, `-h -d` and
 `-d -d -h` are the same. An unknown flag exits 2 with
-`maestro: unknown flag "<x>". Known: -d, -h, --help, --version`; a cluster such as `-dh` is refused
+`maestro: unknown flag "<x>". Known: -d, -h, --help, --version, -c, -k, -a, -z, -o, -cl, --cli, -ls`; a cluster such as `-dh` is refused
 with the hint "use -d -h". `-h` never means help.
 
 ## Exit codes
@@ -38,7 +41,7 @@ with the hint "use -d -h". `-h` never means help.
 
 | Command | Does |
 |---|---|
-| `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-d` from the owner's terminal it first writes the persistent setting `.maestro/project/delegation.json` (`set_by: "owner-terminal"`). An agent's bare `maestro` never resets an active owner setting or chat grant; an owner's bare `maestro` records the conversation `native` (a chat grant for that conversation ends, while the persistent `delegation.json` setting still applies). With `-h` installs hooks for `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
+| `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-d` from the owner's terminal it first writes the persistent setting `.maestro/project/delegation.json` (`set_by: "owner-terminal"`). An agent's bare `maestro` never resets an active owner setting or chat grant; an owner's bare `maestro` records the conversation `native` (a chat grant for that conversation ends, while the persistent `delegation.json` setting still applies). With `-h` installs hooks for the explicit shortcut, `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
 | `maestro delegation native` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Turns the persistent CLI-delegation setting off (`.maestro/project/delegation.json` becomes native), resets the session record to native, and appends a hash-chained `DELEGATION_DISABLED` history event (setter and time) |
 | `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root |
 | `maestro status` | root, delegation mode and (when cli) how and when it was turned on (`set by owner-terminal at <ts>` from the hash-chained event, or the chat grant), state (and "from" when suspended), plan, last transition, next allowed transitions |

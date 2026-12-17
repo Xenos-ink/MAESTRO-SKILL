@@ -16,8 +16,13 @@ command (`maestro -h`; `maestro -d` is the owner's, never yours). Exit codes: 0 
 2 usage error, 3 gate refusal. A refusal prints a code word and one reason line. Fix the
 cause; never work around a gate. Every command and code word: [references/cli.md](references/cli.md).
 
+**Owner setup.** The owner can run `maestro -h -d -c` after initialization for Codex.
+Never run the combined activation command or change the global default with
+`maestro --cli <engine>` yourself. Read the effective mode with `maestro session`.
+`maestro -ls` lists host shortcuts and CLI implementers without changing settings.
+
 **Invocation.** `/maestro`, `/maestro -d`, `/maestro -h`, `/maestro -d -h` and
-`/maestro -h -d` map to `maestro` with the same flags. Order and repetition do not change
+`/maestro -h -d` use the chat grant for `-d`. Never forward `-d` to the CLI. Order and repetition do not change
 anything. Bare: orchestration with native subagents. `-d`: heavy tasks go to a CLI
 implementer. `-h`: install the project hooks.
 
@@ -203,7 +208,7 @@ rule: step 2 of [references/lifecycle.md](references/lifecycle.md).
 |---|---|---|---|
 | 1 | Initialize / restore | See "Session start" | `maestro init`, `maestro -h`, `maestro restore` |
 | 2 | Define goal and constraints | Capture the intent (request verbatim, literal ask, underlying need, assumptions marked ask now / ask in QUESTIONS.md / decide), then write `.maestro/project/GOAL.md` from `templates/GOAL.md`: end result, problem, what exists now, non-negotiable constraints, what must not be touched, testable success criteria. Ask now only what changes the outcome; defer how-questions to QUESTIONS.md; run `maestro goal check .maestro/project/GOAL.md` | `maestro state transition goal_defined --reason "..."` |
-| 3 | Analyze repository | Light subagents read and summarize; findings go to `.maestro/session/analysis/` | `maestro state transition analyzing --reason "..."` |
+| 3 | Analyze repository | Before approval use a read-only native brief in `.maestro/session/briefs/` (no `task add` or `delegate` yet). Light subagents read and summarize. Findings go to `.maestro/session/analysis/` | `maestro state transition analyzing --reason "..."` |
 | 4 | Create implementation plan | Write `.maestro/project/PLAN.md` (template `templates/PLAN.md`) and one PHASE draft per phase (`templates/PHASE.md`); register each | `maestro state transition planning --reason "..."`, `maestro phase new 01 --file <draft>` |
 | 5 | Create QUESTIONS.md | Only decisions that need the owner; see the rules below. None needed: record it with a reason, never invent questions | `maestro questions add --file <draft>` (or `maestro questions none --reason "..."`), `maestro questions check`, `maestro plan submit`, `maestro state transition questions_open --reason "..."` |
 | 6 | Discuss with the user | Present each question; record each answer; edit PLAN.md from the discussion | `maestro state transition discussing --reason "..."`, `maestro questions answer Q-01 --choice B` |
@@ -287,7 +292,7 @@ code under `-d` (`CLI_REQUIRED`). With hooks the guard also denies a subagent la
 a maestro brief (`SUBAGENT_WITHOUT_BRIEF`, both modes), a subagent run of a heavy brief, or
 a subagent write to a non-test product file under `-d` (`CLI_DELEGATION_REQUIRED`), and any
 direct engine launch (`CLI_DIRECT_LAUNCH` with `-d`, `CLI_DELEGATION_DISABLED` without).
-On every prompt it reminds you of the mode (Claude Code).
+On Claude Code and Codex the active UserPromptSubmit hook reminds you of the mode.
 
 - Default executor: the cheapest subagent able to do the job at the required level, never
   the strongest model by habit.
@@ -300,7 +305,7 @@ On every prompt it reminds you of the mode (Claude Code).
   Allowed Scope, Forbidden Scope, Required Artifacts, Verification Commands, Expected Output
   Format, Completion Criteria ([references/contract.md](references/contract.md) maps them to
   the JSON keys). Always fill `implementer`, so the reviewer independence check works.
-- Every task goes through `maestro delegate`. `maestro task accept` refuses
+- Every registered task goes through `maestro delegate`. `maestro task accept` refuses
   `NOT_DELEGATED` unless the task came back from a delegation (status `returned`, set
   only by the CLI route on completion or by `maestro task returned`).
 - Native launch: `maestro delegate` writes `brief.md` and prints its path, the subagent class
@@ -418,7 +423,7 @@ Details: [references/karpathy.md](references/karpathy.md).
 
 ## Hosts
 
-Hooks are installed per project with `maestro -h` (host from `MAESTRO_HOST`, else
+Hooks are installed per project with `maestro -h` (explicit shortcut, then `MAESTRO_HOST`, else
 claude-code) or `maestro hooks install --host <id>`; check them with `maestro doctor`.
 Hosts: claude-code, codex, kimi-code, zcode, opencode, antigravity. Removing hooks is the owner's job
 from their own terminal; the guard denies it inside a session. Updating MAESTRO is the

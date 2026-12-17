@@ -178,7 +178,7 @@ test('2. a subagent launch needs a maestro brief; with -d a heavy brief is refus
 
   for (const mode of ['native', 'cli']) {
     setMode(root, mode);
-    for (const tool of ['Task', 'Agent']) {
+    for (const tool of ['Task', 'Agent', 'spawn_agent', 'collaboration.spawn_agent']) {
       const bare = guard.evaluate(payload(root, tool, { description: 'x', prompt: 'Fix the bug in src/util.js' }), root, {});
       assert.strictEqual(bare.code, 'SUBAGENT_WITHOUT_BRIEF', `${mode}/${tool}: no brief`);
       const missing = guard.evaluate(payload(root, tool, { prompt: say('.maestro/evidence/01/t9/brief.md') }), root, {});
@@ -222,8 +222,8 @@ test('4. with -d a direct engine or relay launch is refused CLI_DIRECT_LAUNCH', 
   }
 });
 
-function runHook(event, cwd, env, input) {
-  return spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', event], {
+function runHook(event, cwd, env, input, host = 'claude-code') {
+  return spawnSync(process.execPath, [HOOK_ENTRY, '--host', host, '--event', event], {
     cwd,
     env: { ...process.env, ...env },
     input: JSON.stringify(input),
@@ -260,6 +260,31 @@ test('6. claude-code install registers UserPromptSubmit and guards Task and Agen
     const matchers = settings.hooks.PreToolUse.map((e) => e.matcher || '');
     for (const tool of ['Task', 'Agent']) {
       assert.ok(matchers.some((m) => new RegExp(`^(?:${m})$`).test(tool)), `PreToolUse matcher covers ${tool}: ${matchers}`);
+    }
+  });
+});
+
+test('Codex prompt and launch handlers use the existing grant and research brief', () => {
+  withHome((home, env) => {
+    const cwd = mkProject();
+    ok(cwd, env, ['init']);
+    const ctx = { cwd, session_id: 'codex-test' };
+    const prompt = runHook('user_prompt_submit', cwd, env, { ...ctx, prompt: '/maestro -d' }, 'codex');
+    assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /delegation: cli/);
+    assert.strictEqual(JSON.parse(runCli(['session'], { cwd, env }).stdout).set_by, 'owner-chat');
+    assert.ok(!fs.existsSync(path.join(cwd, '.maestro', 'project', 'delegation.json')));
+    const brief = '.maestro/session/briefs/research.md';
+    put(path.join(cwd, brief), '# Read README only');
+    for (const tool_name of ['Agent', 'spawn_agent', 'collaboration.spawn_agent']) {
+      const launch = (message) => runHook('pre_tool_use', cwd, env, {
+        ...ctx, tool_name, tool_input: { task_name: 'research', message },
+      }, 'codex');
+      const denied = JSON.parse(launch('Read README').stdout).hookSpecificOutput;
+      assert.strictEqual(denied.permissionDecision, 'deny');
+      assert.match(denied.permissionDecisionReason, /SUBAGENT_WITHOUT_BRIEF/);
+      const allowed = launch('Read ' + brief);
+      assert.strictEqual(allowed.status, 0);
+      assert.strictEqual(allowed.stdout, '');
     }
   });
 });

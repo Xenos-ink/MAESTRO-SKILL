@@ -3,7 +3,7 @@
 // P10 — project-level hook installer (master mission §6.7 "Installer").
 // One config file per host, merged idempotently:
 //   claude-code  .claude/settings.json   hooks.<Event>[] groups {matcher?, hooks:[{type,command,timeout}]}
-//   codex        .codex/hooks.json       <Event>[] flat entries at the JSON root
+//   codex        .codex/hooks.json       hooks.<Event>[] groups {hooks:[{type,command,timeout}]}
 //   kimi-code    .kimi-code/local.toml   [[hooks]] blocks of event/matcher/command/timeout only
 //   zcode        .zcode/config.json      hooks.enabled=true, hooks.events.<Event>[] type:"process"
 //   opencode     .opencode/plugins/maestro.js  generated plugin (experimental)
@@ -54,7 +54,7 @@ const SPEC = {
   codex: {
     file: ['.codex', 'hooks.json'],
     kind: 'json',
-    events: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
+    events: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
     matchers: {},
   },
   'kimi-code': {
@@ -89,7 +89,7 @@ const SPEC = {
 const CODEX_STEPS = [
   'codex: two manual steps are required before these hooks run:',
   '  1. enable the hooks feature flag features.hooks = true (the [features] table, key hooks, in your Codex config.toml)',
-  '  2. in a Codex session in this project, run /hooks and trust the project hooks',
+  '  2. in a trusted Codex project, run /hooks and trust the project hooks',
 ];
 
 // Live finding F-4 (2026-11-18): Kimi Code 2.5.3 loads hooks only from the
@@ -165,8 +165,7 @@ function parseJson(text, file) {
 }
 
 function container(doc, host, create) {
-  if (host === 'codex') return doc;
-  if (host === 'claude-code') {
+  if (host === 'claude-code' || host === 'codex') {
     if (!doc.hooks && create) doc.hooks = {};
     return doc.hooks;
   }
@@ -197,8 +196,18 @@ function stripList(list, host) {
 }
 
 function stripJson(doc, host) {
+  // Legacy Codex installs wrote flat root entries. Remove only our own
+  // commands, leaving foreign data intact for backup and drift detection.
+  if (host === 'codex') stripEvents(doc, host);
   const c = container(doc, host, false);
   if (!c || typeof c !== 'object') return doc;
+  stripEvents(c, host);
+  if (host === 'antigravity' && Object.keys(c).length === 0) delete doc.maestro;
+  if (host === 'codex' && !Array.isArray(c) && Object.keys(c).length === 0) delete doc.hooks;
+  return doc;
+}
+
+function stripEvents(c, host) {
   for (const event of Object.keys(c)) {
     if (!Array.isArray(c[event])) continue;
     const kept = stripList(c[event], host);
@@ -206,15 +215,39 @@ function stripJson(doc, host) {
     if (kept.length === 0) delete c[event];
     else c[event] = kept;
   }
-  if (host === 'antigravity' && doc.maestro && Object.keys(doc.maestro).length === 0) delete doc.maestro;
-  return doc;
+}
+
+// A flat config cannot be loaded by Codex. Never silently relocate foreign hooks.
+function checkCodex(doc, file) {
+  const extra = Object.keys(doc).find((key) => key !== 'hooks' && key !== 'description');
+  if (extra) throw new Error(`${file}: unexpected root field "${extra}", expected hooks.<event>[].hooks[]`);
+  if (doc.hooks === undefined) return;
+  if (!doc.hooks || typeof doc.hooks !== 'object' || Array.isArray(doc.hooks)) {
+    throw new Error(`${file}: hooks must be an object`);
+  }
+  for (const [event, groups] of Object.entries(doc.hooks)) {
+    if (!Array.isArray(groups) || groups.some((group) => !Array.isArray(group?.hooks))) {
+      throw new Error(`${file}: expected hooks.${event}[].hooks[]`);
+    }
+    for (const group of groups) {
+      for (const entry of group.hooks) {
+        if (!entry || entry.type !== 'command' || typeof entry.command !== 'string') {
+          throw new Error(`${file}: invalid Codex command in ${event}`);
+        }
+        if (isOurs(entry.command, 'codex') && entry.command.match(/--event ([a-z_]+)/)?.[1] !== NORMALIZED[event]) {
+          throw new Error(`${file}: wrong MAESTRO event in ${event}`);
+        }
+      }
+    }
+  }
 }
 
 function ourJsonItem(host, event) {
   const matcher = SPEC[host].matchers[event];
-  if (host === 'claude-code') {
+  if (host === 'claude-code' || host === 'codex') {
+    const timeout = host === 'codex' && event === 'SessionEnd' ? 3 : TIMEOUT_S;
     const group = matcher ? { matcher } : {};
-    group.hooks = [{ type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S }];
+    group.hooks = [{ type: 'command', command: hookCommand(host, event), timeout }];
     return group;
   }
   if (host === 'antigravity') {
@@ -226,7 +259,6 @@ function ourJsonItem(host, event) {
     }
     return { type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S };
   }
-  if (host === 'codex') return { type: 'command', command: hookCommand(host, event), timeout: TIMEOUT_S };
   const entry = { type: 'process', command: 'node', args: hookArgs(host, event), timeoutMs: TIMEOUT_S * 1000 };
   if (matcher) entry.matcher = matcher;
   return entry;
@@ -234,6 +266,7 @@ function ourJsonItem(host, event) {
 
 function installJson(text, host, file) {
   const doc = stripJson(parseJson(text, file), host);
+  if (host === 'codex') checkCodex(doc, file);
   const c = container(doc, host, true);
   for (const event of SPEC[host].events) {
     if (c[event] !== undefined && !Array.isArray(c[event])) throw new Error(`${file}: "${event}" is not a list`);
@@ -387,7 +420,9 @@ function ourEntries(host, text, file) {
     }
     return out;
   }
-  const c = container(parseJson(text, file), host, false);
+  const doc = parseJson(text, file);
+  if (host === 'codex') checkCodex(doc, file);
+  const c = container(doc, host, false);
   if (!c || typeof c !== 'object') return out;
   for (const list of Object.values(c)) {
     if (!Array.isArray(list)) continue;

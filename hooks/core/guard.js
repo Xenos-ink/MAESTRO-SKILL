@@ -90,8 +90,8 @@ const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec
 // connector registry). Their write-like verbs (update_plan, set_setting)
 // never touch project files.
 const HOST_UI_MCP = /^mcp__(?:ccd_[a-z_]*|visualize|claude_browser|claude-in-chrome|scheduled-tasks|mcp-registry)__/;
-// Native subagent launchers (Claude Code Task/Agent, OpenCode task, Antigravity invoke_subagent).
-const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent']);
+// Native subagent launchers (Claude Code Task/Agent, Codex spawn_agent, OpenCode task, Antigravity invoke_subagent).
+const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent', 'spawn_agent', 'collaboration.spawn_agent']);
 // Hosts whose session markers the CLI knows (lib/core/owner.js SESSION_MARKERS)
 // AND whose markers were verified: claude-code (CLAUDECODE,
 // CLAUDE_CODE_ENTRYPOINT, live-verified), kimi-code (KIMI_CODE_SESSION_ID,
@@ -388,7 +388,7 @@ function evaluate(payload, root, env = process.env, opts = {}) {
 
 // A maestro invocation (maestro, maestro.js, flags such as -d -h first) of an
 // owner-only subcommand.
-const OWNER_ONLY = /(?:^|[\s;&|("'/\\])(?:maestro(?:-skill)?(?:\.js|\.cmd|\.ps1|\.exe)?)(?:\s+-[A-Za-z]+)*\s+(?:update|uninstall|mission\s+(?:shelve|resume))\b/i;
+const OWNER_ONLY = /(?:^|[\s;&|("'/\\])(?:maestro(?:-skill)?(?:\.js|\.cmd|\.ps1|\.exe)?)(?:\s+-[A-Za-z]+)*\s+(?:--cli|update|uninstall|mission\s+(?:shelve|resume))\b/i;
 
 function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
@@ -450,7 +450,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
-      '`maestro update`, `maestro uninstall` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
+      '`maestro --cli`, `maestro update`, `maestro uninstall` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }

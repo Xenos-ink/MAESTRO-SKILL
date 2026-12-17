@@ -1063,7 +1063,9 @@ function scanShell(command, { raw = false, cwd = process.cwd() } = {}) {
     }
   }
   scanText(command, ctx, 0, false);
-  if (raw) scanText(command, ctx, 0, true);
+  // A comment in a shell substitution can unbalance the segment lexer's
+  // quotes for subagents too. Recheck ambiguous quoting without main-only rules.
+  if (raw || (/`\s*#/.test(command) && quoteDesync(command))) scanText(command, ctx, 0, true);
   if (ctx.applyPatch) {
     // A shell/exec run of apply_patch writes every patch target in its text.
     const found = patchPaths(command);

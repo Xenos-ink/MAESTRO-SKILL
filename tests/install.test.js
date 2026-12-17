@@ -63,8 +63,8 @@
 //   Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Task|Agent and mcp__ tools
 //   (mission §6.7 claude-code row; matcher vocabulary install.js:95-97,
 //   adapter README:46).
-// codex — .codex/hooks.json, flat event map at the JSON ROOT, no wrapper
-//   (install.js:223-247). Events: SessionStart, PreToolUse, PostToolUse,
+// codex — .codex/hooks.json, grouped commands under hooks.<event>[].hooks[].
+//   Events: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse,
 //   PreCompact, Stop, SessionEnd — no PostToolUseFailure (adapter README:27).
 //   Install prints the two manual steps on stdout: the `features.hooks`
 //   flag and the `/hooks` trust step (adapter README:8-15; install.js:948-954).
@@ -132,7 +132,7 @@ const JSON_HOSTS = ['claude-code', 'codex', 'kimi-code', 'zcode', 'antigravity']
 // Native container event names per host (mission §6.7 rows; adapter READMEs).
 const EVENTS = {
   'claude-code': ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
-  codex: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
+  codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PreCompact', 'Stop', 'SessionEnd'],
   'kimi-code': ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'PreCompact', 'SessionEnd'],
   zcode: ['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop'],
   antigravity: ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'],
@@ -200,7 +200,7 @@ function seedConfig(proj, host) {
     )}\n`;
   } else if (host === 'codex') {
     content = `${JSON.stringify(
-      { SessionStart: [{ type: 'command', command: FOREIGN_CMD, timeout: 9 }] },
+      { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: FOREIGN_CMD, timeout: 9 }] }] } },
       null,
       2,
     )}\n`;
@@ -276,7 +276,7 @@ function entriesOfList(list) {
 
 function containerOf(doc, host) {
   if (host === 'claude-code') return doc.hooks || {};
-  if (host === 'codex') return doc; // root-level event map (install.js:226,244-246)
+  if (host === 'codex') return doc.hooks || {};
   if (host === 'zcode') return (doc.hooks && doc.hooks.events) || {};
   if (host === 'antigravity') return doc.maestro || {};
   throw new Error(`containerOf: no JSON container mapping for ${host}`);
@@ -369,7 +369,7 @@ function assertForeignKept(proj, host, label) {
     assert.deepStrictEqual(foreign, { type: 'command', command: FOREIGN_CMD, timeout: 9 }, `${label}: foreign entry untouched`);
     assert.deepStrictEqual(doc.permissions, { allow: ['Bash(npm test:*)'] }, `${label}: foreign non-hooks keys survive`);
   } else if (host === 'codex') {
-    const foreign = entriesOfList(doc.SessionStart || []).find((e) => e && e.command === FOREIGN_CMD);
+    const foreign = entriesOfList(doc.hooks.SessionStart || []).find((e) => e && e.command === FOREIGN_CMD);
     assert.ok(foreign, `${label}: the foreign SessionStart entry must survive`);
     assert.deepStrictEqual(foreign, { type: 'command', command: FOREIGN_CMD, timeout: 9 }, `${label}: foreign entry untouched`);
   } else if (host === 'zcode') {
@@ -841,5 +841,104 @@ test('hooks install accepts --advisory', () => {
     const res = runCli(['hooks', 'install', '--host', 'claude-code', '--advisory'], { cwd: proj, env });
     assert.strictEqual(res.status, 0, `--advisory install failed: ${res.stderr}`);
     assertOurEvents(proj, 'claude-code', EVENTS['claude-code'], '--advisory install');
+  });
+});
+
+test('host shortcuts install only the requested adapter and keep the owner delegation independent', () => {
+  withHome((home, env) => {
+    seedWizardDone(home);
+    for (const [flag, host] of Object.entries({
+      '-c': 'codex', '-k': 'kimi-code', '-a': 'antigravity', '-z': 'zcode', '-cl': 'claude-code', '-o': 'opencode',
+    })) {
+      const cwd = mkProject();
+      const opts = { cwd, env: { ...env, MAESTRO_HOST: 'claude-code' } };
+      assert.strictEqual(runCli(['init'], opts).status, 0);
+      const res = runCli(['-h', '-d', flag, flag], opts);
+      assert.strictEqual(res.status, 0, res.stderr);
+      assert.deepStrictEqual(HOSTS.filter((h) => fs.existsSync(targetPath(h, cwd))), [host]);
+      assert.strictEqual(JSON.parse(runCli(['session'], opts).stdout).set_by, 'owner-terminal');
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'config.json'))).default_cli, 'claude');
+    }
+  });
+});
+
+test('Codex format, migration, event binding, timeout and backup', () => {
+  withHome((home, env) => {
+    const cwd = mkProject();
+    const file = targetPath('codex', cwd);
+    const run = (...args) => runCli(['hooks', ...args, '--host', 'codex'], { cwd, env });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const legacy = JSON.stringify({ SessionStart: [
+      { type: 'command', command: 'node old/maestro-hook.js --host codex --event session_start', timeout: 60 },
+    ] });
+    fs.writeFileSync(file, legacy);
+    assert.match(run('status').stdout, /broken/);
+    assert.strictEqual(run('install').status, 0);
+    const installed = fs.readFileSync(file, 'utf8');
+    const doc = JSON.parse(installed);
+    assert.deepStrictEqual(Object.keys(doc), ['hooks']);
+    for (const event of EVENTS.codex) {
+      const [item] = doc.hooks[event][0].hooks;
+      assert.strictEqual(item.timeout, event === 'SessionEnd' ? 3 : 60);
+      assert.ok(item.command.endsWith('--event ' + NORMALIZED_EVENT[event]));
+    }
+    assert.match(run('status').stdout, /codex: installed/);
+    assert.strictEqual(run('install').status, 0);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), installed);
+    [doc.hooks.Stop, doc.hooks.SessionStart] = [doc.hooks.SessionStart, doc.hooks.Stop];
+    fs.writeFileSync(file, JSON.stringify(doc));
+    assert.match(run('status').stdout, /broken/);
+    assert.strictEqual(run('restore').status, 0);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), legacy);
+    const foreign = JSON.stringify({ SessionStart: [{ type: 'command', command: FOREIGN_CMD }] });
+    fs.writeFileSync(file, foreign);
+    assert.notStrictEqual(run('install').status, 0);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), foreign);
+  });
+});
+
+test('-ls works before setup, --cli saves only the default, delegate options remain local', () => {
+  withHome((home, env) => {
+    const cwd = mkProject();
+    const fixture = path.join(home, 'tools.json');
+    const file = path.join(home, 'config.json');
+    fs.writeFileSync(fixture, JSON.stringify({ discovered: [{ key: 'kimi' }, { key: 'codex' }, { key: 'opencode' }] }));
+    const opts = { cwd, env: { ...env, MAESTRO_DISCOVERED_FIXTURE: fixture } };
+    const run = (...args) => runCli(args, opts);
+    const listing = run('-ls');
+    assert.strictEqual(listing.status, 0, listing.stderr);
+    const [hosts, engines] = listing.stdout.split('CLI implementers');
+    for (const host of HOSTS) assert.ok(hosts.includes(host));
+    assert.doesNotMatch(engines, /antigravity/);
+    assert.match(engines, /kimi +detected/);
+    assert.match(engines, /zcode +not detected/);
+    assert.ok(!fs.existsSync(file));
+    for (const flags of [['-ls', '-d'], ['-h', '-c', '-a'], ['-c'], ['--cli'], ['--cli', 'antigravity'], ['--cli', 'zcode']]) {
+      assert.strictEqual(run(...flags).status, 2, flags.join(' '));
+    }
+    assert.ok(!fs.existsSync(file));
+    assert.strictEqual(run('--cli', 'kimi').status, 0);
+    assert.match(run('-ls').stdout, /kimi +detected, default/);
+    assert.strictEqual(run('config', 'model', 'opencode', 'provider/model').status, 0);
+    const original = JSON.parse(fs.readFileSync(file));
+    assert.strictEqual(run('--cli', 'opencode').status, 0);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file)), { ...original, default_cli: 'opencode' });
+    assert.strictEqual(run('--cli', 'codex').status, 0);
+    const saved = fs.readFileSync(file, 'utf8');
+    assert.strictEqual(JSON.parse(saved).models.opencode.model, 'provider/model');
+    assert.strictEqual(JSON.parse(saved).default_cli, 'codex');
+    assert.strictEqual(runCli(['--cli', 'kimi'], { cwd, env: { ...opts.env, CODEX_THREAD_ID: 'test' } }).status, 3);
+    assert.strictEqual(run('delegate', '--cli', 'kimi').status, 2);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), saved);
+    assert.ok(!fs.existsSync(path.join(cwd, '.maestro')));
+    assert.strictEqual(run('init').status, 0);
+    assert.strictEqual(run('-h', '-d', '-c', '--cli', 'kimi').status, 0);
+    assert.strictEqual(JSON.parse(run('session').stdout).set_by, 'owner-terminal');
+    assert.strictEqual(JSON.parse(fs.readFileSync(file)).default_cli, 'kimi');
+    assert.ok(fs.existsSync(targetPath('codex', cwd)));
+    const before = snapshotDir(cwd);
+    assert.strictEqual(run('--cli', 'codex').status, 0);
+    assert.strictEqual(run('-ls').status, 0);
+    assert.deepStrictEqual(snapshotDir(cwd), before);
   });
 });

@@ -398,6 +398,14 @@ maestro -h
 maestro doctor
 ```
 
+From your own terminal, after `maestro init`, use `maestro -ls` to list supported hosts
+and implementers. `maestro -h -d -c` installs Codex hooks and enables project delegation.
+Use one host shortcut with `-h`: `-c` Codex, `-k` Kimi, `-a` Antigravity, `-z` ZCode,
+`-o` OpenCode or `-cl` Claude Code. Omit it to keep the existing host selection.
+`maestro --cli kimi` selects Kimi globally without starting a task or enabling delegation.
+You can combine them as `maestro -h -d -c --cli kimi`. A task's `delegate --cli` still
+overrides the saved default for that task only.
+
 - `maestro init` creates `.maestro/` in the project root.
 - `maestro -h` installs the project hooks for the current host (`MAESTRO_HOST`, default
   `claude-code`). For another host use
@@ -490,7 +498,7 @@ refused with a clear message. Every command: [references/cli.md](references/cli.
   - any direct engine launch (`CLI_DIRECT_LAUNCH` with `-d`, `CLI_DELEGATION_DISABLED`
     without).
 
-  Without `-d` every task runs on native subagents. On Claude Code each of your prompts
+  Without `-d` every task runs on native subagents. On Claude Code and Codex with active hooks each of your prompts
   also carries a one-line reminder of the mode.
 - Gates: no product-code work before the plan is approved and frozen, no phase without
   acceptance tests on disk, no plan change after the freeze. A refused step exits with
@@ -514,7 +522,7 @@ refused with a clear message. Every command: [references/cli.md](references/cli.
   only, with no guard.
 - ZCode has no PreCompact hook. Its archive is written at Stop, so work after the last
   Stop before a compaction is not in it.
-- Codex and OpenCode are contract-tested only. They were not run live.
+- Codex CLI 0.178.0 loaded all seven hooks in a trusted test project. Execution still requires hook approval. OpenCode is contract-tested only.
 - The OpenCode plugin is experimental: guard and audit only, no automatic archive or
   restore.
 - The plan-approval gate records your words; it cannot prove a human approved.
@@ -571,8 +579,8 @@ other files appear as the lifecycle runs. It also lists the private `.maestro` f
 npm test
 ```
 
-This runs 244 tests with the built-in Node test runner. The Claude Code live record is in
-[tests/live/](tests/live/); a new live run on 0.9.0 is to be recorded there later.
+This runs the suite with the built-in Node test runner. The Claude Code live record is in
+[tests/live/](tests/live/).
 
 ## Verification
 

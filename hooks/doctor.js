@@ -42,6 +42,7 @@ function inspect(root, host) {
       const detail = missing.length ? `missing events: ${missing.join(', ')}` : `entries do not invoke ${installer.CORE}`;
       return { ...fact, state: 'broken', detail };
     }
+    if (host === 'codex') return { ...fact, state: 'installed', detail: 'configuration present, runtime trust not verified' };
     return { ...fact, state: 'installed' };
   }
   if (hasBackup) return { ...fact, state: 'backup-pending', detail: 'run "maestro hooks restore --host ' + host + '"' };

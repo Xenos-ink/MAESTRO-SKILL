@@ -27,10 +27,10 @@ const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const BT = '`';
 
-function runHook(payload, { cwd, env }) {
+function runHook(payload, { cwd, env, host = 'claude-code' }) {
   const childEnv = { ...env };
   delete childEnv.MAESTRO_ALLOW_MAIN_WRITE;
-  const result = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'pre_tool_use'], {
+  const result = spawnSync(process.execPath, [HOOK_ENTRY, '--host', host, '--event', 'pre_tool_use'], {
     cwd,
     env: childEnv,
     input: JSON.stringify(payload),
@@ -137,12 +137,15 @@ test('R-04: a `#` after a backtick cannot hide <package.json>src/b4.js from the 
 });
 
 test(
-  'R-04 for a subagent (documented limit, references/prevention-layers.md): the segment pass alone is desynchronized',
-  { todo: 'R-04s: the subagent gets the segment pass only, which this comment-plus-apostrophe form still desynchronizes' },
+  'R-04 for a subagent: ambiguous quoting cannot hide a redirect',
   () => {
     withHome((home, env) => {
       const proj = setupProject(env);
       expectDeny(runHook(shell(proj, 'Bash', R04, 'sub-reg'), { cwd: proj, env }), 'CLI_DELEGATION_REQUIRED', `subagent ${R04}`);
+      const res = runHook(shell(proj, 'exec_command', R04, 'sub-reg'), { cwd: proj, env, host: 'codex' });
+      const { hookSpecificOutput } = JSON.parse(res.stdout);
+      assert.strictEqual(hookSpecificOutput.permissionDecision, 'deny');
+      assert.match(hookSpecificOutput.permissionDecisionReason, /CLI_DELEGATION_REQUIRED/);
     });
   },
 );

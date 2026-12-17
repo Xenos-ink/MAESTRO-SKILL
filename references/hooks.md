@@ -10,7 +10,7 @@ payload on stdin and answers in the host's format. Source: `hooks/install.js`,
 | Host id | Config file | Events wired (native names) | Post-compact restore | Test level |
 |---|---|---|---|---|
 | claude-code | `.claude/settings.json` | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | SessionStart with source compact | live-verified 2026-11-18 (tests/live/claude-code.md); shell write, /compact and skill listing not exercised live |
-| codex | `.codex/hooks.json` | SessionStart, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd | next session start when a newer archive exists | contract-tested only |
+| codex | `.codex/hooks.json` | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd | next session start when a newer archive exists | Codex CLI 0.178.0 loaded seven hooks in a trusted test project. Hook execution requires separate approval. |
 | kimi-code | `.kimi-code/local.toml` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop, PreCompact, SessionEnd | next session start when a newer archive exists | contract-tested; project hooks NOT LOADED on Kimi Code 2.5.3 (live-verified 2026-11-18) |
 | zcode | `.zcode/config.json` | SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, Stop | SessionStart with source compact; the archive comes from the last Stop checkpoint | contract-tested; could not be started on the test machine |
 | opencode | `.opencode/plugins/maestro.js` | tool.execute.before (pre_tool_use), tool.execute.after (post_tool_use) | none: run `maestro restore` by hand | contract-tested only; experimental |
@@ -101,7 +101,7 @@ maestro hooks restore [--host <id>]
 maestro doctor [--json]
 ```
 
-- Host: `--host`, else `MAESTRO_HOST`, else claude-code. Bare `maestro -h` installs for that
+- Host: `--host` on the hooks command or an explicit host shortcut with `-h`, else `MAESTRO_HOST`, else claude-code. Bare `maestro -h` installs for that
   host; on another host pass `--host`. An unknown host is refused with `UNSUPPORTED_ENGINE`.
 - Our entries are those whose command contains `maestro-hook.js` and `--host <id>`. Install
   is idempotent; other hooks are never touched.

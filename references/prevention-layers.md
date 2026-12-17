@@ -333,8 +333,8 @@ readers and listers (everything but the `cd` family) only on a command line with
 (git's `--format=%h`) is not read as a variable, only `%NAME%` is. Such a word after any
 other command (`git -C …/MAESTRO-SKILL log -- hooks`) is still denied, and cmd's delayed
 expansion (`!M! hooks remove`) is not read as a variable.
-For a subagent or CLI executor (segment pass only) these forms still hide a write: a `#`
-right after a backtick together with an apostrophe (``echo `#'`; cat <package.json>src/b.js``),
+The subagent and CLI executor also get a raw scan when a backtick opens a comment
+and quoting may be misread. These forms can still hide a write from the segment pass:
 a backtick or `$( )` inside double quotes, and a backtick or `$( )` inside an unquoted
 heredoc body or a PowerShell `@"…"@` here-string body. The main agent's raw pass denies them.
 Two harmless forms are denied for the main agent as a fail-safe, because a possible quote

@@ -4,20 +4,20 @@ Install: `maestro hooks install --host codex`. Remove: `maestro hooks remove --h
 
 ## Config written
 
-`.codex/hooks.json`: a flat event map at the JSON root (no wrapper key). Each entry is
+`.codex/hooks.json`: commands are grouped under `hooks.<event>[].hooks[]`. Each entry is
 `{type: "command", command, timeout}` running
 `node <this checkout>/hooks/core/maestro-hook.js --host codex --event <normalized>`.
 
 ## Manual steps (printed by the installer)
 
-1. Turn on the hooks feature flag `features.hooks = true` (key `hooks` in the `[features]` table of your Codex `config.toml`).
+1. Use a trusted project and turn on the hooks feature flag `features.hooks = true` (key `hooks` in the `[features]` table of your Codex `config.toml`).
 2. In a Codex session in this project, run `/hooks` and trust the project hooks.
 
 Until both are done, Codex ignores the file.
 
 ## Events wired
 
-SessionStart (session_start), PreToolUse (pre_tool_use, guard), PostToolUse (post_tool_use, audit),
+SessionStart (session_start), UserPromptSubmit (user_prompt_submit), PreToolUse (pre_tool_use, guard), PostToolUse (post_tool_use, audit),
 PreCompact (pre_compact, archive), Stop (stop, checkpoint), SessionEnd (session_end).
 
 ## Events the host lacks / limits
@@ -28,7 +28,7 @@ PreCompact (pre_compact, archive), Stop (stop, checkpoint), SessionEnd (session_
 
 ## Verified vs assumed
 
-- VERIFIED (reference adapter): the root-level event map (install.js:223-247), the event set without PostToolUseFailure (README:27), and the two manual steps (README:8-15; install.js:948-954).
+- On Windows, Codex CLI 0.178.0 listed all seven project hooks through `app-server` in a trusted test project. The handlers were untrusted. `maestro doctor` checks configuration only.
+- Reinstalling migrates legacy flat MAESTRO entries. Foreign root events require manual review before migration.
 - ASSUMPTION: the SessionStart `source` value after compaction (mission §6.7: "SessionStart source A").
-- ASSUMPTION: `timeout` is in seconds (60), matching the reference seed shape.
-- Test level: contract-tested only (no live Codex run in P10).
+- SessionEnd uses a three-second timeout. All other events use 60 seconds.

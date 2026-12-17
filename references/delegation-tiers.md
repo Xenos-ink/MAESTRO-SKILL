@@ -37,7 +37,7 @@ Enforcement:
   heavy brief under `-d` (`CLI_DELEGATION_REQUIRED`), a subagent write to a non-test product
   file under `-d` (`CLI_DELEGATION_REQUIRED`), and a direct engine or relay launch
   (`CLI_DIRECT_LAUNCH` under `-d`; `CLI_DELEGATION_DISABLED` without).
-- On Claude Code a UserPromptSubmit hook adds one line naming the mode on every prompt.
+- On Claude Code and Codex a UserPromptSubmit hook adds one line naming the mode on every prompt.
 
 Hooks cannot make an agent call a tool; they deny the other paths and remind it of the
 mode. Kimi does not load project hooks, so there only the CLI checks apply.

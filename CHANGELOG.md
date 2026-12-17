@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-17
+
+### Added
+
+- `maestro -ls` lists hook hosts, CLI implementers, detected tools and the saved default.
+- Use `-h` with `-c`, `-k`, `-a`, `-z`, `-o` or `-cl` to select Codex, Kimi Code,
+  Antigravity, ZCode, OpenCode or Claude Code respectively.
+- `maestro --cli <engine>` sets the owner's global default implementer. The existing
+  `delegate --cli <engine>` option still applies to one task only.
+
+### Fixed
+
+- Install and inspect grouped Codex hooks, migrate old MAESTRO entries, register
+  UserPromptSubmit and respect the three-second SessionEnd limit.
+- Require a brief for Codex subagent launches and catch redirects hidden by
+  ambiguous quoting in shell commands. Clarify how to use read-only research
+  briefs before plan approval.
+
 ## [0.9.0] - 2026-12-13
 
 The guard, the state store, the planning doctrine and CLI delegation are hardened, the two
