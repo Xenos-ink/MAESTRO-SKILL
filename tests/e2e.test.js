@@ -641,7 +641,7 @@ test(
     emitSubagentWrite(root, env, 'acceptance/phase-01.test.js');
     runOk(root, env, ['phase', 'start', '01'], 'phase start 01');
 
-    const contractFile = writeContract(root, 'contract-t1');
+    const contractFile = writeContract(root, 'contract-t1', { scope: ['src/util.js', 'touched-by-relay.txt'] });
     addTask(root, env, contractFile);
 
     // Heavy delegation through the fake relay (no real agent CLI).

@@ -8,7 +8,7 @@ stayed in scope. You check the real artifacts and run the project gates yourself
 
 | Step | Command | What the CLI does itself |
 |---|---|---|
-| Actual diff | `maestro review diff <task-id>` | runs `git diff` in the project root; stores `diff.patch` and its sha256 |
+| Actual diff | `maestro review diff <task-id>` | runs `git diff` in the project root, adds a new-file hunk per untracked file inside the contract scope, lists by name the paths the delegated runs touched outside the scope (the task record's `out_of_scope` set) and the untracked paths outside the scope that a run touched and that no owner attribution or accepted task explains; stores `diff.patch` and its sha256 |
 | Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd; stores `verify.log` (one `exit <code> <command>` line each, then `exit <overall>`); exit 1 and `VERIFY_FAILED` lines when any command fails |
 | Independent review | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the reviewer's report as `review.md`; refuses `REVIEWER_NOT_INDEPENDENT` when the reviewer equals the contract's `implementer` |
 
@@ -20,9 +20,23 @@ evidence is recorded).
 When all three are recorded the task moves to `reviewed`. Then:
 
 - `maestro task accept <task-id>`: refused with `REVIEW_INCOMPLETE` (naming the missing
-  record), `VERIFY_FAILED` (the stored log does not end with `exit 0`) or `NOT_DELEGATED`
-  (the task never came back from a delegation). A record whose file changed since it was
-  stored counts as missing. A task comes back from a delegation only through
+  record), `VERIFY_FAILED` (the stored log does not end with `exit 0`), `NOT_DELEGATED`
+  (the task never came back from a delegation) or `OUT_OF_SCOPE` (the task carries an
+  `out_of_scope` path: a path a delegated run touched outside contract field 4 `scope`, or
+  any path touched by a `--mode read-only` run). A record whose file changed since it was
+  stored counts as missing. The flagged paths live on the task record
+  (`.maestro/project/phases.json`), not only in a run's `dispatch.json`: every run adds
+  its flagged paths, failed or completed, and a run that flags a path again refreshes
+  that path's flag, so a later run that does not touch the path, a missing or an edited
+  `dispatch.json` cannot clear the gate and a run that touches a resolved path flags it
+  again. An `out_of_scope` path stays unresolved until `maestro task rework <task-id>`
+  (which clears the set) or an owner `maestro task recontract` that changes the contract
+  and leaves the path inside the new scope: a path outside the scope needs the recontract
+  to add that flagged path (a recontract adds flagged paths only, so any other widening
+  is refused), while a `--mode read-only` flag on a path already inside the scope is
+  resolved by any owner recontract, even one that only rewords the objective; the
+  refusal names them. A task comes back
+  from a delegation only through
   `maestro delegate`: the CLI route marks it `returned` when the relay completes; on the
   native route you run `maestro task returned <task-id> --report <the report path the
   brief names>` once the subagent has written that report (refused `NOT_DELEGATED` without
@@ -39,7 +53,15 @@ When all three are recorded the task moves to `reviewed`. Then:
    that matter). Every touched path must be inside contract field 4 `scope`; nothing from
    field 5 may be touched; no unrelated refactoring; the style matches. For a CLI run also
    compare `run/dispatch.json` HEAD before and after: a new commit by the executor is a
-   change you did not ask for.
+   change you did not ask for. The patch names the paths the runs touched outside the
+   scope (the task record's `out_of_scope` set) and the untracked paths outside the scope
+   that a run touched and that no owner attribution or accepted task explains: a touched
+   path outside the scope (or any path touched by a `--mode read-only` run) blocks `task
+   accept` with `OUT_OF_SCOPE` until rework or an owner recontract that leaves the path
+   inside the new scope (a path outside the scope needs the recontract to add it). A file
+   no run touched (the owner's own notes) is not listed and is not the
+   executor's business; on the native route no run exists, so the files the subagent wrote
+   are the ones `maestro audit verify` reports as `UNATTRIBUTED`.
 2. **The gates, run by you.** `maestro review verify` runs field 7. Also run the project's
    build or full test command yourself when the task could affect it, and keep its exit
    code. Read the real logs (`verify.log`, `run/stderr.txt`), not the executor's summary.

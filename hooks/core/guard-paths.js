@@ -2,7 +2,8 @@
 
 // P14g — path side of the product-code guard (hooks/core/guard.js):
 //   - the CLI-only set of master mission §6.4 (*) plus the red-team additions
-//     (project/phases.json, host/**, evidence/**/run*/**);
+//     (project/phases.json, host/**, evidence/**/run*/**), and the ancestor
+//     directories whose write would reach them (project, session, evidence/...);
 //   - normalization of Windows path forms before classification (NTFS
 //     alternate data streams "::$DATA" / ":stream", trailing dots and spaces
 //     on every segment, case-insensitive on win32);
@@ -27,6 +28,11 @@ const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves'];
 // Raw relay output: a run* directory at any depth under evidence/ (run/, and
 // the renamed earlier output run-<id>-previous/).
 const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;
+// Ancestor directories of a CLI-only file or directory: a write to one of
+// them (delete, move, extract into) reaches the CLI-only paths below.
+//   project, session         parent of the CLI_ONLY_FILES entries
+//   evidence/<NN>/<task>     an evidence directory holding run* dirs
+const EVIDENCE_ANCESTOR = /^evidence(?:\/[^/]+){0,2}$/;
 
 // Keys whose string values (at any depth of tool_input) name a target path;
 // `files` may also hold an array of path strings.
@@ -54,7 +60,9 @@ function classifyOne(root, abs) {
   if (!rel.startsWith('.maestro/')) return 'product';
   const inner = rel.slice('.maestro/'.length);
   if (CLI_ONLY_FILES.includes(inner)) return 'cli_only';
+  if (CLI_ONLY_FILES.some((file) => file.startsWith(`${inner}/`))) return 'cli_only';
   if (CLI_ONLY_DIRS.some((dir) => inner === dir || inner.startsWith(`${dir}/`))) return 'cli_only';
+  if (EVIDENCE_ANCESTOR.test(inner)) return 'cli_only';
   return RUN_DIR.test(inner) ? 'cli_only' : 'maestro';
 }
 

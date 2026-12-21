@@ -69,6 +69,7 @@ const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell, ownerModeMaestro, ownerModeInvocation } = require('./guard-shell.js');
 const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
+const { GLOBAL_FLAGS } = require('../../lib/cli/args.js');
 
 const WRITE_TOOLS = new Set([
   'write',
@@ -394,9 +395,15 @@ function evaluate(payload, root, env = process.env, opts = {}) {
   return { ...verdict, actor };
 }
 
-// A maestro invocation (maestro, maestro.js, flags such as -d -h first) of an
-// owner-only subcommand.
-const OWNER_ONLY = /(?:^|[\s;&|("'/\\])(?:maestro(?:-skill)?(?:\.js|\.cmd|\.ps1|\.exe)?)(?:\s+-[A-Za-z]+)*\s+(?:--cli|update|uninstall|mission\s+(?:shelve|resume))\b/i;
+// A maestro invocation (maestro, maestro.js, any global flag the parser
+// accepts first) of an owner-only subcommand. The global `--cli` sets the
+// owner's default implementer, so it is owner-only too; `delegate --cli` is
+// task-local and stays out of this pattern.
+const GLOBAL_FLAG_GROUP = GLOBAL_FLAGS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const OWNER_ONLY = new RegExp(
+  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume))\\b`,
+  'i',
+);
 
 function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
@@ -458,7 +465,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
-      '`maestro --cli`, `maestro update`, `maestro uninstall` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
+      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }

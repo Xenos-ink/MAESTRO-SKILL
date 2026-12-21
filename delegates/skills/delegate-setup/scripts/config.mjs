@@ -190,6 +190,17 @@ function validateAutonomyConsistency(implementer, lane, laneName, label) {
   ) {
     return `${label}: lane ${laneName}: readOnly contradicts permissionMode ${JSON.stringify(lane.permissionMode)}`;
   }
+  // ZCode carries its --mode as `permissionMode`, and --read-only is a shortcut
+  // for --mode plan. A read-only lane with any other mode is contradictory, and
+  // the relay would refuse the run with a conflict message about flags the
+  // user never typed.
+  if (
+    implementer === "zcode" &&
+    typeof lane.permissionMode === "string" &&
+    lane.permissionMode !== "plan"
+  ) {
+    return `${label}: lane ${laneName}: readOnly contradicts permissionMode ${JSON.stringify(lane.permissionMode)}`;
+  }
   if (implementer === "cursor" && lane.force === true) {
     return `${label}: lane ${laneName}: readOnly contradicts force true`;
   }

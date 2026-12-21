@@ -6,6 +6,7 @@
 //   broken               the config is unparsable, or our entries are partial or point elsewhere
 //   foreign-contaminated a backup exists and the foreign part of the config changed since it
 //                        (so `maestro hooks restore` would refuse with FOREIGN_DRIFT)
+//   disabled             our entries exist, but a host-wide switch disables hooks
 //   backup-pending       no entries of ours, but an original backup waits for `maestro hooks restore`
 //   not-installed        none of the above
 // plus the vendored delegate-skills status from scripts/verify-delegates.js.
@@ -48,7 +49,7 @@ function inspect(root, host, { runtime = false } = {}) {
   } catch (err) {
     return { ...fact, state: 'broken', detail: err.message };
   }
-  if (hasBackup && record && installer.foreignFingerprint(host, text, config) !== record.foreign_sha256) {
+  if (hasBackup && record && !installer.foreignMatches(host, text, config, record)) {
     return { ...fact, state: 'foreign-contaminated', detail: 'the config changed by another hand since the backup' };
   }
   if (ours.length > 0) {
@@ -59,6 +60,12 @@ function inspect(root, host, { runtime = false } = {}) {
       const detail = missing.length ? `missing events: ${missing.join(', ')}` : `entries do not invoke ${installer.CORE}`;
       return { ...fact, state: 'broken', detail };
     }
+    const disabled = disabledReason(root, host, text);
+    if (disabled) return { ...fact, state: 'disabled', detail: disabled };
+    const mismatched = installer.matcherMismatches(host, text, config);
+    if (mismatched.length) {
+      return { ...fact, state: 'broken', detail: `matcher differs from the installed one: ${mismatched.join(', ')}` };
+    }
     if (host === 'codex') {
       const trust = runtime ? codexRuntime(root, ours) : { runtime: 'unknown', detail: 'runtime trust not verified' };
       return { ...fact, state: 'installed', ...trust };
@@ -67,6 +74,31 @@ function inspect(root, host, { runtime = false } = {}) {
   }
   if (hasBackup) return { ...fact, state: 'backup-pending', detail: 'run "maestro hooks restore --host ' + host + '"' };
   return fact;
+}
+
+function parseObject(text) {
+  try {
+    const doc = JSON.parse(text);
+    return doc && typeof doc === 'object' && !Array.isArray(doc) ? doc : null;
+  } catch {
+    return null;
+  }
+}
+
+function disabledReason(root, host, text) {
+  if (host === 'claude-code') {
+    const doc = parseObject(text);
+    if (doc && doc.disableAllHooks === true) return 'disableAllHooks is true in .claude/settings.json';
+    const local = path.join(root, '.claude', 'settings.local.json');
+    const buf = installer.readBuffer(local);
+    const localDoc = buf ? parseObject(buf.toString('utf8')) : null;
+    if (localDoc && localDoc.disableAllHooks === true) return 'disableAllHooks is true in .claude/settings.local.json';
+  }
+  if (host === 'zcode') {
+    const doc = parseObject(text);
+    if (doc && doc.hooks && doc.hooks.enabled === false) return 'hooks.enabled is false in .zcode/config.json';
+  }
+  return null;
 }
 
 function vendored() {
