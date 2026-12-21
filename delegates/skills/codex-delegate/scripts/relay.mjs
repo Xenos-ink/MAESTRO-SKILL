@@ -72,8 +72,9 @@
  *                           strings like 30m or 2h. On expiry the codex child is killed
  *                           and result.json gets status "timeout". Codex has no timeout
  *                           flag of its own, so the watchdog is relay-only.
- *   --out-dir <dir>         Where to write run artifacts (default: a fresh dir under
- *                           the system temp dir, so the repo under review stays clean).
+ *   --out-dir <dir>         Where to write run artifacts (default: a fresh private
+ *                           mkdtemp dir under the system temp dir, so the repo under
+ *                           review stays clean).
  *   -h, --help              Show this help.
  *
  * Result: written to <out-dir>/result.json and summarized on stdout —
@@ -105,8 +106,8 @@
  */
 
 import {spawn, execSync, execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
-import {join, resolve, basename, dirname } from "node:path";
+import { accessSync, chmodSync, constants as fsConstants, mkdirSync, mkdtempSync, statSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import {delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, tmpdir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
@@ -301,12 +302,48 @@ function parseDuration(duration) {
   }
 }
 
+/**
+ * Absolute path to taskkill, or null when there is no safe one.
+ *
+ * A bare `taskkill` is looked up in the working directory first on Windows, so
+ * a taskkill.exe planted in the project root would run with the relay's
+ * privileges (F-003). The system copy lives in %SystemRoot%\System32; when it
+ * is missing there, no absolute path is safe, so the caller must not spawn a
+ * bare name — it terminates the child directly instead.
+ */
+function taskkillCommand() {
+  if (process.platform !== "win32") return null;
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT;
+  // A relative SystemRoot would resolve against the working directory, which
+  // is exactly the lookup this helper exists to remove.
+  if (!root || !isAbsolute(root)) return null;
+  const candidate = join(root, "System32", "taskkill.exe");
+  try {
+    if (statSync(candidate).isFile()) return candidate;
+  } catch {
+    // No system copy: the caller kills the child directly.
+  }
+  return null;
+}
+
 function killChild(child, signal = "SIGTERM") {
   if (!child || !child.pid) return;
   if (process.platform === "win32") {
     if (signal !== "SIGTERM") return;
+    const taskkill = taskkillCommand();
+    if (!taskkill) {
+      // Without a trusted absolute taskkill there is nothing safe to spawn: a
+      // bare name would be resolved against the working directory (F-003).
+      // Kill the child itself; its own process dies, but not the whole tree.
+      try {
+        child.kill(signal);
+      } catch {
+        // The child already exited.
+      }
+      return;
+    }
     try {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      execFileSync(taskkill, ["/pid", String(child.pid), "/t", "/f"], {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
@@ -385,31 +422,26 @@ function removeWindowsAppsFromPath(env) {
   }
 }
 
-function codexVersion(probeTimeoutMs, env) {
+function codexVersion(probeTimeoutMs, env, codexPath) {
   try {
-    // On Windows, npm installs `codex` as a .cmd shim; Node's CreateProcess only
-    // auto-appends .exe, never .cmd, so launching it needs shell:true there or it
-    // ENOENTs on a working install. POSIX is unaffected. (git installs a real
-    // git.exe and must NOT get this flag — see gitTouchedFiles.)
+    // npm installs `codex` as a .cmd shim; Node's CreateProcess only auto-appends
+    // .exe, never .cmd, so launching a shim needs shell:true there or it ENOENTs on
+    // a working install. A native codex.exe is launched directly, with no shell
+    // and no quoting. POSIX is unaffected. (git installs a real git.exe and must
+    // NOT get this flag — see gitTouchedFiles.)
     const options = {
       encoding: "utf8",
-      shell: process.platform === "win32",
+      shell: needsShell(codexPath),
       timeout: probeTimeoutMs,
       killSignal: "SIGKILL",
       env,
     };
-    const version = (process.platform === "win32"
-      ? execSync("codex --version", options)
-      : execFileSync("codex", ["--version"], options)).trim();
+    const version = (needsShell(codexPath)
+      ? execSync(`${launchCommand(codexPath)} --version`, options)
+      : execFileSync(codexPath, ["--version"], options)).trim();
     return { version: version || "unknown", error: null };
   } catch (error) {
     if (error?.code === "ENOENT") return { version: null, error: null };
-    // shell:true routes a missing binary through cmd.exe, which reports it as a non-zero
-    // exit rather than ENOENT; that is still "not installed", not a broken install.
-    if (process.platform === "win32" &&
-        /not recognized as an internal or external command/i.test(String(error?.stderr || ""))) {
-      return { version: null, error: null };
-    }
     // Anything else — a hung probe we killed, or a real non-zero exit — means codex is
     // installed but not usable. Reporting that as "unavailable" would send the caller
     // off to reinstall a binary that is already there.
@@ -417,9 +449,77 @@ function codexVersion(probeTimeoutMs, env) {
   }
 }
 
+/**
+ * Resolve a bare binary name to an absolute path from PATH.
+ *
+ * Two rules make the lookup safe:
+ *   - only absolute PATH entries are searched, so a relative entry can never
+ *     resolve against the working directory. On Windows libuv searches the
+ *     current directory before PATH, so a codex.exe planted in the project root
+ *     would otherwise run with the relay's privileges (F-003).
+ *   - on Windows the PATHEXT extensions are tried in order, so the binary is
+ *     found without reading the shell's (localized) "not recognized" text, and a
+ *     missing engine is "not installed" in every locale (F-027).
+ */
+function resolveOnPath(name, env = process.env, extensions = null) {
+  const pathValue = env.PATH || env.Path || "";
+  if (!pathValue) return null;
+  const entries = pathValue
+    .split(delimiter)
+    .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+    .filter((entry) => entry.length > 0);
+  const suffixes = extensions || (process.platform === "win32"
+    ? (env.PATHEXT || env.Pathext || ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean)
+    : [""]);
+  for (const entry of entries) {
+    if (!isAbsolute(entry)) continue;
+    for (const suffix of suffixes) {
+      const candidate = join(entry, `${name}${suffix}`);
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        if (process.platform !== "win32") accessSync(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        // Keep searching PATH.
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Absolute path to `git`, resolved once from PATH.
+ *
+ * A bare `git` is looked up in the working directory first on Windows, so a
+ * git.exe planted in the project root would run outside every engine sandbox
+ * (F-003). Resolving to an absolute PATH entry removes that lookup.
+ */
+let gitPath = null;
+function gitBinary() {
+  if (gitPath === null) gitPath = resolveOnPath("git") || "";
+  return gitPath || null;
+}
+
+/** True when the resolved command is a Windows shim that only cmd.exe can launch. */
+function needsShell(command) {
+  return process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
+}
+
+/**
+ * The command as the launcher must receive it. Under shell:true Node joins
+ * [file, ...args] into one `cmd /c "..."` string WITHOUT quoting the file, so a
+ * resolved shim under e.g. C:\Program Files\... splits at the space. Pre-quoting
+ * keeps the boundary intact; a direct executable must stay unquoted.
+ */
+function launchCommand(command) {
+  return needsShell(command) ? `"${command}"` : command;
+}
+
 function gitTouchedFiles(cwd) {
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain"], {
+    const output = execFileSync(git, ["status", "--porcelain"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -433,12 +533,7 @@ function gitTouchedFiles(cwd) {
   }
 }
 
-function timestamp() {
-  // Local script (not a workflow): Date is available and fine here.
-  return new Date().toISOString().replace(/[:.]/g, "-");
-}
-
-function buildArgv(opts, finalPath) {
+function buildArgv(opts, finalPath, shellQuoted) {
   const argv = ["exec"];
   if (opts.ignoreUserConfig) argv.push("--ignore-user-config");
   const resuming = Boolean(opts.session || opts.resumeLast);
@@ -447,11 +542,12 @@ function buildArgv(opts, finalPath) {
   if (resuming && opts.sandboxConfigured) argv.push("-s", opts.sandbox);
   if (opts.session) argv.push("resume", opts.session);
   else if (opts.resumeLast) argv.push("resume", "--last");
-  // ponytail: shell:true on win32 (needed for the codex.cmd shim) doesn't quote
-  // args, so a temp path with spaces (C:\Users\First Last\...) splits and the
-  // trailing "-" misparses (issue #3). Quote the only spaceable arg in argv.
+  // ponytail: shell:true (needed for the codex.cmd shim) doesn't quote args, so a
+  // temp path with spaces (C:\Users\First Last\...) splits and the trailing "-"
+  // misparses (issue #3). Quote the only spaceable arg in argv — but only when
+  // the shell is actually in play: a directly spawned binary takes the raw path.
   // Ceiling: if quoting proves too blunt, drop shell:true and resolve the shim.
-  const outPath = process.platform === "win32" ? `"${finalPath}"` : finalPath;
+  const outPath = shellQuoted ? `"${finalPath}"` : finalPath;
   argv.push("--json", "-o", outPath);
   if (!resuming) {
     argv.push("-s", opts.sandbox);
@@ -493,9 +589,16 @@ function recordEventLine(eventsPath, line) {
 
 function prepareRunDir(opts, brief) {
   const startedAt = new Date().toISOString();
-  // Default the run dir to system temp so the repo under review stays pristine —
-  // the touched-files report must show only Codex's edits, not relay's artifacts.
-  const outDir = opts.outDir || join(tmpdir(), "delegate-relay", `${basename(opts.cd) || "repo"}-${timestamp()}`);
+  // Default the run dir to a fresh private mkdtemp dir under system temp, so the
+  // repo under review stays pristine — the touched-files report must show only
+  // Codex's edits, not relay's artifacts — and no other local user can read the
+  // transcript or swap the engine's input (F-025).
+  const outDir = opts.outDir || mkdtempSync(join(tmpdir(), "delegate-relay-"));
+  if (!opts.outDir && process.platform !== "win32") {
+    // mkdtemp already creates the folder 0700; the explicit chmod corrects for a
+    // restrictive umask. A filesystem that refuses it must not fail the run.
+    try { chmodSync(outDir, 0o700); } catch { /* keep the mkdtemp mode */ }
+  }
   mkdirSync(outDir, { recursive: true });
   const run = {
     startedAt,
@@ -621,14 +724,16 @@ function spawnShellLaunch(binary, argv, options, useShell) {
   return spawn([binary, ...argv].join(" "), { ...options, shell: true });
 }
 
-function dispatchToCodex(opts, brief, run, writeResult, env) {
-  const argv = buildArgv(opts, run.finalPath);
-  // shell:true on Windows so the codex.cmd shim resolves (see codexVersion). Safe:
-  // the brief is fed via child.stdin below — never argv — and argv holds only
-  // sandbox enums, model names (including subagents), pattern-checked efforts
-  // and web search modes, the fixed network override, and file paths.
+function dispatchToCodex(opts, brief, run, writeResult, env, codexPath) {
+  const shellLaunch = needsShell(codexPath);
+  const argv = buildArgv(opts, run.finalPath, shellLaunch);
+  // shell:true only for a .cmd/.bat shim on Windows (see codexVersion); a native
+  // codex.exe is spawned directly. Safe either way: the brief is fed via
+  // child.stdin below — never argv — and argv holds only sandbox enums, model
+  // names (including subagents), pattern-checked efforts and web search modes,
+  // the fixed network override, and file paths.
   // detached on POSIX: the child leads a new process group so killChild can fell the whole tree
-  const child = spawnShellLaunch("codex", argv, { cwd: opts.cd, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", env }, process.platform === "win32");
+  const child = spawnShellLaunch(launchCommand(codexPath), argv, { cwd: opts.cd, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", env }, shellLaunch);
 
   let threadId = null;
   let stdoutBuf = "";
@@ -785,7 +890,15 @@ function main() {
   const run = prepareRunDir(opts, brief);
   const probeTimeoutMs = versionProbeTimeout(opts);
   const env = codexEnv(opts);
-  const probe = codexVersion(probeTimeoutMs, env);
+  // Resolve codex before probing: "not installed" must not depend on the text the
+  // shell prints (a localized Windows prints it in the user's language), and a
+  // bare name would let a codex.exe planted in the project root run (F-003, F-027).
+  const codexPath = resolveOnPath("codex", env);
+  if (!codexPath) {
+    reportUnavailable(makeResultWriter(opts, null, run), run.resultPath);
+    return;
+  }
+  const probe = codexVersion(probeTimeoutMs, env, codexPath);
   const writeResult = makeResultWriter(opts, probe.version, run);
 
   if (!probe.version && !probe.error) {
@@ -797,7 +910,7 @@ function main() {
     return;
   }
 
-  dispatchToCodex(opts, brief, run, writeResult, env);
+  dispatchToCodex(opts, brief, run, writeResult, env, codexPath);
 }
 
 function printSummary(result, resultPath) {

@@ -381,33 +381,45 @@ test('maestro-review templates are in the findings check format: a folder filled
 // maestro link links skills/maestro-review next to maestro (D-004)
 // ---------------------------------------------------------------------------
 
-const SESSION_MARKERS = new Set([
-  'CLAUDECODE',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CODEX_SANDBOX',
-  'CODEX_THREAD_ID',
-  'KIMI_SESSION_ID',
-  'ZCODE_SESSION',
-  'OPENCODE',
-  'MAESTRO_EXECUTOR_TOKEN',
-]);
-
 // Host config locations a link implementation may honour; never the real ones.
 const HOST_CONFIG_VARS = new Set(['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME']);
 
-// process.env minus session markers, host config variables and every
-// inherited npm_config_* key (under `npm test` npm exports the REAL global
-// prefix).
-function cleanEnv() {
+// withHome's env minus the host config locations and every inherited
+// npm_config_* key (under `npm test` npm exports the REAL global prefix).
+// The session markers are already gone: withHome drops them with the shared
+// list in tests/helpers.js, which knows the Kimi Code markers too.
+function hostAndNpmFree(baseEnv) {
   const out = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(baseEnv)) {
     const upper = key.toUpperCase();
-    if (!SESSION_MARKERS.has(upper) && !HOST_CONFIG_VARS.has(upper) && !/^npm_config_/i.test(key)) out[key] = value;
+    if (HOST_CONFIG_VARS.has(upper) || /^npm_config_/i.test(key)) continue;
+    out[key] = value;
   }
   return out;
 }
 
+// cmd.exe searches at most 8191 characters of PATH, and an agent session's
+// PATH repeats itself, so the copy that reaches the test is often longer:
+// npm then disappears ("not recognized as an internal or external command").
+// The dedup happens in this test process only — the first occurrence of every
+// PATH entry is kept, in order — and the link child inherits the shorter PATH.
+function dedupeProcessPath() {
+  if (!isWindows) return;
+  const raw = process.env.PATH;
+  if (!raw) return;
+  const seen = new Set();
+  const kept = [];
+  for (const entry of raw.split(path.delimiter)) {
+    const key = entry.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(entry);
+  }
+  process.env.PATH = kept.join(path.delimiter);
+}
+
 function npmAvailable() {
+  dedupeProcessPath();
   const probe = spawnSync(isWindows ? 'cmd.exe' : 'npm', isWindows ? ['/d', '/c', 'npm --version'] : ['--version'], {
     encoding: 'utf8',
     timeout: 30_000,
@@ -434,7 +446,7 @@ test('maestro link links skills/maestro-review into the host skills folder next 
     t.skip('npm is not available; cannot exercise maestro link');
     return;
   }
-  withHome((maestroHome) => {
+  withHome((maestroHome, baseEnv) => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'maestro-p09-link-'));
     try {
       // The owner's layout: the real copy in ~/.agents/skills/maestro and the
@@ -447,7 +459,7 @@ test('maestro link links skills/maestro-review into the host skills folder next 
       fs.symlinkSync(skill, path.join(skillsDir, 'maestro'), isWindows ? 'junction' : 'dir');
       const prefix = path.join(tmp, 'prefix');
       const env = {
-        ...cleanEnv(),
+        ...hostAndNpmFree(baseEnv),
         MAESTRO_HOME: maestroHome,
         HOME: home,
         USERPROFILE: home,

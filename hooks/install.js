@@ -381,18 +381,70 @@ function strip(host, text, file) {
   return isOurs(text, host) ? null : text;
 }
 
+// Events whose installed matcher differs from the one install writes.
+function matcherMismatches(host, text, file) {
+  const expected = SPEC[host].matchers || {};
+  const events = Object.keys(expected);
+  if (events.length === 0 || SPEC[host].kind !== 'json') return [];
+  let doc;
+  try {
+    doc = parseJson(text, file);
+  } catch {
+    return [];
+  }
+  const c = container(doc, host, false);
+  if (!c || typeof c !== 'object') return [];
+  const out = [];
+  for (const event of events) {
+    const list = c[event];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const entries = item && Array.isArray(item.hooks) ? item.hooks : [item];
+      if (!entries.some((e) => isOurs(commandOf(e), host))) continue;
+      if (!item || item.matcher !== expected[event]) out.push(event);
+    }
+  }
+  return out;
+}
+
 // sha256 of the foreign part of a config (our entries stripped).
 function foreignFingerprint(host, text, file) {
   const kind = SPEC[host].kind;
   if (kind === 'json') {
     try {
-      return sha256(JSON.stringify(stripJson(parseJson(text, file), host)));
+      const doc = stripJson(parseJson(text, file), host);
+      // zcode hooks.enabled is toggled by install and restored by remove;
+      // leave it out of the foreign fingerprint so both states compare equal.
+      if (host === 'zcode' && doc.hooks && typeof doc.hooks === 'object') delete doc.hooks.enabled;
+      return sha256(JSON.stringify(doc));
     } catch {
       return sha256(text);
     }
   }
   if (kind === 'toml') return sha256(stripToml(text, host));
   return sha256(isOurs(text, host) ? '' : text);
+}
+
+// zcode records written before zcode_enabled_before existed hashed the
+// foreign part with hooks.enabled left in.
+function legacyForeignFingerprint(host, text, file) {
+  try {
+    return sha256(JSON.stringify(stripJson(parseJson(text, file), host)));
+  } catch {
+    return sha256(text);
+  }
+}
+
+// True when the config's foreign part still matches the record taken at
+// install. An old zcode record (no zcode_enabled_before) verified the form
+// that included hooks.enabled.
+function foreignMatches(host, text, file, record) {
+  if (!record) return false;
+  if (foreignFingerprint(host, text, file) === record.foreign_sha256) return true;
+  if (host === 'zcode' && record.zcode_enabled_before === undefined) {
+    return legacyForeignFingerprint(host, text, file) === record.foreign_sha256;
+  }
+  return false;
 }
 
 // Normalized events our entries cover in a config text, and their commands.
@@ -470,6 +522,7 @@ function install(root, host, { dryRun = false, advisory = false } = {}) {
   const record = readRecord(root, host);
   const backup = backupFile(root, host);
   const willBackup = !record && beforeBuf !== null && !fs.existsSync(backup);
+  const priorEnabled = host === 'zcode' ? zcodeEnabledBefore(before) : undefined;
   const result = {
     host,
     config: rel(root, target),
@@ -484,15 +537,59 @@ function install(root, host, { dryRun = false, advisory = false } = {}) {
     fs.writeFileSync(backup, beforeBuf);
   }
   if (result.changed) writeAtomic(target, next);
-  writeJson(recordFile(root, host), {
+  const outRecord = {
     host,
     config: result.config,
     backup: result.backup,
     advisory: Boolean(advisory),
     foreign_sha256: record ? record.foreign_sha256 : foreignFingerprint(host, next, result.config),
     backup_sha256: willBackup ? sha256(beforeBuf) : (record && record.backup_sha256) || null,
-  });
+  };
+  if (host === 'zcode') {
+    const live = ourEntries(host, before, result.config).length > 0;
+    if (!live) {
+      outRecord.zcode_enabled_before = priorEnabled;
+    } else if (record && record.zcode_enabled_before !== undefined) {
+      outRecord.zcode_enabled_before = record.zcode_enabled_before;
+    }
+    // A legacy record hashed the form with hooks.enabled included; refresh it
+    // to the current form so later checks do not depend on the old hash.
+    if (
+      record &&
+      record.zcode_enabled_before === undefined &&
+      legacyForeignFingerprint(host, before, result.config) === record.foreign_sha256
+    ) {
+      outRecord.foreign_sha256 = foreignFingerprint(host, next, result.config);
+    }
+  }
+  writeJson(recordFile(root, host), outRecord);
   return result;
+}
+
+function zcodeEnabledBefore(text) {
+  let doc;
+  try {
+    doc = parseJson(text, '');
+  } catch {
+    return { present: false, value: null };
+  }
+  const hooks = doc.hooks;
+  const present = Boolean(
+    hooks && typeof hooks === 'object' && !Array.isArray(hooks) && Object.prototype.hasOwnProperty.call(hooks, 'enabled'),
+  );
+  return { present, value: present ? hooks.enabled : null };
+}
+
+function restoreZcodeEnabled(text, record) {
+  if (!record || !record.zcode_enabled_before) return text;
+  const doc = JSON.parse(text);
+  const hooks = doc.hooks;
+  if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
+    const prior = record.zcode_enabled_before;
+    if (prior.present) hooks.enabled = prior.value;
+    else delete hooks.enabled;
+  }
+  return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
 function remove(root, host) {
@@ -501,7 +598,15 @@ function remove(root, host) {
   const buf = readBuffer(target);
   if (!buf) return { host, config: rel(root, target), changed: false };
   const text = buf.toString('utf8');
-  const next = strip(host, text, rel(root, target));
+  let next = strip(host, text, rel(root, target));
+  if (host === 'zcode' && next !== null) {
+    const record = readRecord(root, host);
+    next = restoreZcodeEnabled(next, record);
+    if (record && record.zcode_enabled_before !== undefined) {
+      delete record.zcode_enabled_before;
+      writeJson(recordFile(root, host), record);
+    }
+  }
   if (next === null) fs.rmSync(target);
   else if (next !== text) writeAtomic(target, next);
   return { host, config: rel(root, target), changed: next !== text };
@@ -523,8 +628,8 @@ function restore(root, host) {
   }
   const target = targetFile(root, host);
   const current = readBuffer(target);
-  const fp = foreignFingerprint(host, current ? current.toString('utf8') : '', rel(root, target));
-  if (fp !== record.foreign_sha256) {
+  const fp = foreignMatches(host, current ? current.toString('utf8') : '', rel(root, target), record);
+  if (!fp) {
     throw gateError(
       'FOREIGN_DRIFT',
       `${rel(root, target)} was changed by another hand since the backup; restore refused (backup kept at ${rel(root, backup)})`,
@@ -550,6 +655,8 @@ module.exports = {
   readBuffer,
   readRecord,
   foreignFingerprint,
+  foreignMatches,
+  matcherMismatches,
   ourEntries,
   expectedEvents,
   install,

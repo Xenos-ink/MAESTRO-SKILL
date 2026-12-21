@@ -50,8 +50,9 @@
  *   --timeout <dur>         Relay-side watchdog (default: off). Durations use h/m/s
  *                           strings like 30m or 2h. On expiry the opencode child is
  *                           killed and result.json gets status "timeout".
- *   --out-dir <dir>         Where to write run artifacts (default: a fresh dir under
- *                           the system temp dir, so the repo under review stays clean).
+ *   --out-dir <dir>         Where to write run artifacts (default: a fresh private
+ *                           mkdtemp dir under the system temp dir, so the repo under
+ *                           review stays clean).
  *   -h, --help              Show this help.
  *
  * Result: written to <out-dir>/result.json and summarized on stdout —
@@ -72,8 +73,8 @@
  */
 
 import {spawn, execSync, execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync } from "node:fs";
-import {join, resolve, basename, dirname } from "node:path";
+import { accessSync, chmodSync, constants as fsConstants, mkdirSync, mkdtempSync, statSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync } from "node:fs";
+import {delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, tmpdir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
@@ -278,12 +279,48 @@ function parseDuration(duration) {
   }
 }
 
+/**
+ * Absolute path to taskkill, or null when there is no safe one.
+ *
+ * A bare `taskkill` is looked up in the working directory first on Windows, so
+ * a taskkill.exe planted in the project root would run with the relay's
+ * privileges (F-003). The system copy lives in %SystemRoot%\System32; when it
+ * is missing there, no absolute path is safe, so the caller must not spawn a
+ * bare name — it terminates the child directly instead.
+ */
+function taskkillCommand() {
+  if (process.platform !== "win32") return null;
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT;
+  // A relative SystemRoot would resolve against the working directory, which
+  // is exactly the lookup this helper exists to remove.
+  if (!root || !isAbsolute(root)) return null;
+  const candidate = join(root, "System32", "taskkill.exe");
+  try {
+    if (statSync(candidate).isFile()) return candidate;
+  } catch {
+    // No system copy: the caller kills the child directly.
+  }
+  return null;
+}
+
 function killChild(child, signal = "SIGTERM") {
   if (!child || !child.pid) return;
   if (process.platform === "win32") {
     if (signal !== "SIGTERM") return;
+    const taskkill = taskkillCommand();
+    if (!taskkill) {
+      // Without a trusted absolute taskkill there is nothing safe to spawn: a
+      // bare name would be resolved against the working directory (F-003).
+      // Kill the child itself; its own process dies, but not the whole tree.
+      try {
+        child.kill(signal);
+      } catch {
+        // The child already exited.
+      }
+      return;
+    }
     try {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      execFileSync(taskkill, ["/pid", String(child.pid), "/t", "/f"], {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
@@ -336,35 +373,96 @@ function versionProbeTimeout(opts) {
   return timeoutMs === null ? VERSION_PROBE_TIMEOUT_MS : Math.min(timeoutMs, VERSION_PROBE_TIMEOUT_MS);
 }
 
-function opencodeVersion(probeTimeoutMs) {
+function opencodeVersion(probeTimeoutMs, opencodePath) {
   try {
-    // On Windows, npm installs `opencode` as a .cmd shim; Node's CreateProcess only
-    // auto-appends .exe, never .cmd, so launching it needs shell:true there or it
-    // ENOENTs on a working install. POSIX is unaffected. (git installs a real
-    // git.exe and must NOT get this flag — see gitTouchedFiles.)
+    // npm installs `opencode` as a .cmd shim; Node's CreateProcess only auto-appends
+    // .exe, never .cmd, so launching a shim needs shell:true there or it ENOENTs on a
+    // working install. A native opencode.exe is launched directly, with no shell and
+    // no quoting. POSIX is unaffected. (git installs a real git.exe and must NOT get
+    // this flag — see gitTouchedFiles.)
     const options = {
       encoding: "utf8",
-      shell: process.platform === "win32",
+      shell: needsShell(opencodePath),
       timeout: probeTimeoutMs,
       killSignal: "SIGKILL",
     };
-    const version = (process.platform === "win32"
-      ? execSync("opencode --version", options)
-      : execFileSync("opencode", ["--version"], options)).trim();
+    const version = (needsShell(opencodePath)
+      ? execSync(`${launchCommand(opencodePath)} --version`, options)
+      : execFileSync(opencodePath, ["--version"], options)).trim();
     return { version: version || "unknown", error: null };
   } catch (error) {
     if (error?.code === "ENOENT") return { version: null, error: null };
-    // shell:true routes a missing binary through cmd.exe, which reports it as a non-zero
-    // exit rather than ENOENT; that is still "not installed", not a broken install.
-    if (process.platform === "win32" &&
-        /not recognized as an internal or external command/i.test(String(error?.stderr || ""))) {
-      return { version: null, error: null };
-    }
     // Anything else — a hung probe we killed, or a real non-zero exit — means opencode is
     // installed but not usable. Reporting that as "unavailable" would send the caller
     // off to reinstall a binary that is already there.
     return { version: null, error };
   }
+}
+
+/**
+ * Resolve a bare binary name to an absolute path from PATH.
+ *
+ * Two rules make the lookup safe:
+ *   - only absolute PATH entries are searched, so a relative entry can never
+ *     resolve against the working directory. On Windows libuv searches the
+ *     current directory before PATH, so an opencode.exe planted in the project
+ *     root would otherwise run with the relay's privileges (F-003).
+ *   - on Windows the PATHEXT extensions are tried in order, so the binary is
+ *     found without reading the shell's (localized) "not recognized" text, and a
+ *     missing engine is "not installed" in every locale (F-027).
+ */
+function resolveOnPath(name, env = process.env, extensions = null) {
+  const pathValue = env.PATH || env.Path || "";
+  if (!pathValue) return null;
+  const entries = pathValue
+    .split(delimiter)
+    .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+    .filter((entry) => entry.length > 0);
+  const suffixes = extensions || (process.platform === "win32"
+    ? (env.PATHEXT || env.Pathext || ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean)
+    : [""]);
+  for (const entry of entries) {
+    if (!isAbsolute(entry)) continue;
+    for (const suffix of suffixes) {
+      const candidate = join(entry, `${name}${suffix}`);
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        if (process.platform !== "win32") accessSync(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        // Keep searching PATH.
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Absolute path to `git`, resolved once from PATH.
+ *
+ * A bare `git` is looked up in the working directory first on Windows, so a
+ * git.exe planted in the project root would run outside every engine sandbox
+ * (F-003). Resolving to an absolute PATH entry removes that lookup.
+ */
+let gitPath = null;
+function gitBinary() {
+  if (gitPath === null) gitPath = resolveOnPath("git") || "";
+  return gitPath || null;
+}
+
+/** True when the resolved command is a Windows shim that only cmd.exe can launch. */
+function needsShell(command) {
+  return process.platform === "win32" && /\.(?:cmd|bat)$/i.test(command);
+}
+
+/**
+ * The command as the launcher must receive it. Under shell:true Node joins
+ * [file, ...args] into one `cmd /c "..."` string WITHOUT quoting the file, so a
+ * resolved shim under e.g. C:\Program Files\... splits at the space. Pre-quoting
+ * keeps the boundary intact; a direct executable must stay unquoted.
+ */
+function launchCommand(command) {
+  return needsShell(command) ? `"${command}"` : command;
 }
 
 // opencode 2.x replaced the --variant flag with a provider/model#variant model value
@@ -378,8 +476,10 @@ function opencodeJoinsVariant(version) {
 }
 
 function gitTouchedFiles(cwd) {
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain"], {
+    const output = execFileSync(git, ["status", "--porcelain"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -391,11 +491,6 @@ function gitTouchedFiles(cwd) {
   } catch {
     return null;
   }
-}
-
-function timestamp() {
-  // Local script (not a workflow): Date is available and fine here.
-  return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
 function buildArgv(opts, version) {
@@ -430,9 +525,16 @@ function buildArgv(opts, version) {
 
 function prepareRunDir(opts, brief) {
   const startedAt = new Date().toISOString();
-  // Default the run dir to system temp so the repo under review stays pristine —
-  // the touched-files report must show only OpenCode's edits, not relay's artifacts.
-  const outDir = opts.outDir || join(tmpdir(), "delegate-relay", `${basename(opts.cd) || "repo"}-${timestamp()}`);
+  // Default the run dir to a fresh private mkdtemp dir under system temp, so the
+  // repo under review stays pristine — the touched-files report must show only
+  // OpenCode's edits, not relay's artifacts — and no other local user can read
+  // the transcript or swap the engine's input (F-025).
+  const outDir = opts.outDir || mkdtempSync(join(tmpdir(), "delegate-relay-"));
+  if (!opts.outDir && process.platform !== "win32") {
+    // mkdtemp already creates the folder 0700; the explicit chmod corrects for a
+    // restrictive umask. A filesystem that refuses it must not fail the run.
+    try { chmodSync(outDir, 0o700); } catch { /* keep the mkdtemp mode */ }
+  }
   mkdirSync(outDir, { recursive: true });
   const run = {
     startedAt,
@@ -517,7 +619,7 @@ function spawnShellLaunch(binary, argv, options, useShell) {
   return spawn([binary, ...argv].join(" "), { ...options, shell: true });
 }
 
-function dispatchToOpenCode(opts, brief, run, writeResult, version) {
+function dispatchToOpenCode(opts, brief, run, writeResult, version, opencodePath) {
   const argv = buildArgv(opts, version);
   // Pin the working root two ways: `cwd` sets the child's real directory, and PWD
   // is set explicitly because OpenCode can resolve its project root from the
@@ -525,16 +627,17 @@ function dispatchToOpenCode(opts, brief, run, writeResult, version) {
   // operate on the orchestrator's directory instead of opts.cd (and, with --auto
   // on, edit it unattended). Passing the path via env, not argv, keeps it clear of
   // shell quoting.
-  // shell:true on Windows so the opencode.cmd shim resolves (see opencodeVersion).
-  // Safe: the brief is fed via child.stdin below — never argv — and argv holds only
-  // flag names, an agent enum, a model string, and a session id, with no shell
-  // metacharacters or spaceable paths.
-  const child = spawnShellLaunch("opencode", argv, {
+  // shell:true only for a .cmd/.bat shim on Windows (see opencodeVersion); a
+  // native opencode.exe is spawned directly. Safe either way: the brief is fed
+  // via child.stdin below — never argv — and argv holds only flag names, an agent
+  // enum, a model string, and a session id, with no shell metacharacters or
+  // spaceable paths.
+  const child = spawnShellLaunch(launchCommand(opencodePath), argv, {
     cwd: opts.cd,
     env: { ...process.env, PWD: opts.cd },
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32", // POSIX: lead a new process group so killChild can fell the whole tree
-  }, process.platform === "win32");
+  }, needsShell(opencodePath));
 
   let sessionId = opts.session || null;
   let totalCost = 0;
@@ -723,7 +826,15 @@ function main() {
   // somewhere to publish result.json rather than exiting silently.
   const run = prepareRunDir(opts, brief);
   const probeTimeoutMs = versionProbeTimeout(opts);
-  const probe = opencodeVersion(probeTimeoutMs);
+  // Resolve opencode before probing: "not installed" must not depend on the text the
+  // shell prints (a localized Windows prints it in the user's language), and a bare
+  // name would let an opencode.exe planted in the project root run (F-003, F-027).
+  const opencodePath = resolveOnPath("opencode");
+  if (!opencodePath) {
+    reportUnavailable(makeResultWriter(opts, null, run), run.resultPath);
+    return;
+  }
+  const probe = opencodeVersion(probeTimeoutMs, opencodePath);
   const writeResult = makeResultWriter(opts, probe.version, run);
 
   if (!probe.version && !probe.error) {
@@ -744,7 +855,7 @@ function main() {
     fail("--pure is not supported on opencode 2.x: `opencode run` dropped the flag and has no replacement; drop --pure");
   }
 
-  dispatchToOpenCode(opts, brief, run, writeResult, probe.version);
+  dispatchToOpenCode(opts, brief, run, writeResult, probe.version, opencodePath);
 }
 
 function printSummary(result, resultPath) {

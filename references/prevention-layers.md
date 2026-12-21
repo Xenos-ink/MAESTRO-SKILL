@@ -48,6 +48,10 @@ pre_tool_use hook.
   `session/active-runs.json`, everything under `archive/`, `audit/`, `host/` and `shelves/`,
   and the raw relay output: every `run*` directory under `evidence/` at any depth, so `run/`
   and the renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
+  The ancestor directories of those CLI-only paths (`.maestro/project`, `.maestro/session`,
+  `.maestro/evidence`, `.maestro/evidence/<NN>`, `.maestro/evidence/<NN>/<task>`) are
+  CLI-only for delete, move and rename, so `rm -rf .maestro/project` and a move or copy
+  into one are denied `CLI_ONLY_FILE` too.
 - Hard links (every actor): a Write/Edit-class target is resolved with
   `fs.realpathSync.native`; when it is an existing file with more than one hard link the
   call is denied with `HARDLINK_TARGET`, even when every link is inside `.maestro/` (that
@@ -184,8 +188,9 @@ pre_tool_use hook.
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
 - Owner-terminal commands are also refused by the CLI itself (it holds however the command
   line was spelled): `maestro -d` (and the `delegate` command with `-d`) when CLI delegation is not
-  already on, `maestro delegation native`, `maestro hooks remove`, `maestro hooks restore`
-  and `maestro hooks install --advisory` exit 3 `OWNER_TERMINAL_REQUIRED` when the process
+  already on, `maestro delegation native`, `maestro hooks remove`, `maestro hooks restore`,
+  `maestro hooks install --advisory`, `maestro --cli`, `maestro link` and `maestro unlink` exit 3
+  `OWNER_TERMINAL_REQUIRED` when the process
   runs inside an agent session, detected by any non-empty one of the environment markers
   `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`,
   `KIMI_SESSION_ID`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
@@ -365,7 +370,7 @@ a forged payload, append a line to `.maestro/audit/changes.jsonl`, or rewrite th
 snapshot together with the pinned sha256 in `state.json`. The guard denies the visible
 spellings (`HOOK_ENTRY_INVOKED`, `CLI_ONLY_FILE`, `GIT_TAMPER`), but not what an
 interpreter does inside its own process. The owner-terminal rule — for hook removal,
-  update, uninstall, mission shelve/resume, `maestro -d` and `maestro delegation native` —
+  update, uninstall, link, unlink, mission shelve/resume, `maestro --cli`, `maestro -d` and `maestro delegation native` —
   rests on environment markers: Claude Code's `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`
   are known; the markers for the other hosts are best effort. The guard denies any shell
   command line that runs the REAL `maestro` with `-d`/`--delegate`/`delegation native`

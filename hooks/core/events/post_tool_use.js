@@ -7,7 +7,10 @@
 // MAESTRO_EXECUTOR_TOKEN matches an active run). Other tools leave no line.
 // Never blocks; errors fail open.
 
+const fs = require('node:fs');
+
 const audit = require('../../../lib/core/audit.js');
+const paths = require('../../../lib/core/paths.js');
 const guard = require('../guard.js');
 
 function run(ctx) {
@@ -15,6 +18,7 @@ function run(ctx) {
   const cls = payload ? guard.toolClass(payload.tool_name) : null;
   if (cls !== 'write' && cls !== 'shell') return { decision: 'allow' }; // subagent launches change no file themselves
   const root = ctx.root();
+  if (!fs.existsSync(paths.statePath(root))) return { decision: 'allow' }; // never create a .maestro/ outside a project
   let changed = [];
   try {
     changed = guard.targetPaths(payload, root).map((abs) => audit.projectRelative(root, abs));

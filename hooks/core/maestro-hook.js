@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
+if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
+
 // P9 — the single hook entry point (master mission §6.7):
 //   node hooks/core/maestro-hook.js --host <id> --event <normalized>
 // reads the JSON payload on stdin, runs hooks/core/events/<event>.js when it
@@ -83,7 +85,7 @@ function logGuard(payload, entry) {
 function isGuardedTool(payload) {
   if (!payload) return true;
   try {
-    return require('./guard.js').toolClass(payload.tool_name) !== null;
+    return require('./guard.js').toolClass(payload.tool_name, payload.tool_input) !== null;
   } catch {
     return true;
   }

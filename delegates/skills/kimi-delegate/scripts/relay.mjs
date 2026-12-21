@@ -46,8 +46,8 @@
  *   --add-dir <dir>         Add an extra workspace directory. Repeatable.
  *   --timeout <dur>         Relay-side watchdog (default: 30m). Kimi has no
  *                           timeout flag; durations use h/m/s strings.
- *   --out-dir <dir>         Where to write run artifacts (default: a fresh dir
- *                           under the system temp dir).
+ *   --out-dir <dir>         Where to write run artifacts (default: a fresh
+ *                           private mkdtemp dir under the system temp dir).
  *   -h, --help              Show this help.
  *
  * Result: written to <out-dir>/result.json and summarized on stdout -
@@ -62,12 +62,14 @@
  * `result.json` records the signal. Once the brief validates, `result.json` is
  * written on every outcome - completed, failed, timeout (the --timeout watchdog
  * fired), aborted (the relay itself was killed and forwarded the kill to kimi),
- * or kimi_unavailable.
+ * or kimi_unavailable. On Windows a brief too large for the 32,767-character
+ * command line is also a failed result (the brief rides argv, so the OS
+ * refuses it); elsewhere an over-long brief is the usage error above.
  */
 
 import {spawn, execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync } from "node:fs";
-import {join, resolve, basename, dirname } from "node:path";
+import { accessSync, chmodSync, constants as fsConstants, mkdirSync, mkdtempSync, statSync, writeFileSync, renameSync, readFileSync, existsSync, appendFileSync } from "node:fs";
+import {delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, tmpdir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
@@ -76,6 +78,15 @@ const MAX_BUFFERED_CHARS = 1_048_576;
 const DEFAULT_TIMEOUT = "30m";
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 const MAX_TIMER_MS = 2_147_483_647;
+// Linux caps one argument at MAX_ARG_STRLEN (128KB); keep a margin below it.
+const MAX_BRIEF_BYTES = 120 * 1024;
+// Windows caps the WHOLE command line at 32,767 characters (CreateProcess),
+// and kimi takes the brief as one argument, so the limit is on the line.
+const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
+// Kimi ships a native binary on every supported platform. The npm-installed
+// `kimi` on Windows is a .cmd shim this relay does not launch (see the
+// header), so only native executables count there.
+const WINDOWS_NATIVE_EXTENSIONS = [".exe", ".com"];
 
 const IMPLEMENTER_KEY = "kimi";
 
@@ -264,12 +275,48 @@ function readBrief(opts) {
   return stdin;
 }
 
+/**
+ * Absolute path to taskkill, or null when there is no safe one.
+ *
+ * A bare `taskkill` is looked up in the working directory first on Windows, so
+ * a taskkill.exe planted in the project root would run with the relay's
+ * privileges (F-003). The system copy lives in %SystemRoot%\System32; when it
+ * is missing there, no absolute path is safe, so the caller must not spawn a
+ * bare name — it terminates the child directly instead.
+ */
+function taskkillCommand() {
+  if (process.platform !== "win32") return null;
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT;
+  // A relative SystemRoot would resolve against the working directory, which
+  // is exactly the lookup this helper exists to remove.
+  if (!root || !isAbsolute(root)) return null;
+  const candidate = join(root, "System32", "taskkill.exe");
+  try {
+    if (statSync(candidate).isFile()) return candidate;
+  } catch {
+    // No system copy: the caller kills the child directly.
+  }
+  return null;
+}
+
 function killChild(child, signal = "SIGTERM") {
   if (!child || !child.pid) return;
   if (process.platform === "win32") {
     if (signal !== "SIGTERM") return;
+    const taskkill = taskkillCommand();
+    if (!taskkill) {
+      // Without a trusted absolute taskkill there is nothing safe to spawn: a
+      // bare name would be resolved against the working directory (F-003).
+      // Kill the child itself; its own process dies, but not the whole tree.
+      try {
+        child.kill(signal);
+      } catch {
+        // The child already exited.
+      }
+      return;
+    }
     try {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      execFileSync(taskkill, ["/pid", String(child.pid), "/t", "/f"], {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
@@ -295,9 +342,68 @@ function versionProbeTimeout(opts) {
   return Math.min(parseDuration(opts.timeout), VERSION_PROBE_TIMEOUT_MS);
 }
 
-function kimiVersion(probeTimeoutMs) {
+/**
+ * Resolve a bare binary name to an absolute path from PATH.
+ *
+ * Two rules make the lookup safe:
+ *   - only absolute PATH entries are searched, so a relative entry can never
+ *     resolve against the working directory. On Windows libuv searches the
+ *     current directory before PATH, so a kimi.exe planted in the project root
+ *     would otherwise run with the relay's privileges (F-003).
+ *   - on Windows the extensions are tried in order, so the binary is found
+ *     without reading the shell's (localized) "not recognized" text (F-027).
+ */
+function resolveOnPath(name, env = process.env, extensions = null) {
+  const pathValue = env.PATH || env.Path || "";
+  if (!pathValue) return null;
+  const entries = pathValue
+    .split(delimiter)
+    .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
+    .filter((entry) => entry.length > 0);
+  const suffixes = extensions || (process.platform === "win32"
+    ? (env.PATHEXT || env.Pathext || ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean)
+    : [""]);
+  for (const entry of entries) {
+    if (!isAbsolute(entry)) continue;
+    for (const suffix of suffixes) {
+      const candidate = join(entry, `${name}${suffix}`);
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        if (process.platform !== "win32") accessSync(candidate, fsConstants.X_OK);
+        return candidate;
+      } catch {
+        // Keep searching PATH.
+      }
+    }
+  }
+  return null;
+}
+
+/** The kimi binary to launch, or null when it is not installed. */
+function kimiBinary(env = process.env) {
+  return resolveOnPath(
+    "kimi",
+    env,
+    process.platform === "win32" ? WINDOWS_NATIVE_EXTENSIONS : null,
+  );
+}
+
+/**
+ * Absolute path to `git`, resolved once from PATH.
+ *
+ * A bare `git` is looked up in the working directory first on Windows, so a
+ * git.exe planted in the project root would run outside every engine sandbox
+ * (F-003). Resolving to an absolute PATH entry removes that lookup.
+ */
+let gitPath = null;
+function gitBinary() {
+  if (gitPath === null) gitPath = resolveOnPath("git") || "";
+  return gitPath || null;
+}
+
+function kimiVersion(probeTimeoutMs, kimiPath) {
   try {
-    const out = execFileSync("kimi", ["--version"], {
+    const out = execFileSync(kimiPath, ["--version"], {
       encoding: "utf8",
       timeout: probeTimeoutMs,
       killSignal: "SIGKILL",
@@ -330,8 +436,10 @@ function parseDuration(duration) {
 }
 
 function gitTouchedFiles(cwd) {
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain"], {
+    const output = execFileSync(git, ["status", "--porcelain"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -343,10 +451,6 @@ function gitTouchedFiles(cwd) {
   } catch {
     return null;
   }
-}
-
-function timestamp() {
-  return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
 function buildArgv(opts, brief) {
@@ -361,9 +465,22 @@ function buildArgv(opts, brief) {
   return argv;
 }
 
+/** Length of the command line the relay would hand to the OS. */
+function projectedCommandLineLength(opts, brief) {
+  return buildArgv(opts, brief).reduce((total, arg) => total + arg.length + 1, 0);
+}
+
 function prepareRunDir(opts, brief) {
   const startedAt = new Date().toISOString();
-  const outDir = opts.outDir || join(tmpdir(), "delegate-relay", `${basename(opts.cd) || "repo"}-${timestamp()}`);
+  // Without --out-dir the run folder is a fresh private mkdtemp directory:
+  // a shared, predictable folder lets another local user read the transcript
+  // or swap the engine's input before it runs (F-025).
+  const outDir = opts.outDir || mkdtempSync(join(tmpdir(), "delegate-relay-"));
+  if (!opts.outDir && process.platform !== "win32") {
+    // mkdtemp already creates the folder 0700; the explicit chmod corrects for a
+    // restrictive umask. A filesystem that refuses it must not fail the run.
+    try { chmodSync(outDir, 0o700); } catch { /* keep the mkdtemp mode */ }
+  }
   mkdirSync(outDir, { recursive: true });
   const run = {
     startedAt,
@@ -443,12 +560,33 @@ function reportVersionFailure(opts, writeResult, run, error, probeTimeoutMs) {
   process.exit(result.exitCode);
 }
 
-function dispatchToKimi(opts, brief, run, writeResult) {
-  const child = spawn("kimi", buildArgv(opts, brief), {
-    cwd: opts.cd,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: process.platform !== "win32", // POSIX: lead a new process group so killChild can fell the whole tree
-  });
+function dispatchToKimi(opts, brief, run, writeResult, kimiPath) {
+  let child;
+  try {
+    child = spawn(kimiPath, buildArgv(opts, brief), {
+      cwd: opts.cd,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32", // POSIX: lead a new process group so killChild can fell the whole tree
+    });
+  } catch (error) {
+    // spawn can throw before the child exists (an argument the OS refuses, a
+    // cwd that vanished). The relay still owes the orchestrator a result.
+    const message = `kimi could not be launched: ${error && error.message ? error.message : String(error)}`;
+    const result = writeResult({
+      status: "failed",
+      exitCode: 1,
+      signal: null,
+      sessionId: null,
+      finalMessage: "",
+      touchedFiles: gitTouchedFiles(opts.cd),
+      stderrTail: [],
+      error: message,
+    });
+    printSummary(result, run.resultPath);
+    process.stderr.write(`relay: ${message}\n`);
+    process.exit(1);
+    return;
+  }
 
   let sessionId = null;
   const textChunks = [];
@@ -610,12 +748,34 @@ function main() {
   const brief = readBrief(opts);
   if (!brief.trim()) fail("empty brief (pass --brief <file> or pipe the brief on stdin)");
 
-  // kimi --prompt takes the prompt as a CLI argument, so the brief rides argv.
+  // kimi --prompt takes the prompt as a CLI argument, so the brief rides argv
+  // and the OS caps the command line: Linux at ~128KB for one argument,
+  // Windows at 32,767 characters for the WHOLE line. A 50KB brief clears the
+  // Linux check and then fails the Windows one, so the limit is per platform.
+  const briefBytes = Buffer.byteLength(brief, "utf8");
+  if (process.platform === "win32" && projectedCommandLineLength(opts, brief) > WINDOWS_COMMAND_LINE_LIMIT) {
+    // Publish the refusal as a result file: a relay that dies without one
+    // leaves the orchestrator guessing why (F-026).
+    const run = prepareRunDir(opts, brief);
+    const message = `brief is ${Math.round(briefBytes / 1024)}KB; Windows caps the whole command line at ${WINDOWS_COMMAND_LINE_LIMIT} characters and kimi passes the prompt as a CLI argument. Trim it, or have kimi read large context from the workspace instead of inlining it.`;
+    const result = makeResultWriter(opts, null, run)({
+      status: "failed",
+      exitCode: 1,
+      signal: null,
+      sessionId: null,
+      finalMessage: "",
+      touchedFiles: gitTouchedFiles(opts.cd),
+      stderrTail: [],
+      error: message,
+    });
+    printSummary(result, run.resultPath);
+    process.stderr.write(`relay: ${message}\n`);
+    process.exit(result.exitCode);
+    return;
+  }
   // The OS caps one argument (~128KB on Linux via MAX_ARG_STRLEN); reject a
   // huge brief early instead of allowing an opaque E2BIG spawn failure.
-  const briefBytes = Buffer.byteLength(brief, "utf8");
-  const MAX_BRIEF_BYTES = 120 * 1024;
-  if (briefBytes > MAX_BRIEF_BYTES) {
+  if (process.platform !== "win32" && briefBytes > MAX_BRIEF_BYTES) {
     fail(`brief is ${Math.round(briefBytes / 1024)}KB; kimi passes the prompt as a CLI argument, which the OS caps (~128KB on Linux). Trim it, or have kimi read large context from the workspace instead of inlining it.`);
   }
 
@@ -623,7 +783,15 @@ function main() {
   // somewhere to publish result.json rather than exiting silently.
   const run = prepareRunDir(opts, brief);
   const probeTimeoutMs = versionProbeTimeout(opts);
-  const probe = kimiVersion(probeTimeoutMs);
+  // Resolve kimi before probing: "not installed" must not depend on the text
+  // the shell prints, and a bare name would let a kimi.exe planted in the
+  // project root run instead (F-003, F-027).
+  const kimiPath = kimiBinary();
+  if (!kimiPath) {
+    reportUnavailable(makeResultWriter(opts, null, run), run.resultPath);
+    return;
+  }
+  const probe = kimiVersion(probeTimeoutMs, kimiPath);
   const writeResult = makeResultWriter(opts, probe.version, run);
   if (!probe.version && !probe.error) {
     reportUnavailable(writeResult, run.resultPath);
@@ -633,7 +801,7 @@ function main() {
     reportVersionFailure(opts, writeResult, run, probe.error, probeTimeoutMs);
     return;
   }
-  dispatchToKimi(opts, brief, run, writeResult);
+  dispatchToKimi(opts, brief, run, writeResult, kimiPath);
 }
 
 function printSummary(result, resultPath) {

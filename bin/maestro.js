@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
+if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
+
 const { run } = require('../lib/cli/main.js');
 
 // A reader that closes early (`maestro | head -1`) is not an error: on EPIPE

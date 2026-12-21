@@ -48,8 +48,9 @@
  *                           strings like 30m or 2h. On expiry the ZCode child is killed
  *                           and result.json gets status "timeout". ZCode has no timeout
  *                           flag of its own, so the watchdog is relay-only.
- *   --out-dir <dir>         Where to write run artifacts (default: a fresh dir under
- *                           the system temp dir, so the repo under review stays clean).
+ *   --out-dir <dir>         Where to write run artifacts (default: a fresh private
+ *                           mkdtemp dir under the system temp dir, so the repo under
+ *                           review stays clean).
  *   -h, --help              Show this help.
  *
  * Brief delivery: ZCode reads no stdin, so the brief is written to brief.md in
@@ -76,8 +77,8 @@
  */
 
 import {spawn, execSync, execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync, renameSync, readFileSync, readdirSync, existsSync, appendFileSync, statSync, readlinkSync, lstatSync, openSync, readSync, closeSync, realpathSync } from "node:fs";
-import {join, resolve, basename, dirname, sep, isAbsolute, relative } from "node:path";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, renameSync, readFileSync, readdirSync, existsSync, appendFileSync, statSync, readlinkSync, lstatSync, openSync, readSync, closeSync, realpathSync } from "node:fs";
+import {delimiter, join, resolve, basename, dirname, sep, isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants, tmpdir, homedir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
@@ -244,12 +245,48 @@ function parseDuration(duration) {
   }
 }
 
+/**
+ * Absolute path to taskkill, or null when there is no safe one.
+ *
+ * A bare `taskkill` is looked up in the working directory first on Windows, so
+ * a taskkill.exe planted in the project root would run with the relay's
+ * privileges (F-003). The system copy lives in %SystemRoot%\System32; when it
+ * is missing there, no absolute path is safe, so the caller must not spawn a
+ * bare name — it terminates the child directly instead.
+ */
+function taskkillCommand() {
+  if (process.platform !== "win32") return null;
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT;
+  // A relative SystemRoot would resolve against the working directory, which
+  // is exactly the lookup this helper exists to remove.
+  if (!root || !isAbsolute(root)) return null;
+  const candidate = join(root, "System32", "taskkill.exe");
+  try {
+    if (statSync(candidate).isFile()) return candidate;
+  } catch {
+    // No system copy: the caller kills the child directly.
+  }
+  return null;
+}
+
 function killChild(child, signal = "SIGTERM") {
   if (!child || !child.pid) return;
   if (process.platform === "win32") {
     if (signal !== "SIGTERM") return;
+    const taskkill = taskkillCommand();
+    if (!taskkill) {
+      // Without a trusted absolute taskkill there is nothing safe to spawn: a
+      // bare name would be resolved against the working directory (F-003).
+      // Kill the child itself; its own process dies, but not the whole tree.
+      try {
+        child.kill(signal);
+      } catch {
+        // The child already exited.
+      }
+      return;
+    }
     try {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      execFileSync(taskkill, ["/pid", String(child.pid), "/t", "/f"], {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
@@ -307,13 +344,18 @@ function onPath(binary) {
   const pathValue = process.env.PATH || process.env.Path || "";
   if (!pathValue) return null;
   const entries = pathValue
-    .split(process.platform === "win32" ? ";" : ":")
+    .split(delimiter)
     .map((entry) => entry.replace(/^"(.*)"$/, "$1"))
     .filter((entry) => entry.length > 0);
   const suffixes = process.platform === "win32"
-    ? (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean)
+    ? (process.env.PATHEXT || process.env.Pathext || ".COM;.EXE;.BAT;.CMD").split(";").map((ext) => ext.trim()).filter(Boolean)
     : [""];
   for (const entry of entries) {
+    // Only absolute entries are searched. A relative one resolves against the
+    // working directory, and on Windows libuv searches the current directory
+    // before PATH, so a binary planted in the project root would run with the
+    // relay's privileges (F-003).
+    if (!isAbsolute(entry)) continue;
     for (const suffix of suffixes) {
       const candidate = join(resolve(entry), `${binary}${suffix}`);
       try {
@@ -324,6 +366,19 @@ function onPath(binary) {
     }
   }
   return null;
+}
+
+/**
+ * Absolute path to `git`, resolved once from PATH.
+ *
+ * A bare `git` is looked up in the working directory first on Windows, so a
+ * git.exe planted in the project root would run outside every engine sandbox
+ * (F-003). Resolving to an absolute PATH entry removes that lookup.
+ */
+let gitPath = null;
+function gitBinary() {
+  if (gitPath === null) gitPath = onPath("git") || "";
+  return gitPath || null;
 }
 
 /** Where the ZCode desktop app keeps its bundled CLI, per platform. */
@@ -416,15 +471,11 @@ function zcodeVersion(target, probeTimeoutMs) {
     return { version: version || "unknown", error: null };
   } catch (error) {
     if (error?.code === "ENOENT") return { version: null, error: null };
-    // shell:true routes a missing binary through cmd.exe, which reports it as a non-zero
-    // exit rather than ENOENT; that is still "not installed", not a broken install.
-    if (process.platform === "win32" &&
-        /not recognized as an internal or external command/i.test(String(error?.stderr || ""))) {
-      return { version: null, error: null };
-    }
     // Anything else — a hung probe we killed, or a real non-zero exit — means ZCode is
     // installed but not usable. Reporting that as "unavailable" would send the caller
-    // off to reinstall a CLI that is already there.
+    // off to reinstall a CLI that is already there. (A missing CLI never reaches this
+    // point: resolveZcode reports it as zcode_unavailable before any probe, so the
+    // verdict never depends on the shell's localized error text — F-027.)
     return { version: null, error };
   }
 }
@@ -436,8 +487,10 @@ function gitRepoRoot(cwd) {
   // Porcelain paths are relative to the repository ROOT, not to the directory git ran in
   // (--porcelain forces status.relativePaths off). Joining them against a --cd that is a
   // subdirectory would look for <repo>/src/src/file and find nothing at either end.
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    return execFileSync(git, ["rev-parse", "--show-toplevel"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -453,8 +506,10 @@ function gitStatusEntries(cwd) {
   // -z so a path containing a space, a quote, or a newline stays one field rather than being
   // quoted and escaped; -uall so an untracked directory is expanded into its files, because a
   // collapsed "?? dir/" line never changes when a file inside it does.
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain", "-z", "-uall"], {
+    const output = execFileSync(git, ["status", "--porcelain", "-z", "-uall"], {
       cwd,
       timeout: 10_000,
       killSignal: "SIGKILL",
@@ -591,8 +646,10 @@ function pathFingerprint(absolutePath) {
 
 function gitIndexFingerprints(root, paths) {
   if (paths.length === 0) return new Map();
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["ls-files", "--stage", "-z"], {
+    const output = execFileSync(git, ["ls-files", "--stage", "-z"], {
       cwd: root,
       timeout: 10_000,
       killSignal: "SIGKILL",
@@ -677,8 +734,10 @@ function readOnlyVerdict(beforeTree, afterTree, beforeFingerprints) {
 }
 
 function gitTouchedFiles(cwd) {
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain"], {
+    const output = execFileSync(git, ["status", "--porcelain"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -690,11 +749,6 @@ function gitTouchedFiles(cwd) {
   } catch {
     return null;
   }
-}
-
-function timestamp() {
-  // Local script (not a workflow): Date is available and fine here.
-  return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
 function buildArgv(opts, target, briefPath) {
@@ -735,9 +789,16 @@ function parseZcodeOutput(stdout) {
 
 function prepareRunDir(opts, brief) {
   const startedAt = new Date().toISOString();
-  // Default the run dir to system temp so the repo under review stays pristine —
-  // the touched-files report must show only ZCode's edits, not relay's artifacts.
-  const outDir = opts.outDir || join(tmpdir(), "delegate-relay", `${basename(opts.cd) || "repo"}-${timestamp()}`);
+  // Default the run dir to a fresh private mkdtemp dir under system temp, so the
+  // repo under review stays pristine — the touched-files report must show only
+  // ZCode's edits, not relay's artifacts — and no other local user can read the
+  // transcript or swap the engine's input (F-025).
+  const outDir = opts.outDir || mkdtempSync(join(tmpdir(), "delegate-relay-"));
+  if (!opts.outDir && process.platform !== "win32") {
+    // mkdtemp already creates the folder 0700; the explicit chmod corrects for a
+    // restrictive umask. A filesystem that refuses it must not fail the run.
+    try { chmodSync(outDir, 0o700); } catch { /* keep the mkdtemp mode */ }
+  }
   mkdirSync(outDir, { recursive: true });
   const run = {
     startedAt,

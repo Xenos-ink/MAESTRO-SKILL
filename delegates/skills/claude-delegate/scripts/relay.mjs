@@ -56,7 +56,8 @@
  *   --brief <file>                    Brief path. Omit to read the brief from stdin.
  *   --cd <dir>                        Child cwd (default: current directory).
  *   --lane <name>           Fleet lane from delegate-setup config (dials apply; explicit flags win).
- *   --out-dir <dir>                   Artifact directory (default: system temp).
+ *   --out-dir <dir>                   Artifact directory (default: a fresh private
+ *                                     mkdtemp dir under the system temp dir).
  *   --timeout <dur>                   Relay watchdog; off by default. Use h/m/s,
  *                                     such as 30m, 90s, or 1h30m.
  *   --model <name>                    Claude model alias or full name.
@@ -102,9 +103,11 @@ import { createHash } from "node:crypto";
 import {
   accessSync,
   appendFileSync,
+  chmodSync,
   constants as fsConstants,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -117,7 +120,7 @@ import {
   closeSync,
   realpathSync,
 } from "node:fs";
-import {basename, delimiter, join, relative, resolve, dirname } from "node:path";
+import {basename, delimiter, isAbsolute, join, relative, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { constants as osConstants, tmpdir } from "node:os";
 import { StringDecoder } from "node:string_decoder";
@@ -409,18 +412,24 @@ function environmentValue(env, name) {
   return key ? env[key] : undefined;
 }
 
-function resolveClaudeLauncher(env, cwd) {
+function resolveClaudeLauncher(env) {
   const pathValue = environmentValue(env, "PATH");
   if (!pathValue) return null;
   const pathEntries = pathValue.split(delimiter).map((entry) => entry.replace(/^"(.*)"$/, "$1"));
+
+  // Only absolute PATH entries are searched. A relative one resolves against the
+  // working directory, and on Windows libuv searches the current directory
+  // before PATH, so a claude.exe planted in the project root would run with the
+  // relay's privileges (F-003).
+  const absoluteEntries = pathEntries.filter((entry) => isAbsolute(entry));
 
   if (process.platform === "win32") {
     const pathExt = (environmentValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
       .split(";")
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean);
-    for (const entry of pathEntries) {
-      const directory = resolve(cwd, entry || ".");
+    for (const entry of absoluteEntries) {
+      const directory = resolve(entry);
       for (const extension of pathExt) {
         const candidate = join(directory, `claude${extension}`);
         try {
@@ -435,8 +444,8 @@ function resolveClaudeLauncher(env, cwd) {
     return null;
   }
 
-  for (const entry of pathEntries) {
-    const candidate = join(resolve(cwd, entry || "."), "claude");
+  for (const entry of absoluteEntries) {
+    const candidate = join(resolve(entry), "claude");
     try {
       accessSync(candidate, fsConstants.X_OK);
       if (statSync(candidate).isFile()) return { path: candidate, kind: "direct" };
@@ -445,6 +454,48 @@ function resolveClaudeLauncher(env, cwd) {
     }
   }
   return null;
+}
+
+/**
+ * Absolute path to `git`, resolved once from PATH.
+ *
+ * A bare `git` is looked up in the working directory first on Windows, so a
+ * git.exe planted in the project root would run outside every engine sandbox
+ * (F-003). Resolving to an absolute PATH entry removes that lookup.
+ */
+let gitPath = null;
+function gitBinary() {
+  if (gitPath === null) {
+    gitPath = "";
+    const pathValue = environmentValue(process.env, "PATH");
+    if (pathValue) {
+      const entries = pathValue
+        .split(delimiter)
+        .map((value) => value.replace(/^"(.*)"$/, "$1"))
+        .filter((entry) => isAbsolute(entry));
+      // On Windows the extensions come from PATHEXT, so git.exe is found (F-003).
+      const suffixes = process.platform === "win32"
+        ? (environmentValue(process.env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD")
+          .split(";")
+          .map((value) => value.trim().toLowerCase())
+          .filter(Boolean)
+        : [""];
+      for (const entry of entries) {
+        for (const suffix of suffixes) {
+          const candidate = join(resolve(entry), `git${suffix}`);
+          try {
+            if (!statSync(candidate).isFile()) continue;
+            gitPath = candidate;
+            break;
+          } catch {
+            // Keep searching PATH.
+          }
+        }
+        if (gitPath) break;
+      }
+    }
+  }
+  return gitPath || null;
 }
 
 function quoteCmdArgument(value) {
@@ -553,14 +604,16 @@ function profileSettings(opts) {
   };
 }
 
-function timestamp() {
-  return new Date().toISOString().replace(/[:.]/g, "-");
-}
-
 function prepareRun(opts, brief) {
-  const outDir =
-    opts.outDir ||
-    join(tmpdir(), "delegate-relay", `${basename(opts.cd) || "repo"}-${timestamp()}-${process.pid}`);
+  // Without --out-dir the run folder is a fresh private mkdtemp directory:
+  // a shared, predictable folder lets another local user read the transcript
+  // or swap the engine's input before it runs (F-025).
+  const outDir = opts.outDir || mkdtempSync(join(tmpdir(), "delegate-relay-"));
+  if (!opts.outDir && process.platform !== "win32") {
+    // mkdtemp already creates the folder 0700; the explicit chmod corrects for a
+    // restrictive umask. A filesystem that refuses it must not fail the run.
+    try { chmodSync(outDir, 0o700); } catch { /* keep the mkdtemp mode */ }
+  }
   mkdirSync(outDir, { recursive: true });
   const run = {
     startedAt: new Date().toISOString(),
@@ -662,8 +715,10 @@ function gitRepoRoot(cwd) {
   // Porcelain paths are relative to the repository ROOT, not to the directory git ran in
   // (--porcelain forces status.relativePaths off). Joining them against a --cd that is a
   // subdirectory would look for <repo>/src/src/file and find nothing at either end.
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    return execFileSync(git, ["rev-parse", "--show-toplevel"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -679,8 +734,10 @@ function gitStatusEntries(cwd) {
   // -z so a path containing a space, a quote, or a newline stays one field rather than being
   // quoted and escaped; -uall so an untracked directory is expanded into its files, because a
   // collapsed "?? dir/" line never changes when a file inside it does.
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain", "-z", "-uall"], {
+    const output = execFileSync(git, ["status", "--porcelain", "-z", "-uall"], {
       cwd,
       timeout: 10_000,
       killSignal: "SIGKILL",
@@ -817,8 +874,10 @@ function pathFingerprint(absolutePath) {
 
 function gitIndexFingerprints(root, paths) {
   if (paths.length === 0) return new Map();
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["ls-files", "--stage", "-z"], {
+    const output = execFileSync(git, ["ls-files", "--stage", "-z"], {
       cwd: root,
       timeout: 10_000,
       killSignal: "SIGKILL",
@@ -903,8 +962,10 @@ function readOnlyVerdict(beforeTree, afterTree, beforeFingerprints) {
 }
 
 function gitTouchedFiles(cwd) {
+  const git = gitBinary();
+  if (!git) return null;
   try {
-    const output = execFileSync("git", ["status", "--porcelain"], {
+    const output = execFileSync(git, ["status", "--porcelain"], {
       cwd,
       encoding: "utf8",
       timeout: 10_000,
@@ -988,12 +1049,48 @@ function makeResultWriter(opts, version, run, state, beforeTree, beforeFingerpri
   };
 }
 
+/**
+ * Absolute path to taskkill, or null when there is no safe one.
+ *
+ * A bare `taskkill` is looked up in the working directory first on Windows, so
+ * a taskkill.exe planted in the project root would run with the relay's
+ * privileges (F-003). The system copy lives in %SystemRoot%\System32; when it
+ * is missing there, no absolute path is safe, so the caller must not spawn a
+ * bare name — it terminates the child directly instead.
+ */
+function taskkillCommand() {
+  if (process.platform !== "win32") return null;
+  const root = process.env.SystemRoot || process.env.SYSTEMROOT;
+  // A relative SystemRoot would resolve against the working directory, which
+  // is exactly the lookup this helper exists to remove.
+  if (!root || !isAbsolute(root)) return null;
+  const candidate = join(root, "System32", "taskkill.exe");
+  try {
+    if (statSync(candidate).isFile()) return candidate;
+  } catch {
+    // No system copy: the caller kills the child directly.
+  }
+  return null;
+}
+
 function killChild(child, signal = "SIGTERM") {
   if (!child || !child.pid) return;
   if (process.platform === "win32") {
     if (signal !== "SIGTERM") return;
+    const taskkill = taskkillCommand();
+    if (!taskkill) {
+      // Without a trusted absolute taskkill there is nothing safe to spawn: a
+      // bare name would be resolved against the working directory (F-003).
+      // Kill the child itself; its own process dies, but not the whole tree.
+      try {
+        child.kill(signal);
+      } catch {
+        // The child already exited.
+      }
+      return;
+    }
     try {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+      execFileSync(taskkill, ["/pid", String(child.pid), "/t", "/f"], {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
@@ -1258,7 +1355,7 @@ function main() {
   }
 
   const env = childEnvironment();
-  const launcher = resolveClaudeLauncher(env, opts.cd);
+  const launcher = resolveClaudeLauncher(env);
   let run;
   try {
     run = prepareRun(opts, brief);

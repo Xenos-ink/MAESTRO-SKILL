@@ -174,8 +174,14 @@ is `--cli <key>` or the wizard's default CLI. The vendored relay is run directly
 with no shell:
 
 ```
-node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run [--timeout <t>] [--read-only]
+node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run --timeout <t> [--read-only]
 ```
+
+The time bound is always there: without `--timeout` on the command line `<t>` is 60
+minutes (`3600s`), and an explicit `--timeout <t>` wins. The CLI kills the relay a
+few seconds after that bound, so a stalled engine cannot block the command until the
+host kills it: the run still writes `dispatch.json` and the delegate audit line,
+clears its active-run record, and the command exits 1 with the status.
 
 The relay is the vendored `delegates/skills/<key>-delegate/scripts/relay.mjs`; before any
 file is written its sha256 is checked against `delegates/UPSTREAM.json` (`RELAY_UNVERIFIED`,
@@ -193,8 +199,9 @@ limitation). A previous run is kept as `run-<id>-previous`.
 
 - Success: the task moves to `returned` (no `maestro task returned` needed); an audit line is written with actor
   `cli:<key>:<run-id>`; the printed summary is at most 20 lines and names the evidence path.
-- Any status other than `completed`, or no `result.json` (`INTERRUPTED`): exit 1, with the
-  status, the exit code, the last 10 stderr lines and the run path. The task stays
+- Any status other than `completed`, or no `result.json` (`INTERRUPTED`, or `timeout` when the
+  run hit its bound): exit 1, with the status, the exit code, the last 10 stderr lines and the
+  run path. The task stays
   `delegated`. Report the failure to the user; never swallow it. Fix the brief or the
   engine, then delegate again. Switch engine only if the user's preference allows it (for
   example "no other CLI unless the current one fails").
@@ -205,7 +212,7 @@ subagent id. To tell it apart from you, each dispatch creates a random run token
 Before the relay starts, the CLI adds a record `{token_sha256, run_id, engine, task_id, phase,
 started_at}` to `.maestro/session/active-runs.json`: only the token's sha256 is stored, so
 reading the file does not reveal the token. The relay, the implementer and every hook
-process it spawns inherit the token as `MAESTRO_EXECUTOR_TOKEN`. When the relay returns
+process it spawns inherit the token as `MAESTRO_EXECUTOR_TOKEN`. The relay child environment drops `MAESTRO_OWNER_TERMINAL`, `MAESTRO_HOOK_DISABLE` and `MAESTRO_ALLOW_MAIN_WRITE`, and an executor token is refused `OWNER_TERMINAL_REQUIRED` whatever those escapes say. When the relay returns
 (completed, failed or interrupted) the record is removed. The guard treats a call whose
 token hashes to a record's `token_sha256` as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
 (`CLI_ONLY_FILE`), and product writes are allowed only while the mission is `executing` and
