@@ -11,7 +11,8 @@
 // The session record is (re)opened: closed: false. A new conversation
 // (source startup or clear) starts with delegation "native": -d belongs to
 // the conversation that gave it, so an older conversation's -d never carries
-// over; compact and resume keep the recorded mode. Errors fail open.
+// over; compact and resume keep the recorded mode. The host of the session is
+// recorded too, so the project monitor can name it. Errors fail open.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -22,6 +23,7 @@ const history = require('../../../lib/core/history.js');
 const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
 const session = require('../../../lib/commands/session.js');
+const monitor = require('./monitor_activity.js');
 
 const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'antigravity'];
 const MAX_CONTEXT = 1990;
@@ -174,6 +176,10 @@ function run(ctx) {
   const record = { ...readCurrent(root), delegation };
   if (ownerOn) record.set_by = 'owner-terminal';
   else if (delegation === 'native') delete record.set_by;
+  // The host of this session, when the host names one: the monitor shows it.
+  // An unknown host never overwrites the host a previous session recorded.
+  const host = monitor.safeHost(ctx.host);
+  if (host !== 'unknown') record.host = host;
   writeJson(currentPath(root), {
     ...record,
     session_id: payload.session_id || null,

@@ -55,6 +55,58 @@ are refused, `maestro -d delegate ...` is not).
 | `maestro state show` | prints `state.json` |
 | `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |
 
+### Monitor
+
+`maestro monitor` is a read-only, project-scoped view of the mission: it opens the
+project's own records and writes nothing (not into the project, not into
+`MAESTRO_HOME`). It resolves the project root from the current directory or a nested
+directory; outside a project it exits 1 with a message naming the root and creates no
+file.
+
+| Invocation | Does |
+|---|---|
+| `maestro monitor` | with both stdin and stdout a TTY, opens the interactive monitor; piped or redirected, prints one readable text snapshot and exits |
+| `maestro monitor --once` | prints one plain text snapshot and exits |
+| `maestro monitor --json` | prints one JSON object without ANSI and exits (`version: "maestro-monitor.v1"`, `root` absolute, `state`, `plan` with `path`/`status`/`revision`/`source`/`text`, `host` or `null`, `hostSource`, `delegation`, `phases`, `tasks`, `agents`, `activity`, `files`, `warnings`, plus `session`, `runs`, `latestTransition`). Takes precedence over `--once` and the interactive view |
+| `maestro monitor --interval <ms>` | refresh interval in milliseconds, integer 250..10000 (default 1000) |
+| `maestro monitor --no-mouse` | do not enable SGR mouse tracking (`?1000h`/`?1006h` stay off) |
+| `maestro monitor --help` | prints usage, keys, sources and limitations (exit 0) |
+
+An unknown option or an invalid `--interval` is a usage error (exit 2). `NO_COLOR`
+(non-empty) or `TERM=dumb` disables color; `FORCE_COLOR` (non-empty) enables it.
+
+Views: `Overview` (`1`), `Agents` (`2`), `Activity` (`3`), `Files` (`4`), `Plan` (`5`),
+`Tasks` (`6`) and `Help` (`?`). `Tab` and `Shift-Tab` cycle the views. `Up`/`Down` select
+a row or scroll a document, `Left`/`Right` focus the list or detail pane for the arrows
+and the wheel (no on-screen marker), `PageUp`/`PageDown` scroll a page, `Home`/`End` jump
+to the first or last row or line, `Enter`
+opens the details of the selected row, `Esc` goes back, `r` refreshes now, `space` pauses
+and resumes the refresh, `f` toggles follow of the newest activity entry, and `q` or
+`Ctrl-C` quits and restores the terminal (raw mode off, mouse reporting off, cursor
+shown, alternate screen left). With the mouse enabled, clicking a tab, a row or a footer
+button (`Refresh`, `Pause`/`Resume`, `Follow`/`Unfollow`, `Help`, `Back`, `Quit`) acts
+on it, and the wheel scrolls the pane under the pointer. The details show the task
+objective, constraints, verification commands, review records and brief path; phase
+details; agent engine, task, model, host, status, last tool and last stage; intended
+tool use separately from recorded edits; touched files with actor and edit count; and
+warnings.
+
+Sources: `.maestro/project/` (`state.json`, `phases.json`, `history.jsonl`,
+`delegation.json`, `PLAN.md`, `phases/PHASE-<NN>.md`), task contracts and briefs under
+`.maestro/evidence/`, `.maestro/audit/changes.jsonl`, `.maestro/session/`
+(`current.json`, `active-runs.json`, `monitor-events.jsonl` written by the native hook
+instrumentation), and the run records (`dispatch.json`, `result.json`, `events.jsonl`)
+under `.maestro/evidence/<phase>/<task>/run/`.
+
+Limitations: the monitor reports what the project records say, never what a process is
+doing right now. A host without hooks writes no native event, so a missing agent is
+`unknown`, not idle. Only allowlisted metadata is read: no message, reasoning, raw tool
+argument, command line, environment value, credential or executor token hash is shown,
+and credential-like text in a directive is masked. Every path is confined to the
+project (symlinks and junctions included), reads are bounded, and a missing, partial or
+corrupt file yields a partial view plus a warning. The monitor has no edit action, runs
+no init, archive, install or repair, and opens no file or external program on click.
+
 ### Missions (shelf)
 
 The shelf puts a whole mission aside and brings it back exactly as it was. The shelf lives
