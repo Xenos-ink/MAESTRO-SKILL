@@ -322,6 +322,23 @@ maestro mission list
 
 العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
 
+### المراقبة (Monitor)
+
+`maestro monitor` يفتح عرضًا حيًا للقراءة فقط للمهمة في طرفيتك:
+
+```bash
+maestro monitor               # interactive view in a terminal; one snapshot when piped
+maestro monitor --once        # one plain summary and exit
+maestro monitor --json        # one JSON object, no ANSI, and exit
+maestro monitor --interval 500
+maestro monitor --no-mouse
+maestro monitor --help        # usage, keys, sources and limitations
+```
+
+العروض: Overview (`1`) و Agents (`2`) و Activity (`3`) و Files (`4`) و Plan (`5`) و Tasks (`6`) و Help (`?`). يتنقل `Tab` و`Shift-Tab` بينها، والأسهم تختار صفًا أو تمرّر مستندًا، و`Enter` يفتح التفاصيل، و`Esc` يرجع، و`r` يحدّث، و`space` يوقف ويستأنف، و`f` يبدّل متابعة أحدث نشاط، و`q` أو `Ctrl-C` يخرج ويعيد الطرفية إلى حالتها. ومع الفأرة انقر على تبويب أو صف أو زر في التذييل (`Refresh` و`Pause`/`Resume` و`Follow`/`Unfollow` و`Help` و`Back` و`Quit`)، وتُمرّر العجلة الجزء الذي تحت المؤشر؛ و`--no-mouse` يعطّل تتبع الفأرة.
+
+يقرأ `.maestro/project/` (`state.json` و`phases.json` و`history.jsonl` و`delegation.json` و`PLAN.md` و`phases/PHASE-<NN>.md`)، والعقود والموجزات تحت `.maestro/evidence/`، والملف `.maestro/audit/changes.jsonl`، و`.maestro/session/` (`current.json` و`active-runs.json` و`monitor-events.jsonl`)، وسجلات التشغيل (`dispatch.json` و`result.json` و`events.jsonl`) تحت `.maestro/evidence/<phase>/<task>/run/`. وهو لا يكتب شيئًا، ولا يعرض أي رسالة أو استدلال أو وسيط أداة أو سطر أوامر أو قيمة بيئة أو رمز مميز، ويخفي النصوص الشبيهة بالبيانات السرية، ويُبقي كل مسار داخل المشروع، ويعرض الملفات الناقصة أو الجزئية أو التالفة كتحذيرات. وهو يبلّغ عمّا تقوله السجلات: في بيئة بلا خطافات لا يُسجَّل أي حدث أصلي، فالوكيل الغائب مجهول وليس خاملًا. `--interval <ms>` بين 250 و10000 (الافتراضي 1000)، و`NO_COLOR` أو `TERM=dumb` يعطّل الألوان، وخطأ الاستخدام يخرج بالرمز 2، وخارج المشروع يخرج بالرمز 1 ولا ينشئ أي ملف.
+
 ## ما الذي يُفرض
 
 - حماية كود المنتج: عند تثبيت الخطافات تُمنع كتابة الوكيل الرئيسي خارج `.maestro/` قبل أن تحدث.
@@ -362,6 +379,7 @@ MAESTRO-SKILL/
 ├── lib/core/           آلة الحالات والبوابات وسلسلة السجل والمراحل والمراجعة والتدقيق والأرشفة
 ├── lib/commands/       ملف واحد لكل أمر من أوامر maestro
 ├── lib/delegation/     المستويات ومصفوفة المحركات واكتشاف أدوات سطر الأوامر والتفويض إليها
+├── lib/monitor/        اللقطة للقراءة فقط والواجهة التفاعلية خلف `maestro monitor`
 ├── hooks/core/         نقطة الدخول الوحيدة للخطافات والحماية ومعالج لكل حدث
 ├── hooks/adapters/     ملف README لكل بيئة
 ├── hooks/install.js    يكتب إعداد خطافات المشروع لبيئة ما
@@ -415,6 +433,7 @@ npm test
 | السجل (History) | كل انتقال حالة يضيف سطرًا في السجل، والانتقال غير المسموح يُرفض، والتعديل اليدوي للحالة أو السجل يُكتشف (لا الكود الذي يعيد حساب البصمات) | `state.test.js` |
 | الأمان (Security) | كتابة الوكيل الرئيسي على ملف منتج تُمنع، وعلى `.maestro/` تُسمح، والتغييرات غير المنسوبة تُعرض | `guard.test.js` و `audit.test.js` |
 | السياق (Context) | مخرجات المنفذين تُحفظ في ملفات ولا يدخل السياق إلا ملخص ومراجع | `dispatch.test.js` و `evidence.test.js` |
+| المراقبة (Monitor) | اللقطة للقراءة فقط والتنقية واحتواء المسارات وواجهة لوحة المفاتيح والفأرة واستعادة الطرفية | `tests/acceptance/monitor.test.js` و `tests/monitor-data.test.js` و `tests/monitor-tui.test.js` و `tests/monitor-hooks.test.js` |
 
 ## الشكر والمصادر
 

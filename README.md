@@ -482,6 +482,40 @@ running at that moment. These two commands are yours alone: they refuse
 `-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
 refused with a clear message. Every command: [references/cli.md](references/cli.md).
 
+### Monitor
+
+`maestro monitor` opens a read-only live view of the mission in your terminal:
+
+```bash
+maestro monitor               # interactive view in a terminal; one snapshot when piped
+maestro monitor --once        # one plain summary and exit
+maestro monitor --json        # one JSON object, no ANSI, and exit
+maestro monitor --interval 500
+maestro monitor --no-mouse
+maestro monitor --help        # usage, keys, sources and limitations
+```
+
+The views are Overview (`1`), Agents (`2`), Activity (`3`), Files (`4`), Plan (`5`),
+Tasks (`6`) and Help (`?`). `Tab` and `Shift-Tab` cycle them; arrows select a row or
+scroll a document; `Enter` opens the details; `Esc` goes back; `r` refreshes; `space`
+pauses and resumes; `f` toggles follow of the newest activity; `q` or `Ctrl-C` quits and
+restores the terminal. With the mouse on, click a tab, a row or a footer button
+(`Refresh`, `Pause`/`Resume`, `Follow`/`Unfollow`, `Help`, `Back`, `Quit`), and the wheel
+scrolls the pane under the pointer; `--no-mouse` turns mouse tracking off.
+
+It reads `.maestro/project/` (`state.json`, `phases.json`, `history.jsonl`,
+`delegation.json`, `PLAN.md`, `phases/PHASE-<NN>.md`), task contracts and briefs under
+`.maestro/evidence/`, `.maestro/audit/changes.jsonl`, `.maestro/session/`
+(`current.json`, `active-runs.json`, `monitor-events.jsonl`) and the run records
+(`dispatch.json`, `result.json`, `events.jsonl`) under
+`.maestro/evidence/<phase>/<task>/run/`. It writes nothing, shows no message, reasoning,
+tool argument, command line, environment value or token, masks credential-like text,
+keeps every path inside the project, and reports missing, partial or corrupt files as
+warnings. It reports what the records say: on a host without hooks no native event is
+recorded, so a missing agent is unknown, not idle. `--interval <ms>` is 250..10000
+(default 1000); `NO_COLOR` or `TERM=dumb` disables color; a usage error exits 2; outside
+a project it exits 1 and creates no file.
+
 ## What is enforced
 
 - Product-code guard: with hooks installed, a write by the main agent outside `.maestro/`
@@ -544,6 +578,7 @@ MAESTRO-SKILL/
 ├── lib/core/           state machine, gates, history chain, phases, review, audit, archive
 ├── lib/commands/       one file per maestro command
 ├── lib/delegation/     tiers, engine matrix, CLI discovery and dispatch
+├── lib/monitor/        the read-only snapshot and interactive TUI behind `maestro monitor`
 ├── hooks/core/         the single hook entry, the guard, one handler per event
 ├── hooks/adapters/     one README per host
 ├── hooks/install.js    writes the project hook config for a host
@@ -600,6 +635,7 @@ Each success criterion of the approved goal, and the test files that prove it.
 | History | every state transition adds one line to the log; an illegal transition is refused; a hand edit of the state or history is detected (not code that recomputes the hashes) | `tests/state.test.js` |
 | Security | a main-agent write to a product file is denied; a write under `.maestro/` is allowed; unattributed changes are listed | `tests/guard.test.js`, `tests/audit.test.js` |
 | Context | executor output is stored in files and only a summary plus references enters the context | `tests/dispatch.test.js`, `tests/evidence.test.js` |
+| Monitor | the read-only snapshot, sanitization, path containment, the keyboard/mouse TUI and its terminal restore | `tests/acceptance/monitor.test.js`, `tests/monitor-data.test.js`, `tests/monitor-tui.test.js`, `tests/monitor-hooks.test.js` |
 
 ## Credits
 

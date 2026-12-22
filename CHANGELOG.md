@@ -5,6 +5,39 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.5] - 2026-12-22
+
+### Added
+
+- `maestro monitor`: a read-only, project-scoped live view of the mission. In a terminal
+  it opens an interactive TUI with the Overview, Agents, Activity, Files, Plan, Tasks and
+  Help views (`1`..`6`, `Tab`/`Shift-Tab`, `?`, arrows, `Enter`, `Esc`, `r`, `space`,
+  `f`, `q`/`Ctrl-C`), clickable tabs, rows and footer buttons, wheel scrolling and SGR
+  mouse tracking (off with `--no-mouse`, colors off with `NO_COLOR` or `TERM=dumb`).
+  Piped or redirected it prints one readable snapshot; `--once` prints the plain summary,
+  `--json` one JSON object without ANSI, `--interval <ms>` sets the 250..10000 ms refresh
+  (default 1000), and `--help` lists the keys, sources and limitations. A usage error
+  exits 2; outside a project it exits 1 and creates no file.
+- `lib/monitor/`: the synchronous `readSnapshot(root)` model and the `startMonitor`
+  TUI. It reads `.maestro/project/` (`state.json`, `phases.json`, `history.jsonl`,
+  `delegation.json`, `PLAN.md`, phase files), task contracts and briefs under
+  `.maestro/evidence/`, `.maestro/audit/changes.jsonl`, `.maestro/session/`
+  (`current.json`, `active-runs.json`, `monitor-events.jsonl`) and run records
+  (`dispatch.json`, `result.json`, `events.jsonl`). It writes nothing, shows only
+  allowlisted metadata (no message, reasoning, tool argument, command line, environment
+  value or token), masks credential-like text, confines every path to the project, and
+  reports missing, partial or corrupt files as warnings.
+- Native tool events recorded by the hooks in `.maestro/session/monitor-events.jsonl`:
+  host, actor, stage, tool name and file paths only, with no change to guard or audit
+  decisions.
+- README (both languages), SKILL.md and `references/cli.md` document the monitor
+  command, its views, keys, options, sources and limitations.
+
+### Changed
+
+- Version 0.9.5; the release assertion in `tests/acceptance/p06-refs-license.test.js`
+  checks VERSION and `package.json`.
+
 ## [0.9.1] - 2026-12-17
 
 ### Added

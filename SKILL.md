@@ -132,9 +132,23 @@ summaries and paths, not raw output.
   `review verify`) keep what other commands recorded meanwhile.
 - Task ids are unique across phases: prefix them with the phase (`p02t1`).
 
+## Monitor
+
+For a live view of the mission, run `maestro monitor` in a terminal: a read-only,
+keyboard- and mouse-driven view of the Overview, Agents, Activity, Files, Plan and Tasks
+views (`maestro monitor --help` lists the keys and sources). Piped, it prints one
+readable snapshot; `maestro monitor --once` prints the plain summary and
+`maestro monitor --json` one JSON object, for a quick state check without the TUI. It
+reads the project's own records and writes nothing. It shows only allowlisted metadata:
+no message, reasoning, tool argument, command line, environment value or token is ever
+shown, and credential-like text in a directive is masked. The monitor reports what the
+records say, not what a process does now; on a host without hooks a missing agent is
+unknown, not idle. Run it in the project root or a nested directory; outside a project
+it exits 1 and creates no file. Details: [references/cli.md](references/cli.md).
+
 ## Commands: what you run and what only the owner runs
 
-**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro monitor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
 
 **You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
 

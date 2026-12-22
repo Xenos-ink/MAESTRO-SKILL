@@ -5,9 +5,16 @@
 // MAESTRO_EXECUTOR_TOKEN that matches no active run (EXECUTOR_TOKEN_UNKNOWN;
 // only its sha256 is logged). A malformed payload throws; maestro-hook.js
 // turns that into a fail-closed deny for write and shell tools.
+//
+// The delivered call is also recorded for the project monitor (native tool
+// activity, .maestro/session/monitor-events.jsonl): a start for an allowed
+// call, a failed finish for a denied one — a denied call never runs, so it is
+// never shown as running. A read of a native subagent is recorded too, with
+// its safe metadata only. The recording never changes the verdict.
 
 const { sha256 } = require('../../../lib/core/fsx.js');
 const guard = require('../guard.js');
+const monitor = require('./monitor_activity.js');
 
 function run(ctx) {
   if (!ctx.payload) throw new Error('payload is not a JSON object');
@@ -38,6 +45,15 @@ function run(ctx) {
       targets: verdict.targets,
     });
   }
+  // The native activity of the delivered call. The guard's own actor label is
+  // the identity: a call the guard does not classify (a read) is recorded only
+  // for a native subagent that delivered its agent id. A main read is skipped.
+  const actor = verdict.actor ? verdict.actor.label : monitor.readActor(ctx);
+  monitor.run(ctx, {
+    actor,
+    stage: verdict.decision === 'deny' ? 'finish' : 'start',
+    ok: verdict.decision !== 'deny',
+  });
   return verdict;
 }
 
