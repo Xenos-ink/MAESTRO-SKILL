@@ -64,8 +64,8 @@ const { appendJsonl, sha256 } = require('../../lib/core/fsx.js');
 const paths = require('../../lib/core/paths.js');
 const state = require('../../lib/core/state.js');
 const os = require('node:os');
-const { readActiveRuns, canonical } = require('../../lib/core/audit.js');
-const { classify, inputPaths, patchPaths } = require('./guard-paths.js');
+const { readActiveRuns, canonical, projectRelative } = require('../../lib/core/audit.js');
+const { classify, pathForms, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell, ownerModeMaestro, ownerModeInvocation } = require('./guard-shell.js');
 const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
@@ -401,9 +401,50 @@ function evaluate(payload, root, env = process.env, opts = {}) {
 // task-local and stays out of this pattern.
 const GLOBAL_FLAG_GROUP = GLOBAL_FLAGS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const OWNER_ONLY = new RegExp(
-  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume))\\b`,
+  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
   'i',
 );
+
+// True when abs lies under <root>/.maestro/setup/ (the Architectural Source of
+// Truth); path comparison is case-insensitive so an uppercase spelling on a
+// POSIX host cannot slip past the guard. Every spelling classify() checks
+// (raw, normalized, win32 admin-share drive form) is tested.
+function inSetupDir(root, abs) {
+  if (abs === null) return false;
+  return pathForms(abs).some((form) => {
+    const rel = projectRelative(root, form).replace(/\\/g, '/').toLowerCase();
+    return rel === '.maestro/setup' || rel.startsWith('.maestro/setup/');
+  });
+}
+
+// SETUP_PROTECTED (D-003): when protection is on (the default), subagents and
+// executors may not write under .maestro/setup/, and the main agent may edit
+// there only while manifest.status is not active.
+function setupProtectionVerdict(root, actor, labels) {
+  let setup;
+  try {
+    setup = require('../../lib/core/setup.js');
+  } catch {
+    return null;
+  }
+  if (!setup.getProtection(root)) return null;
+  if (actor.kind === 'subagent' || actor.kind === 'executor') {
+    return deny(
+      'SETUP_PROTECTED',
+      `${actor.label} may not write under .maestro/setup/ (the Architectural Source of Truth): ${labels.join(', ')}. Ask the owner or use the maestro setup CLI.`,
+      labels,
+    );
+  }
+  const manifest = setup.readManifest(root);
+  if (manifest && typeof manifest === 'object' && manifest.status === 'active') {
+    return deny(
+      'SETUP_PROTECTED',
+      `.maestro/setup/ is active and protected: ${labels.join(', ')}. Edit setup documents through the maestro setup CLI, or ask the owner to run \`maestro setup protection off\` from their own terminal.`,
+      labels,
+    );
+  }
+  return null;
+}
 
 function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
@@ -465,7 +506,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
-      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink` and `maestro mission shelve|resume` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
+      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume` and `maestro setup protection on|off` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }
@@ -512,6 +553,11 @@ function judge(payload, root, env, actor, opts = {}) {
   const cliOnly = kinds.filter((t) => t.kind === 'cli_only').map((t) => t.label);
   if (cliOnly.length) {
     return deny('CLI_ONLY_FILE', `${cliOnly.join(', ')} is written only by the maestro CLI and hooks; use the matching maestro command.`, cliOnly);
+  }
+  const setupTargets = kinds.filter((t) => inSetupDir(root, t.abs)).map((t) => t.label);
+  if (setupTargets.length) {
+    const verdict = setupProtectionVerdict(root, actor, setupTargets);
+    if (verdict) return verdict;
   }
   // A write-tool target, or a shell write target under .maestro/, that is an
   // existing file with more than one hard link (R6: a shell write through a

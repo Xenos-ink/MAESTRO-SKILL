@@ -20,6 +20,28 @@ builds or deploys that change state, and never the project's real credentials. I
 reproducing the problem needs any of that, write the trace instead and say it was traced,
 not run.
 
+## Architecture compliance
+
+Before any category, discover the project's architecture:
+`maestro setup discover --task review`. When `.maestro/setup/` is present, read the
+documents it names and check the code against the declared layers, dependency rules,
+technology stack, design patterns and architectural constraints. A violation proven
+against the document and the code is a finding.
+
+- No finding may ignore the architectural documentation, and none may accept an
+  invented layer, pattern or technology that conflicts with the approved architecture.
+- **Conflict-stop.** When the code, a requirement or a proposed fix conflicts with an
+  architecture rule, a blocking constraint or a pending ADR, stop and report the
+  conflict to the user: the rule, the ADR or constraint id, the `file:line` evidence and
+  the options. Never bypass the rule and never edit `.maestro/setup/`.
+- **ADR.** An architectural change is recorded as a new Architecture Decision Record
+  (`maestro setup adr new "<title>" --domain <domain>`); only the owner accepts it, and
+  the affected documents are updated afterwards.
+- **Policy.** When `.maestro/setup/` is absent, never assume an architecture. The
+  default policy is `advisory` (note the gap, recommend `/maestro-setup`, do not block);
+  `strict` is an opt-in in which `maestro setup verify` refuses
+  `ARCHITECTURE_MISSING`.
+
 ## 1. Data leak
 
 Look for:

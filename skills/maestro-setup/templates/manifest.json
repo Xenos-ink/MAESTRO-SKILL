@@ -1,0 +1,146 @@
+{
+  "status": "draft",
+  "version": "1.0.0",
+  "mode": "greenfield",
+  "docs": [
+    {
+      "id": "01",
+      "file": "01-system-architecture.md",
+      "title": "System Architecture",
+      "topics": [
+        "System Architecture",
+        "Architectural Diagrams"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "review"
+      ]
+    },
+    {
+      "id": "02",
+      "file": "02-technology-stack.md",
+      "title": "Technology Stack",
+      "topics": [
+        "Technology Stack"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "03",
+      "file": "03-design-patterns.md",
+      "title": "Design Patterns",
+      "topics": [
+        "Design Patterns"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "review"
+      ]
+    },
+    {
+      "id": "04",
+      "file": "04-project-structure.md",
+      "title": "Project Structure",
+      "topics": [
+        "Project Structure",
+        "Naming Conventions"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "05",
+      "file": "05-layer-architecture.md",
+      "title": "Layer Architecture",
+      "topics": [
+        "Layer Responsibilities",
+        "Dependency Rules"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "06",
+      "file": "06-communication-and-contracts.md",
+      "title": "Communication and Contracts",
+      "topics": [
+        "Component Communication",
+        "Integration Contracts",
+        "Error Handling Strategy"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "07",
+      "file": "07-engineering-standards.md",
+      "title": "Engineering Standards",
+      "topics": [
+        "Coding Standards",
+        "Security Guidelines",
+        "Testing Strategy"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "08",
+      "file": "08-architectural-constraints.md",
+      "title": "Architectural Constraints",
+      "topics": [
+        "Architectural Constraints",
+        "Architecture Decision Records (ADRs)"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    }
+  ],
+  "adrs": [],
+  "constraints": []
+}

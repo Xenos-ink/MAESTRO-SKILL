@@ -41,8 +41,13 @@ directly or through a script, and never turn `-d` on yourself; only the owner do
 A finding is worth nothing until you have read the code that causes it. Work in this
 order and do not skip a step.
 
-1. **Map the codebase.** Read the repository layout, the manifest(s) and lockfile, the
-   entry points, configuration, the data layer, background work, and the test tree.
+1. **Map the codebase.** First discover the project's architecture: run
+   `maestro setup discover --task review`. When `.maestro/setup/` exists, read the
+   documents it names and map the code against the declared layers, dependency rules,
+   technology stack, design patterns and architectural constraints; when it is absent,
+   follow the unconfigured-project policy below and never assume an architecture. Read
+   the repository layout, the manifest(s) and lockfile, the entry points,
+   configuration, the data layer, background work, and the test tree.
    Write a short map: the areas, their files, and the risky seams between them. Keep it
    in `.maestro/session/analysis/review-<stamp>/map.md`. `<stamp>` is the review folder
    name, so the notes and the findings stay paired. A review that read only the entry
@@ -101,6 +106,27 @@ Review every area against all eight. The detailed probes and proof recipes are i
 Use the category name exactly as it appears in the first column, in the finding's
 `## Category` and in its `INDEX.md` row; do not vary the case. A style opinion with no
 scenario and no impact is not a finding. Say what breaks, when, and how you know.
+
+## Architecture compliance
+
+`.maestro/setup/` is the project's Architectural Source of Truth. Run
+`maestro setup discover --task review` before the review and check the code against
+the declared layers, dependencies, technology stack, design patterns and architectural
+constraints; a violation of the approved architecture is a finding, proved against the
+document and the code. The shared rules are in
+`skills/maestro-setup/references/compliance-protocol.md`.
+
+- **Conflict-stop.** When the code, a requirement or a proposed fix conflicts with an
+  architecture rule, a blocking constraint or a pending ADR, stop and report the
+  conflict to the user with the rule, the ADR or constraint id, the evidence and the
+  options. Never bypass the rule and never edit `.maestro/setup/`.
+- **ADR governance.** An architectural change is recorded as a new Architecture
+  Decision Record; the review may propose one in its fix direction, and only the owner
+  accepts it (`maestro setup adr approve ADR-NNN --by owner --note "<owner words>"`).
+- **Unconfigured projects.** When `.maestro/setup/` is absent, never assume an
+  architecture. The default policy is `advisory`: note the missing setup and recommend
+  `/maestro-setup` without blocking the review. `strict` is an opt-in policy in which
+  `maestro setup verify` refuses `ARCHITECTURE_MISSING`.
 
 ## Standard of proof
 

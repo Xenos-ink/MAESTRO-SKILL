@@ -148,11 +148,11 @@ it exits 1 and creates no file. Details: [references/cli.md](references/cli.md).
 
 ## Commands: what you run and what only the owner runs
 
-**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro monitor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...` and `maestro mission list`.
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro monitor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...`, `maestro mission list`, `maestro setup init`, `maestro setup check`, `maestro setup discover`, `maestro setup verify`, `maestro setup adr new`, `maestro setup adr list`, `maestro setup policy show` and `maestro setup protection status`.
 
-**You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute` and `maestro audit final` (with the reviewer's report). The ones that take `--note` carry the owner's own words in it, never yours.
+**You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute`, `maestro audit final` (with the reviewer's report), `maestro setup adr approve` and `maestro setup policy advisory` or `maestro setup policy strict`. The ones that take `--note` carry the owner's own words in it, never yours.
 
-**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
+**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro setup protection on`, `maestro setup protection off`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
 
 **When the owner switches work.** The owner sometimes stops a mission in the middle to do
 something else in the same project folder. Tell them the exact command to run themselves:
@@ -205,6 +205,47 @@ it applies to git-ignored files only.
    conversation. Then `maestro status` and resume the step it names. Resume; do not redo.
 
 Details: [references/memory.md](references/memory.md), [references/hooks.md](references/hooks.md).
+
+## Architecture setup
+
+`.maestro/setup/` is the project's Architectural Source of Truth: the eight numbered
+architecture documents, `INDEX.md`, `brownfield-analysis.md` for a Brownfield project,
+`adrs/ADR-NNN-<slug>.md`, and the `cli_only` control files `manifest.json`,
+`policy.json` and `protection.json`. Before planning a mission or delegating a task,
+in every project where this folder exists, discover it first:
+`maestro setup discover --task <domain|text>` prints the documents the task needs,
+pending ADRs and blocking constraints; read the documents it names. `/maestro-setup` is
+the bundled companion skill (alongside `/maestro-review` and `/maestro-test`) that
+creates and updates the folder.
+
+Compliance rules:
+
+1. Never ignore the architectural documentation. Read the declared layers, dependency
+   rules, technology stack, design patterns and constraints before deciding anything.
+2. Never invent a layer, pattern or technology that conflicts with the approved
+   architecture, and never change the stack without justification and approval.
+3. When a task conflicts with an architecture rule, a blocking constraint or a pending
+   ADR, stop and report the conflict to MAESTRO with the rule, the ADR or constraint
+   id, the evidence and the options. Never bypass the rule and never edit the
+   architecture document to hide the conflict.
+4. An approved architectural change is recorded as a new Architecture Decision Record:
+   propose it with `maestro setup adr new "<title>" --domain <domain>`; only the owner
+   accepts it with `maestro setup adr approve ADR-NNN --by owner --note "<owner words>"`,
+   and the affected documents are updated once it is accepted.
+
+Unconfigured projects follow the project policy. The default is `advisory`: never
+assume an architecture, report that `.maestro/setup/` is missing and prompt the owner
+to run `/maestro-setup`; no workflow is blocked. `strict` is an opt-in
+(`maestro setup policy strict`): only then do `maestro setup verify`, `maestro plan submit`,
+`maestro phase start` and `maestro delegate` refuse with `ARCHITECTURE_MISSING`,
+`ARCHITECTURE_INVALID`, `ARCHITECTURE_PENDING_ADR` or
+`ARCHITECTURE_CONSTRAINT_BLOCKED`.
+
+`manifest.json`, `policy.json` and `protection.json` are `cli_only`: change them only
+through `maestro setup`, never by a direct write. Protection is on by default: while it
+is on, subagent and executor writes under `.maestro/setup/` are always refused
+`SETUP_PROTECTED` whatever `manifest.status` is, and a direct main-agent edit under
+`.maestro/setup/` is refused `SETUP_PROTECTED` once `manifest.status` is `active`.
 
 ## The gated lifecycle
 

@@ -77,6 +77,27 @@ Follow the project's delegation setting like every MAESTRO skill.
 - Evidence may quote a log line, a screenshot or a terminal transcript only after the
   same redaction.
 
+## Architecture compliance
+
+`.maestro/setup/` is the project's Architectural Source of Truth. Before designing or
+running any test, discover it with `maestro setup discover --task testing` and read
+the documents it names: the Testing Strategy in `07-engineering-standards.md`, the
+declared layers, dependency rules, technology stack, design patterns and architectural
+constraints. Design and run the scenarios in compliance with them.
+
+- **Conflict-stop.** When a scenario, a requirement or a proposed test conflicts with
+  an architecture rule, a blocking constraint or a pending ADR, stop and report the
+  conflict to the user with the rule, the ADR or constraint id, the evidence and the
+  options. Never bypass the rule and never edit `.maestro/setup/`.
+- **ADR.** An architectural change is recorded as a new Architecture Decision Record
+  (`maestro setup adr new "<title>" --domain <domain>`; the owner accepts it with
+  `maestro setup adr approve`), and the affected documents follow it.
+- **Unconfigured projects.** When `.maestro/setup/` is absent, never invent an
+  architecture assumption for a scenario. The default policy is `advisory`: note the
+  missing setup, recommend `/maestro-setup`, and continue. `strict` is an opt-in policy
+  in which `maestro setup verify` refuses `ARCHITECTURE_MISSING`; stop and ask the
+  owner.
+
 ## Method
 
 Work in this order. Do not start executing scenarios before the plan is validated and

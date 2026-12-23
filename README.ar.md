@@ -171,7 +171,7 @@ node ~/.claude/skills/maestro/bin/maestro.js link
 
 الأمر `maestro link` يشغّل `npm link` داخل مجلد المهارة: فيصبح الأمر العام `maestro` رابطًا رمزيًا إلى ذلك المجلد، فيشغّل دائمًا الشيفرة الحالية فيه. ثم يتحقق من الرابط ويطبع مجلد npm الذي استقبل الأمر، ويجب أن يكون هذا المجلد ضمن مسار النظام (وهو كذلك عادةً). وتشغيل `npm link` بنفسك داخل المجلد، أو `npm install -g <skill folder>`، يؤدي النتيجة نفسها. في التثبيت لمشروع واحد يكون المجلد هو `.claude/skills/maestro` داخل المشروع، ولبيئة أخرى استخدم المجلد الذي ثبّتّ فيه المهارة. هذه الخطوة لا تحتاج اتصالًا بالشبكة ولا تضيف أي اعتماديات.
 
-وينسخ `maestro link` أيضًا كل مهارة مستقلة داخل مجلد المهارة إلى جوار `maestro` في مجلدات المهارات نفسها — `/maestro-review` و`/maestro-test` — كرابط junction على ويندوز، أو رابط رمزي في الأنظمة الأخرى، أو نسخة حين تُرفض الروابط. ولا يحذف `maestro unlink` إلا ما أنشأه MAESTRO، ويعرض `maestro doctor` حالتها. وتسجّل النسخة ما نُسخ منها، فيحدّث التحديث النسخة التي لم تلمسها، ويُبقي `maestro unlink` أي ملف أضفته أو غيّرته داخلها ويعرض ما أبقاه.
+وينسخ `maestro link` أيضًا كل مهارة مستقلة داخل مجلد المهارة إلى جوار `maestro` في مجلدات المهارات نفسها — `/maestro-review` و`/maestro-test` و`/maestro-setup` — كرابط junction على ويندوز، أو رابط رمزي في الأنظمة الأخرى، أو نسخة حين تُرفض الروابط. ولا يحذف `maestro unlink` إلا ما أنشأه MAESTRO، ويعرض `maestro doctor` حالتها. وتسجّل النسخة ما نُسخ منها، فيحدّث التحديث النسخة التي لم تلمسها، ويُبقي `maestro unlink` أي ملف أضفته أو غيّرته داخلها ويعرض ما أبقاه.
 
 للتحقق:
 
@@ -294,6 +294,8 @@ maestro doctor
 
 وللاختبار الشامل اكتب `/maestro-test`: يرسم خريطة الشيفرة، ويعطي كل نقطة قابلة للاختبار معرّفًا `S-NNN` وفئة واحدة (`Automated` أو `UI` أو `Manual`)، ويكتب الاختبارات الآلية الناقصة عبر دورة الحياة نفسها المبوَّبة والمفوَّضة والمراجَعة مراجعة مستقلة، ثم يشغّل سيناريوهات Automated وUI، ويكتب المجلد `.maestro/test/<YYYYMMDD-HHMM>/` (ملفات `TEST-PLAN.md` و`AUTOMATED.md` و`UI.md` و`MANUAL.md` و`REPORT.md`). ولكل سيناريو نتيجة متوقعة واحدة دقيقة مأخوذة من السلوك المقصود. ويتحقق `maestro testplan check .maestro/test/<stamp>/TEST-PLAN.md` من الخطة، ويرفض `TESTPLAN_INVALID` عند غياب حقل أو خروج الفئة عن الثلاث أو غموض النتيجة المتوقعة ("works" أو "ok" أو "passes").
 
+ولإعداد المعمارية اكتب `/maestro-setup`: يبني المصدر المرجعي للمعمارية في المجلد `.maestro/setup/` — مخططًا لمشروع جديد (Greenfield) أو تحليلًا لمشروع قائم (Brownfield)، والوثائق الثماني المرقّمة (معمارية النظام، حزمة التقنيات، أنماط التصميم، بنية المشروع، طبقات المعمارية، التواصل والعقود، معايير الهندسة، القيود المعمارية) وقرارات المعمارية ADR — ويتحقق من الالتزام بها. وهذا المجلد هو الجزء الوحيد القابل للمشاركة في Git من `.maestro/`: فأمر `maestro setup init` يعدّل قواعد الاستثناء في Git فيُتتبَّع `.maestro/setup/` ويبقى ما سواه من `.maestro/` خاصًا. وأوامر `maestro setup` هي واجهته: `maestro setup init --mode greenfield` (أو `brownfield`) و`maestro setup check` و`maestro setup discover --task <domain>` و`maestro setup verify` و`maestro setup adr new|approve|list` و`maestro setup policy advisory|strict` و`maestro setup protection status|on|off`. وكل مهارات MAESTRO تكتشف `.maestro/setup/` بالأمر `maestro setup discover` قبل التخطيط أو المراجعة أو الاختبار، وتتوقف عند أي تعارض مع المعمارية بدل تجاوزه؛ وأي تغيير معماري يُسجَّل كقرار ADR جديد. والسياسة الافتراضية `advisory` (تحذيرات ولا تمنع شيئًا، ويُنصح بتشغيل `/maestro-setup` عند غياب المجلد)، أما `strict` فاختيارية وترفض `plan submit` و`phase start` و`delegate` بالرموز `ARCHITECTURE_MISSING` و`ARCHITECTURE_PENDING_ADR` وغيرها. وحماية `.maestro/setup/` مفعّلة افتراضيًا (`SETUP_PROTECTED`)، وأنت وحدك تشغّل `maestro setup protection on` أو `maestro setup protection off` من طرفيتك.
+
 العلم `-d` قرارك أنت، ويأتي في صورتين:
 
 - من طرفيتك، الأمر `maestro -d` يفعّل تفويض CLI للمشروع كله: يكتب الملف `.maestro/project/delegation.json` ويبقى مفعّلًا في كل محادثة قادمة، حتى تشغّل `maestro delegation native` في الطرفية نفسها.
@@ -332,8 +334,11 @@ maestro monitor --once        # one plain summary and exit
 maestro monitor --json        # one JSON object, no ANSI, and exit
 maestro monitor --interval 500
 maestro monitor --no-mouse
+maestro monitor -web          # loopback web monitor (alias: --web); --port <n>, --no-open
 maestro monitor --help        # usage, keys, sources and limitations
 ```
+
+يشغّل `maestro monitor -web` (أو `--web`) مراقب الويب التفاعلي على `127.0.0.1` فقط: الصفحة `/` و`/app.css` و`/app.js` و`/api/snapshot` (لقطة JSON حية من `readSnapshot` دون تخزين مؤقت). يحدد `--port <n>` منفذ الحلقة المحلية (`0..65535`، والافتراضي `0` لمنفذ حر)، ويتخطى `--no-open` فتح المتصفح، ويضبط `--interval <ms>` فترة الاستطلاع في العميل. كل استجابة تحمل سياسة CSP صارمة بلا `unsafe-inline`، ويُرفض ترويسة `Host` الغريبة بالرمز `403`، ويُقبل `GET`/`HEAD` فقط (`405` لغيرها)، والخادم لا يكتب أي ملف. ولا يجوز الجمع بين `-web` و`--once` أو `--json`.
 
 العروض: Overview (`1`) و Agents (`2`) و Activity (`3`) و Files (`4`) و Plan (`5`) و Tasks (`6`) و Help (`?`). يتنقل `Tab` و`Shift-Tab` بينها، والأسهم تختار صفًا أو تمرّر مستندًا، و`Enter` يفتح التفاصيل، و`Esc` يرجع، و`r` يحدّث، و`space` يوقف ويستأنف، و`f` يبدّل متابعة أحدث نشاط، و`q` أو `Ctrl-C` يخرج ويعيد الطرفية إلى حالتها. ومع الفأرة انقر على تبويب أو صف أو زر في التذييل (`Refresh` و`Pause`/`Resume` و`Follow`/`Unfollow` و`Help` و`Back` و`Quit`)، وتُمرّر العجلة الجزء الذي تحت المؤشر؛ و`--no-mouse` يعطّل تتبع الفأرة.
 

@@ -23,6 +23,7 @@ const history = require('../../../lib/core/history.js');
 const paths = require('../../../lib/core/paths.js');
 const conflicts = require('../../../lib/core/conflicts.js');
 const session = require('../../../lib/commands/session.js');
+const setup = require('../../../lib/core/setup.js');
 const monitor = require('./monitor_activity.js');
 
 const NO_COMPACT_SOURCE_HOSTS = ['kimi-code', 'antigravity'];
@@ -88,6 +89,27 @@ function statusLines(items) {
   ];
 }
 
+// One concise architecture status line (D-003/D-004): configured state with
+// version/mode/policy when a manifest exists, missing state otherwise.
+function architectureLine(root) {
+  try {
+    const manifest = setup.readManifest(root);
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+      return 'architecture: not configured (missing .maestro/setup/) — run `maestro setup init --mode greenfield|brownfield`';
+    }
+    const parts = [
+      `v${manifest.version || '?'}`,
+      manifest.mode || 'unknown mode',
+      `status ${manifest.status || '?'}`,
+      `policy ${setup.getPolicy(root)}`,
+      `protection ${setup.getProtection(root) ? 'on' : 'off'}`,
+    ];
+    return clip(`architecture: configured at .maestro/setup/ (${parts.join(', ')}) — run \`maestro setup discover\``, MAX_LINE);
+  } catch {
+    return 'architecture: not configured (missing .maestro/setup/)';
+  }
+}
+
 function noteText(note) {
   if (note && typeof note === 'object' && 'key' in note) {
     const value = typeof note.value === 'string' ? note.value : JSON.stringify(note.value);
@@ -147,6 +169,7 @@ function run(ctx) {
   } else {
     lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
   }
+  lines.push(architectureLine(root));
   lines.push(...failuresSince(root, lastRestore));
   try {
     for (const l of conflicts.lines(conflicts.check(root))) {

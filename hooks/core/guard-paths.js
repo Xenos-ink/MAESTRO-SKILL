@@ -23,7 +23,13 @@ const CLI_ONLY_FILES = [
   'project/audit-ignore', // round 3: what the content snapshot skips is the owner's call
   'session/current.json',
   'session/active-runs.json',
+  'setup/manifest.json', // D-003: architecture control files are CLI-only
+  'setup/policy.json',
+  'setup/protection.json',
 ];
+// Setup control files match case-insensitively on every platform so
+// `.maestro/setup/MANIFEST.json` is protected as well as `manifest.json`.
+const SETUP_CONTROL_FILES = new Set(['setup/manifest.json', 'setup/policy.json', 'setup/protection.json']);
 const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves'];
 // Raw relay output: a run* directory at any depth under evidence/ (run/, and
 // the renamed earlier output run-<id>-previous/).
@@ -59,8 +65,10 @@ function classifyOne(root, abs) {
   if (rel === '.maestro') return 'cli_only';
   if (!rel.startsWith('.maestro/')) return 'product';
   const inner = rel.slice('.maestro/'.length);
-  if (CLI_ONLY_FILES.includes(inner)) return 'cli_only';
+  const folded = inner.toLowerCase();
+  if (CLI_ONLY_FILES.includes(inner) || SETUP_CONTROL_FILES.has(folded)) return 'cli_only';
   if (CLI_ONLY_FILES.some((file) => file.startsWith(`${inner}/`))) return 'cli_only';
+  if (folded === 'setup') return 'cli_only';
   if (CLI_ONLY_DIRS.some((dir) => inner === dir || inner.startsWith(`${dir}/`))) return 'cli_only';
   if (EVIDENCE_ANCESTOR.test(inner)) return 'cli_only';
   return RUN_DIR.test(inner) ? 'cli_only' : 'maestro';
@@ -78,12 +86,20 @@ const ADMIN_SHARE = /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?[^\\/]+[\\/]([A-Za-z])\$(?=[
 // classified and the stricter verdict wins, so neither a Windows
 // alias of a CLI-only file nor a POSIX name that merely looks like one
 // (".maestro:x/a.js") gets through.
-function classify(root, abs) {
-  if (abs === null) return 'product';
+// Every spelling of `abs` the guard checks: the raw path, its normalized form
+// (NTFS streams, trailing dots and spaces stripped), and on win32 the drive
+// form of an admin-share spelling.
+function pathForms(abs) {
+  if (abs === null) return [];
   const forms = [abs, normalizePathForm(abs)];
   const share = process.platform === 'win32' && ADMIN_SHARE.exec(abs);
   if (share) forms.push(normalizePathForm(`${share[1]}:${abs.slice(share[0].length)}`));
-  return forms.map((f) => classifyOne(root, f)).reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
+  return forms;
+}
+
+function classify(root, abs) {
+  if (abs === null) return 'product';
+  return pathForms(abs).map((f) => classifyOne(root, f)).reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
 }
 
 // Every path string under a PATH_KEYS key, at any depth of `value`.
@@ -122,4 +138,4 @@ function patchPaths(text) {
   return found.filter((p) => p !== '' && p !== '/dev/null');
 }
 
-module.exports = { normalizePathForm, classify, inputPaths, patchPaths };
+module.exports = { normalizePathForm, pathForms, classify, inputPaths, patchPaths };

@@ -222,7 +222,8 @@ PATH (npm's global bin usually is). Running `npm link` inside the folder yoursel
 into. This step needs no network and adds no dependencies.
 
 `maestro link` also puts every separately invoked skill in the skill folder next to
-`maestro` in the same host skills folders — `/maestro-review` and `/maestro-test` — as a
+`maestro` in the same host skills folders — `/maestro-review`, `/maestro-test` and
+`/maestro-setup` — as a
 directory junction on Windows, a directory symlink elsewhere, or a copy where links are
 refused. `maestro unlink` removes only entries MAESTRO made, and `maestro doctor` reports
 their state. A copy records what was copied, so an update refreshes an untouched copy, and
@@ -439,6 +440,27 @@ check .maestro/test/<stamp>/TEST-PLAN.md` validates the plan and refuses
 `TESTPLAN_INVALID` for a missing field, a category outside the three, or a vague
 expected result ("works", "ok", "passes").
 
+For architectural setup, type `/maestro-setup`: it builds the project's Architectural
+Source of Truth in `.maestro/setup/` — a Greenfield blueprint or a Brownfield analysis,
+the eight numbered architecture documents (system architecture, technology stack,
+design patterns, project structure, layer architecture, communication and contracts,
+engineering standards, architectural constraints) and ADRs — and checks compliance.
+The folder is the one shareable part of `.maestro/`: `maestro setup init` rewrites the
+Git exclude rules so `.maestro/setup/` is committed while the rest of `.maestro/` stays
+private. `maestro setup` is the CLI over it: `maestro setup init --mode greenfield`
+(or `brownfield`), `maestro setup check`, `maestro setup discover --task <domain>`,
+`maestro setup verify`, `maestro setup adr new|approve|list`, `maestro setup policy
+advisory|strict` and `maestro setup protection status|on|off`. Every MAESTRO skill
+discovers `.maestro/setup/` with `maestro setup discover` before it plans, reviews or
+tests, and stops on a conflict with the architecture instead of bypassing it; an
+architectural change is recorded as a new ADR. The policy is `advisory` by default
+(warnings, nothing blocked; `/maestro-setup` is recommended when the folder is
+missing), and `strict` is an opt-in that refuses `plan submit`, `phase start` and
+`delegate` with `ARCHITECTURE_MISSING`, `ARCHITECTURE_PENDING_ADR` and the other
+architecture gates. Protection of `.maestro/setup/` is on by default
+(`SETUP_PROTECTED`); only you can run `maestro setup protection on` or `maestro setup
+protection off` from your own terminal.
+
 `-d` is yours to give, and it comes in two forms:
 
 - From your own terminal, `maestro -d` turns CLI delegation on for the project: it writes
@@ -492,8 +514,18 @@ maestro monitor --once        # one plain summary and exit
 maestro monitor --json        # one JSON object, no ANSI, and exit
 maestro monitor --interval 500
 maestro monitor --no-mouse
+maestro monitor -web          # loopback web monitor (alias: --web); --port <n>, --no-open
 maestro monitor --help        # usage, keys, sources and limitations
 ```
+
+`maestro monitor -web` (or `--web`) serves the interactive web monitor on
+`127.0.0.1` only: `/` (HTML shell), `/app.css`, `/app.js` and `/api/snapshot`
+(live `readSnapshot` JSON, `Cache-Control: no-store`). `--port <n>` picks a
+loopback port (`0..65535`, default `0` for a free port), `--no-open` skips the
+browser, and `--interval <ms>` sets the client polling interval. Every response
+carries a strict Content-Security-Policy (no `unsafe-inline`), foreign `Host`
+headers get `403`, only `GET`/`HEAD` are accepted (`405` otherwise), and the
+server writes nothing. `-web` cannot be combined with `--once` or `--json`.
 
 The views are Overview (`1`), Agents (`2`), Activity (`3`), Files (`4`), Plan (`5`),
 Tasks (`6`) and Help (`?`). `Tab` and `Shift-Tab` cycle them; arrows select a row or
