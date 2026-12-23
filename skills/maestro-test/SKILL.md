@@ -1,6 +1,6 @@
 ---
 name: maestro-test
-description: Exhaustive test discovery and execution for a project. Use it when the user asks to test the project, plan or write tests, find every testable point and scenario, run automated or UI tests, or QA the build (Arabic requests included: اختبر المشروع، فحص بالاختبارات، تيست، اختبار، خطة اختبار), or invokes /maestro-test. It explores the code, gives every scenario a stable S-NNN id and one category (Automated, UI, Manual), writes the missing automated tests through the gated lifecycle as delegated, independently reviewed tasks (-d: the CLI implementer; otherwise native subagents), runs the Automated and UI scenarios itself, and documents every path, step and exact expected result under .maestro/test/<YYYYMMDD-HHMM>/ (TEST-PLAN.md, AUTOMATED.md, UI.md, MANUAL.md, REPORT.md).
+description: "Exhaustive test discovery and execution for a project. Use it when the user asks to test the project, plan or write tests, find every testable point and scenario, run automated or UI tests, or QA the build (Arabic requests included: اختبر المشروع، فحص بالاختبارات، تيست، اختبار، خطة اختبار), or invokes /maestro-test. It explores the code, gives every scenario a stable S-NNN id and one category (Automated, UI, Manual), writes the missing automated tests through the gated lifecycle as delegated, independently reviewed tasks (-d: the CLI implementer; otherwise native subagents), runs the Automated and UI scenarios itself, and documents every path, step and exact expected result under .maestro/test/<YYYYMMDD-HHMM>/ (TEST-PLAN.md, AUTOMATED.md, UI.md, MANUAL.md, REPORT.md)."
 ---
 
 # MAESTRO TEST
@@ -41,18 +41,61 @@ of this skill.
 
 ## The -d rule
 
-Follow the project's delegation setting like every MAESTRO skill.
+Follow the project's delegation setting like every MAESTRO skill. Read the effective
+delegation mode with `maestro session` rather than guessing it or adding `-d`.
 
-- With `-d` on, every automated-test group is a heavy task and `maestro delegate`
-  routes it to the **CLI implementer** (the configured engine). The implementer writes
-  the test code under its 9-field contract.
-- Without `-d`, the same contract goes to a **native** subagent launched with the
-  brief `maestro delegate` writes. Never launch an engine CLI (claude, codex, kimi,
-  opencode, zcode), a relay, or another delegation skill directly or through a script.
+- **Light tests** are small, mechanical test additions (a few unit cases in one
+  existing test file); they use the **specialized** tier (`--tier specialized`) and
+  stay **test files only** even under `-d`. They run on a **native** specialized
+  subagent in both modes; light tests never go to a CLI.
+- **Heavy tests** need real design work or touch many files; they are the **heavy**
+  tier (`--tier heavy`) and run on a **CLI implementer** under `-d`, or on a native
+  subagent without `-d`. The implementer writes the test code under its 9-field
+  contract.
+- **Two separate layers.** Choosing the tier and choosing native subagent versus CLI
+  are two different layers. Never mix them: `-d` changes only who executes heavy
+  tasks. Never add or forward `-d` yourself; only the owner turns it on, and an agent's
+  `maestro -d` is refused `OWNER_TERMINAL_REQUIRED`.
+- Never launch an engine CLI (claude, codex, kimi, opencode, zcode), a relay, or
+  another delegation skill directly or through a script. The guard denies a direct
+  engine launch as `CLI_DIRECT_LAUNCH` under `-d` and `CLI_DELEGATION_DISABLED`
+  without it. `maestro delegate` under `-d` refuses a light or specialized contract
+  that would write product code (`CLI_REQUIRED`); a subagent write to a non-test
+  product file under `-d` is `CLI_DELEGATION_REQUIRED`; a subagent launched without an
+  existing maestro brief is denied `SUBAGENT_WITHOUT_BRIEF`.
 - The reviewer is always a different executor from the implementer — the independent
-  review is native and read-only in both modes, because it writes no code.
-- Never turn `-d` on yourself. Only the owner does that, from their terminal or with a
-  chat grant; an agent's `maestro -d` is refused `OWNER_TERMINAL_REQUIRED`.
+  review is a **specialized**, independent, read-only reviewer (a native subagent) in
+  both modes, because it writes no code.
+
+## Tiers and delegation
+
+Every subagent follows core MAESTRO's tier model; the full rules are in
+`<the maestro skill's directory>/references/delegation-tiers.md`.
+
+| Tier | Test work | Executor |
+|---|---|---|
+| light | mapping the codebase, reading long files, searching, gathering evidence, summarizing | economical native subagent, read-only |
+| specialized | test design, light tests (test files only), review of returned work, security and deep-logic judgment | specialized native subagent (read-only for design and review; test files only for light tests, even under `-d`) |
+| heavy | heavy tests and any coding: product code | native subagent without `-d`; with `-d` a CLI implementer, always |
+
+- **Cheapest-capable default.** Default to the cheapest subagent able to do the job
+  at the required level; never pick the strongest model by habit. Escalate only after
+  a first attempt failed for lack of capability, and record why.
+- **Two separate layers.** Choosing the tier and choosing native subagent versus CLI
+  are two separate layers. Never mix them: `-d` changes only who executes heavy tasks.
+  Never add or forward `-d` yourself; only the owner turns it on.
+- **Read-only briefs.** Every read-only / mapping / analysis subagent gets a read-only
+  brief from `<the maestro skill's directory>/templates/BRIEF.md` under
+  `.maestro/session/briefs/<name>.md` (never paste the brief into your own context),
+  with the report path under `.maestro/session/analysis/`. A subagent launched without
+  an existing maestro brief is denied `SUBAGENT_WITHOUT_BRIEF`.
+- **Fresh context.** Give each subagent a fresh context with the brief path; where the
+  launch tool offers `fork_turns`, pass `fork_turns: "none"` explicitly. Ask for a
+  summary of at most 20 lines in `summary.md` or the reply, never the full report.
+- **Verbatim-save fallback.** Some hosts refuse report files from a subagent. The
+  brief then has the subagent reply with the full report; save that reply verbatim,
+  unedited, at the report path, and say so in its first line ("Saved by the
+  orchestrator from the subagent's reply").
 
 ## Scope, safety and redaction
 
@@ -103,13 +146,18 @@ constraints. Design and run the scenarios in compliance with them.
 Work in this order. Do not start executing scenarios before the plan is validated and
 the test-writing tasks are accepted.
 
-1. **Map the codebase.** Read the layout, manifest and lockfile, entry points, public
-   functions, CLI commands, routes and controllers, UI screens and components, forms,
-   state machines, persistence and migrations, configuration and environment, error
-   handling, background work and integrations, and the existing test tree. Write the
-   map to `.maestro/session/analysis/test-<stamp>/map.md`: the areas, their files with
-   `file:line` anchors, and the seams between them. A test run that read only the
-   entry points is not exhaustive.
+1. **Map the codebase.** Delegate the codebase surface mapping to a light native
+   subagent launched with a read-only brief in
+   `.maestro/session/briefs/test-<stamp>-map.md` (from
+   `<the maestro skill's directory>/templates/BRIEF.md`). The brief names the layout,
+   manifest and lockfile, entry points, public functions, CLI commands, routes and
+   controllers, UI screens and components, forms, state machines, persistence and
+   migrations, configuration and environment, error handling, background work and
+   integrations, and the existing test tree; it asks for the areas, their files with
+   `file:line` anchors, the seams between them, and a report at
+   `.maestro/session/analysis/test-<stamp>/map.md`. The main agent reads only the map
+   summary and its `file:line` pointers and never reads the whole codebase directly.
+   A test run that read only the entry points is not exhaustive.
 
 2. **Enumerate every testable point and scenario.** Use
    [references/discovery.md](references/discovery.md) as the checklist: for every
@@ -243,12 +291,27 @@ in QUESTIONS.md only for decisions that change the work.
 ### Split into groups and write the contract
 
 One automated-test group is one cohesive test file or command (for example "unit:
-auth", "CLI: testplan check"), never the whole suite. Each group becomes a heavy task:
-write its 9-field contract from `<the maestro skill's
-directory>/templates/CONTRACT.md`, pass `maestro contract check <file> --tier heavy`
-and `maestro task add`, then `maestro delegate`. With `-d` the contract runs on the
-CLI implementer; without it, launch the native subagent with the brief `maestro
-delegate` prints.
+auth", "CLI: testplan check"), never the whole suite. Size each group to its tier:
+
+- **Light tests** (small, mechanical test additions in one existing test file) are
+  the **specialized** tier: pass `maestro contract check <file> --tier specialized`
+  and `maestro delegate --contract <file> --tier specialized`. Their scope is test
+  files only, even under `-d`, and they run on a native specialized subagent.
+- **Heavy tests** (real design work, or many files) are the **heavy** tier: pass
+  `maestro contract check <file> --tier heavy` and `maestro delegate --contract <file>
+  --tier heavy`. Under `-d` a CLI implementer runs them; without `-d` a native
+  subagent does.
+
+Write the contract from `<the maestro skill's directory>/templates/CONTRACT.md`,
+set the contract's `implementer` field, then run `maestro task add` and
+`maestro delegate`. Do not read the generated `brief.md` back into your own context.
+On the native route, launch your host's native subagent with the brief path, then
+record its return with
+`maestro task returned <task-id> --report <report path>`. Apply the wait-on-handle rule
+in core MAESTRO's `## Context economy`
+(`<the maestro skill's directory>/references/context-economy.md`) to `maestro delegate`
+and `maestro review verify`: wait for the process to finish on its handle without
+sampling status, logs or diffs.
 
 The contract says what to write, using the real field names:
 
@@ -297,9 +360,14 @@ For every returned task run `maestro review diff`, `maestro review verify` and a
 independent review task from `<the maestro skill's
 directory>/templates/REVIEW-BRIEF.md`, recorded with `maestro review independent`;
 accept only on evidence with `maestro task accept`, otherwise `maestro task rework` and
-delegate again. A review by the implementer is not a review. The review also checks that
-every known-failure mark names an S-id that `REPORT.md` records as a product defect with
-its intent source, so the mark cannot hide a test defect.
+delegate again. Launch the independent reviewer as a specialized, read-only reviewer
+(a native subagent) with a fresh context (`fork_turns: "none"` where offered). Never
+write the review report yourself: if the host refuses report files from the subagent,
+save its reply verbatim, unedited, at the report path and say so in its first line
+("Saved by the orchestrator from the subagent's reply"). A review by the implementer
+is not a review. The review also checks that every known-failure mark names an S-id
+that `REPORT.md` records as a product defect with its intent source, so the mark
+cannot hide a test defect.
 
 ### Do not duplicate
 
@@ -385,6 +453,19 @@ folder is the deliverable the user reads.
 Copy the templates; do not invent a different field name, heading or order. The plan
 is checked with `maestro testplan check`, so a missing field, an unknown category or a
 vague expected result is refused before any run.
+
+## Context economy
+
+Keep the main session nearly empty; the full rules are in
+`<the maestro skill's directory>/references/context-economy.md`. The main agent
+never reads whole directory trees, large files or raw logs directly: every heavy
+reading and mapping job (map the repository, read a long file, inspect raw logs) is
+delegated to a light subagent with a read-only brief. Never paste large files or
+briefs into the main context or into a brief. Work from a short summary plus
+`file:line` pointers and paths; re-open only the cited `file:line` to verify evidence
+on disk. At every moment ask: "What information do I need to make the next decision?"
+Start from the subagent's summary and report path; open only the evidence needed for
+that decision.
 
 ## References
 

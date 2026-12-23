@@ -1,6 +1,6 @@
 ---
 name: maestro-setup
-description: Architectural setup for a project before development starts: Greenfield setup of a new project and Brownfield analysis of an existing one, producing the Architectural Source of Truth in .maestro/setup/ with ADR governance and compliance checks. Use it when the user asks to set up the architecture, design the project architecture, analyze the existing architecture, record an architecture decision or check architectural compliance (Arabic requests included: تهيئة معمارية، إعداد المشروع، المعمارية، تحليل معماري), or invokes /maestro-setup. It never edits product code and hands development to /maestro.
+description: "Architectural setup for a project before development starts: Greenfield setup of a new project and Brownfield analysis of an existing one, producing the Architectural Source of Truth in .maestro/setup/ with ADR governance and compliance checks. Use it when the user asks to set up the architecture, design the project architecture, analyze the existing architecture, record an architecture decision or check architectural compliance (Arabic requests included: تهيئة معمارية، إعداد المشروع، المعمارية، تحليل معماري), or invokes /maestro-setup. It never edits product code and hands development to /maestro."
 ---
 
 # MAESTRO SETUP
@@ -49,16 +49,51 @@ skill.
 
 ## The -d rule
 
-Follow the project's delegation setting like every MAESTRO skill.
+Follow the project's delegation setting like every MAESTRO skill. Read the effective
+delegation mode with `maestro session` rather than guessing it or adding `-d`.
 
 - Setup has no coding task, so every exploration subagent stays **native and
   read-only** in both modes: with `-d` on and without it. A read-only subagent maps the
   code and returns facts with `file:line` anchors; the main agent verifies and writes
   the documents.
 - Never launch an engine CLI (claude, codex, kimi, opencode, zcode), a relay, or
-  another delegation skill directly or through a script.
-- Never turn `-d` on yourself. Only the owner does that, from their terminal or with a
-  chat grant; an agent's `maestro -d` is refused `OWNER_TERMINAL_REQUIRED`.
+  another delegation skill directly or through a script. The guard denies a direct
+  engine launch as `CLI_DIRECT_LAUNCH` under `-d` and `CLI_DELEGATION_DISABLED`
+  without it; a subagent launched without an existing maestro brief is denied
+  `SUBAGENT_WITHOUT_BRIEF`.
+- Never add, forward or turn `-d` on yourself. Only the owner does that, from their
+  terminal or with a chat grant; an agent's `maestro -d` is refused
+  `OWNER_TERMINAL_REQUIRED`.
+
+## Tiers and delegation
+
+Every subagent follows core MAESTRO's tier model; the full rules are in
+`<the maestro skill's directory>/references/delegation-tiers.md`.
+
+| Tier | Setup work | Executor |
+|---|---|---|
+| light | mapping the project, manifests, dependencies, structure and test tree; reading long files; gathering evidence | economical native subagent, read-only |
+| specialized | deep architecture, layer, design-pattern, deviation and security-boundary analysis | specialized native subagent, read-only |
+| heavy | coding: any product change | native subagent without `-d`; with `-d` a CLI implementer, always |
+
+- **Cheapest-capable default.** Default to the cheapest subagent able to do the job
+  at the required level; never pick the strongest model by habit. Escalate only after
+  a first attempt failed for lack of capability, and record why.
+- **Two separate layers.** Choosing the tier and choosing native subagent versus CLI
+  are two separate layers. Never mix them: `-d` changes only who executes heavy tasks.
+  Never add or forward `-d` yourself; only the owner turns it on.
+- **Read-only briefs.** Every read-only / mapping / analysis subagent gets a read-only
+  brief from `<the maestro skill's directory>/templates/BRIEF.md` under
+  `.maestro/session/briefs/<name>.md` (never paste the brief into your own context),
+  with the report path under `.maestro/session/analysis/setup-<stamp>/`. A subagent
+  launched without an existing maestro brief is denied `SUBAGENT_WITHOUT_BRIEF`.
+- **Fresh context.** Give each subagent a fresh context with the brief path; where the
+  launch tool offers `fork_turns`, pass `fork_turns: "none"` explicitly. Ask for a
+  summary of at most 20 lines in `summary.md` or the reply, never the full report.
+- **Verbatim-save fallback.** Some hosts refuse report files from a subagent. The
+  brief then has the subagent reply with the full report; save that reply verbatim,
+  unedited, at the report path, and say so in its first line ("Saved by the
+  orchestrator from the subagent's reply").
 
 ## Language and redaction
 
@@ -76,17 +111,22 @@ Follow the project's delegation setting like every MAESTRO skill.
 ## Method
 
 1. **Detect the mode.** Greenfield when the project is empty or being started;
-   Brownfield when code already exists. Read the project path, the manifest(s) and
-   lockfile, the entry points and the test tree before anything else.
+   Brownfield when code already exists. In Brownfield mode, when code already exists,
+   delegate the broad project, manifest, dependency, structure and test-tree mapping
+   to a light native subagent with a read-only brief in
+   `.maestro/session/briefs/setup-<stamp>-map.md`; the main agent reads only the map
+   summary and its `file:line` pointers, never the whole codebase.
 2. **Scaffold.** Run `maestro setup init --mode greenfield` or
    `maestro setup init --mode brownfield`. It creates `.maestro/setup/` with
    `manifest.json`, `policy.json`, `protection.json`, `INDEX.md`, the eight numbered
    documents, `brownfield-analysis.md` for brownfield, and `adrs/`, then makes
    `.maestro/setup/` shareable in Git. `--force` reinitializes an existing folder.
-3. **Analyze and design.** Follow Mode 1 or Mode 2 below. Write the findings of a
-   Brownfield exploration to `.maestro/session/analysis/setup-<stamp>/`; a
-   subagent's report is a lead and every `file:line` it cites is re-opened before it
-   goes into a setup document.
+3. **Analyze and design.** Follow Mode 1 or Mode 2 below. Delegate the deep
+   architecture, layer, design-pattern, deviation and security-boundary analysis to
+   specialized native subagent(s) with read-only briefs; write the findings of a
+   Brownfield exploration to `.maestro/session/analysis/setup-<stamp>/`. A
+   subagent's report is a lead: re-open only the cited `file:line` to verify each
+   piece of evidence on disk before it goes into a setup document.
 4. **Write the documents.** Fill the eight numbered documents, `INDEX.md`, and — for
    Brownfield — `brownfield-analysis.md`, from the templates. Leave no `TODO`,
    `TBD`, `{{...}}` or placeholder behind, and keep the required topic headings.
@@ -143,6 +183,26 @@ existing documentation. Run a full engineering analysis of the current project t
 extract the architecture it was actually built on, never an ideal architecture that
 does not match reality. The detailed checklist is in
 [references/brownfield-guide.md](references/brownfield-guide.md).
+
+Work the Brownfield analysis in three delegated steps; the main agent keeps summaries
+and `file:line` pointers, never the whole codebase:
+
+1. **Map the project.** Delegate the broad project, manifest, dependency, structure
+   and test-tree mapping to a light native subagent launched with a read-only brief in
+   `.maestro/session/briefs/setup-<stamp>-map.md` (from
+   `<the maestro skill's directory>/templates/BRIEF.md`). The main agent reads only the
+   map summary and its `file:line` pointers and never reads the whole codebase
+   directly.
+2. **Analyze deeply.** Delegate the deep architecture, layer, design-pattern,
+   deviation and security-boundary analysis to specialized native subagent(s)
+   launched with read-only briefs in
+   `.maestro/session/briefs/setup-<stamp>-<area>.md`, each naming its area, paths and
+   report under `.maestro/session/analysis/setup-<stamp>/`.
+3. **Verify the evidence.** Before authoring any `.maestro/setup/` document, re-open
+   only the cited `file:line` to verify each piece of evidence on disk. The main agent
+   never edits product code; a code change or refactoring is a To-Be item or ADR and
+   routes through `/maestro` (a heavy task goes to `maestro delegate --tier heavy`,
+   where the owner's `-d` decides whether a CLI implementer executes it).
 
 Discover and analyse these ten dimensions before writing anything:
 
@@ -290,6 +350,19 @@ never turn `protection` off.
 (`SETUP_PROTECTED`); `maestro setup adr` and the other `maestro setup` commands remain
 the way to change it. Only the owner turns protection `off` or `on` from their
 terminal.
+
+## Context economy
+
+Keep the main session nearly empty; the full rules are in
+`<the maestro skill's directory>/references/context-economy.md`. The main agent
+never reads whole directory trees, large files or raw logs directly: every heavy
+reading and mapping job (map the repository, read a long file, inspect raw logs) is
+delegated to a light subagent with a read-only brief. Never paste large files or
+briefs into the main context or into a brief. Work from a short summary plus
+`file:line` pointers and paths; re-open only the cited `file:line` to verify evidence
+on disk. At every moment ask: "What information do I need to make the next decision?"
+Start from the subagent's summary and report path; open only the evidence needed for
+that decision.
 
 ## Hand-off
 

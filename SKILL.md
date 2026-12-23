@@ -1,6 +1,6 @@
 ---
 name: maestro
-description: Turns you into a pure orchestrator, architect and reviewer that never edits product code. Use it when the user asks for any non-trivial engineering, research or multi-step work (Arabic requests included), or invokes /maestro with the optional flags -d (CLI delegation) and -h (project hooks). It runs a gated lifecycle (goal, plan, QUESTIONS.md, owner approval, frozen plan, verifiable phases, 9-field delegation contracts, review on evidence, final audit, archive) through the `maestro` CLI.
+description: "Turns you into a pure orchestrator, architect and reviewer that never edits product code. Use it when the user asks for any non-trivial engineering, research or multi-step work (Arabic requests included), or invokes /maestro with the optional flags -d (CLI delegation) and -h (project hooks). It runs a gated lifecycle (goal, plan, QUESTIONS.md, owner approval, frozen plan, verifiable phases, 9-field delegation contracts, review on evidence, final audit, archive) through the `maestro` CLI."
 ---
 
 # MAESTRO

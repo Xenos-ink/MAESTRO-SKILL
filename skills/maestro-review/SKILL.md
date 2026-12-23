@@ -1,6 +1,6 @@
 ---
 name: maestro-review
-description: Deep, real, read-only technical review of a codebase. Use it when the user asks to review, audit or inspect the code for data leaks, secrets and keys, silent errors, errors that expose data, security problems, performance problems, bad engineering practices, or logic that breaks in some scenario (Arabic requests included: مراجعة، فحص، تدقيق), or invokes /maestro-review. It proves every finding against the code, writes .maestro/review/<YYYYMMDD-HHMM>/ (INDEX.md, one F-NNN.md per finding, FIX-REQUEST.md) and then tells the user to run /maestro to fix them.
+description: "Deep, real, read-only technical review of a codebase. Use it when the user asks to review, audit or inspect the code for data leaks, secrets and keys, silent errors, errors that expose data, security problems, performance problems, bad engineering practices, or logic that breaks in some scenario (Arabic requests included: مراجعة، فحص، تدقيق), or invokes /maestro-review. It proves every finding against the code, writes .maestro/review/<YYYYMMDD-HHMM>/ (INDEX.md, one F-NNN.md per finding, FIX-REQUEST.md) and then tells the user to run /maestro to fix them."
 ---
 
 # MAESTRO REVIEW
@@ -30,11 +30,46 @@ the requirement.
 
 ## The -d rule
 
-The review follows the project's delegation setting like every MAESTRO skill. With `-d`
-on, every coding task belongs to the CLI implementer — the review has no coding task, so
-all of its subagents stay native and read-only. Without `-d`, they are native read-only
-subagents too. Never launch an engine CLI (claude, codex, kimi, opencode, zcode)
-directly or through a script, and never turn `-d` on yourself; only the owner does that.
+The review follows the project's delegation setting like every MAESTRO skill. Read the
+effective delegation mode with `maestro session` rather than guessing it or adding `-d`.
+With `-d` on, every coding task belongs to the CLI implementer — the review has no
+coding task, so all of its subagents stay native and read-only. Without `-d`, they are
+native read-only subagents too. Never launch an engine CLI (claude, codex, kimi, opencode, zcode), a
+relay, or another delegation skill directly or through a script, and never add or
+forward `-d` yourself; only the owner turns it on. An agent's `maestro -d` is refused
+`OWNER_TERMINAL_REQUIRED`. The guard denies a direct engine launch as
+`CLI_DIRECT_LAUNCH` under `-d` and `CLI_DELEGATION_DISABLED` without it, and denies a
+subagent launched without an existing maestro brief as `SUBAGENT_WITHOUT_BRIEF`.
+
+## Tiers and delegation
+
+Every subagent follows core MAESTRO's tier model; the full rules are in
+`<the maestro skill's directory>/references/delegation-tiers.md`.
+
+| Tier | Review work | Executor |
+|---|---|---|
+| light | mapping the repository, reading long files, searching, gathering evidence, summarizing | economical native subagent, read-only |
+| specialized | security, concurrency, architecture judgment and deep-logic analysis; review of returned work | specialized native subagent, read-only |
+| heavy | coding: any product change | native subagent without `-d`; with `-d` a CLI implementer, always |
+
+- **Cheapest-capable default.** Default to the cheapest subagent able to do the job
+  at the required level; never pick the strongest model by habit. Escalate only after
+  a first attempt failed for lack of capability, and record why.
+- **Two separate layers.** Choosing the tier and choosing native subagent versus CLI
+  are two separate layers. Never mix them: `-d` changes only who executes heavy tasks.
+  Never add or forward `-d` yourself; only the owner turns it on.
+- **Read-only briefs.** Every read-only / mapping / analysis subagent gets a read-only
+  brief from `<the maestro skill's directory>/templates/BRIEF.md` under
+  `.maestro/session/briefs/<name>.md` (never paste the brief into your own context),
+  with the report path under `.maestro/session/analysis/`. A subagent launched without
+  an existing maestro brief is denied `SUBAGENT_WITHOUT_BRIEF`.
+- **Fresh context.** Give each subagent a fresh context with the brief path; where the
+  launch tool offers `fork_turns`, pass `fork_turns: "none"` explicitly. Ask for a
+  summary of at most 20 lines in `summary.md` or the reply, never the full report.
+- **Verbatim-save fallback.** Some hosts refuse report files from a subagent. The
+  brief then has the subagent reply with the full report; save that reply verbatim,
+  unedited, at the report path, and say so in its first line ("Saved by the
+  orchestrator from the subagent's reply").
 
 ## Method
 
@@ -42,16 +77,21 @@ A finding is worth nothing until you have read the code that causes it. Work in 
 order and do not skip a step.
 
 1. **Map the codebase.** First discover the project's architecture: run
-   `maestro setup discover --task review`. When `.maestro/setup/` exists, read the
-   documents it names and map the code against the declared layers, dependency rules,
-   technology stack, design patterns and architectural constraints; when it is absent,
-   follow the unconfigured-project policy below and never assume an architecture. Read
-   the repository layout, the manifest(s) and lockfile, the entry points,
-   configuration, the data layer, background work, and the test tree.
-   Write a short map: the areas, their files, and the risky seams between them. Keep it
-   in `.maestro/session/analysis/review-<stamp>/map.md`. `<stamp>` is the review folder
-   name, so the notes and the findings stay paired. A review that read only the entry
-   points is not a review.
+   `maestro setup discover --task review`. When `.maestro/setup/` exists, the map
+   checks the code against the declared layers, dependency rules, technology stack,
+   design patterns and architectural constraints; when it is absent, follow the
+   unconfigured-project policy below and never assume an architecture. Delegate the
+   repository layout, manifest(s) and lockfile, entry points, configuration, data
+   layer, background work and test tree mapping to a light native subagent launched
+   with a read-only brief in
+   `.maestro/session/briefs/review-<stamp>-map.md` (from
+   `<the maestro skill's directory>/templates/BRIEF.md`). The brief names the paths to
+   map, the allowed scope `[]` and the report path
+   `.maestro/session/analysis/review-<stamp>/map.md`. The main agent reads only the map
+   summary and the file:line pointers it returns and never reads the whole tree
+   directly; the map lists the areas, their files and the risky seams between them.
+   `<stamp>` is the review folder name, so the notes and the findings stay paired. A
+   review that read only the entry points is not a review.
 2. **Explore per area.** Split the map into areas (for example: HTTP/API surface, data
    layer and migrations, auth/secrets/config, background jobs and integrations, error
    handling and logging, build and dependencies). For each area, write a read-only
@@ -62,17 +102,21 @@ order and do not skip a step.
    area and its files, the eight categories below, the standard of proof, the allowed scope
    `[]`, and a report path under `.maestro/session/analysis/review-<stamp>/`; it also states
    the Redaction and Proof-commands rules verbatim. The subagent's report and its reply
-   never contain a secret or personal value. Use a light subagent for a small area, a
-   specialized one for a security- or concurrency-heavy area.
-3. **Verify every candidate yourself.** A subagent report is a lead, not a finding. Open
-   the cited code; if the line moved or the claim does not hold, drop it. For each one
-   you keep, pin the exact file:line on disk now, the path that reaches it, a concrete
-   trigger scenario, and a proof (a quoted line with any secret or personal value
-   replaced by `<REDACTED>`, a short trace through named functions, or a proof command
-   with its output). Performance needs the hot path and the cost driver; a security
-   issue needs the attacker-controlled value and the sink. Do not write a finding you
-   cannot prove. List the unproven candidates under `## Not verified` in
-   `FIX-REQUEST.md`, with the reason.
+   never contain a secret or personal value. Route routine area sweeps to a light
+   read-only subagent, and security, concurrency or deep-logic areas to a specialized
+   read-only subagent, each with a fresh context (`fork_turns: "none"` where offered).
+3. **Verify every candidate yourself.** A subagent report is a lead, not a finding.
+   Re-open only the exact cited `file:line` snippets needed to verify each finding on
+   disk; if the line moved or the claim does not hold, drop it. For each one you keep,
+   pin the exact file:line on disk now, the path that reaches it, a concrete trigger
+   scenario, and a proof (a quoted line with any secret or personal value replaced by
+   `<REDACTED>`, a short trace through named functions, or a proof command with its
+   output). Performance needs the hot path and the cost driver; a security issue needs
+   the attacker-controlled value and the sink. Do not write a finding you cannot prove.
+   List the unproven candidates under `## Not verified` in `FIX-REQUEST.md`, with the
+   reason. The review never edits product code; a coding fix routes through `/maestro`
+   (a heavy task goes to `maestro delegate --tier heavy`, where the owner's `-d`
+   decides whether a CLI implementer executes it).
 4. **Write the folder** `.maestro/review/<YYYYMMDD-HHMM>/` in the local time of the
    machine, one folder per run, never overwriting an earlier one. If the stamp is
    already taken, append `-2`, `-3`, and so on. It holds `INDEX.md`, one `F-NNN.md` per
@@ -200,6 +244,19 @@ detail.
 `FIX-REQUEST.md` is what the fix mission reads: the folder path, the findings in the
 order they should be fixed (severity, then id), the constraints a fix must keep, and
 `## Not verified` for the candidates you could not prove.
+
+## Context economy
+
+Keep the main session nearly empty; the full rules are in
+`<the maestro skill's directory>/references/context-economy.md`. The main agent
+never reads whole directory trees, large files or raw logs directly: every heavy
+reading and mapping job (map the repository, read a long file, inspect raw logs) is
+delegated to a light subagent with a read-only brief. Never paste large files or
+briefs into the main context or into a brief. Work from a short summary plus
+`file:line` pointers and paths; re-open only the cited `file:line` to verify a
+finding on disk. At every moment ask: "What information do I need to make the next
+decision?" Start from the subagent's summary and report path; open only the evidence
+needed for that decision.
 
 ## Hand-off
 
