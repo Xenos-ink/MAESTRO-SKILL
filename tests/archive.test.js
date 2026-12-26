@@ -50,7 +50,7 @@
 //     Write protocol (§6.8): build the object; write <file>.tmp, fsync,
 //     rename; re-read and recompute every hash and compare; ONLY then append
 //     an ARCHIVED line to the audit log under .maestro/audit/ and exit 0. On
-//     any failure: remove the temp file, exit 1, print ARCHIVE_FAILED on
+//     any failure: remove the temp file, exit 3, print ARCHIVE_FAILED on
 //     stderr, and append a HOOK_ARCHIVE_FAILED event line to history.jsonl
 //     (the hash chain stays intact). Fault injection: MAESTRO_FAULT=
 //     archive-write (the tmp write fails) | archive-verify (the verification
@@ -565,14 +565,14 @@ test('the archive file sha256 is recomputed and matches, and each item_sha match
   });
 });
 
-test('MAESTRO_FAULT=archive-write → exit 1, no archive file and no .tmp left, HOOK_ARCHIVE_FAILED recorded', () => {
+test('MAESTRO_FAULT=archive-write → exit 3, no archive file and no .tmp left, HOOK_ARCHIVE_FAILED recorded', () => {
   withHome((home, env) => {
     const root = mkProject();
     walkToDiscussing(root, env);
 
     const r = runCli(['archive', '--reason', 'compact'], { cwd: root, env: { ...env, MAESTRO_FAULT: 'archive-write' } });
 
-    assert.strictEqual(r.status, 1, `expected exit 1, got ${r.status} — stderr: ${r.stderr.trim()}`);
+    assert.strictEqual(r.status, 3, `expected exit 3, got ${r.status} — stderr: ${r.stderr.trim()}`);
     assert.ok(r.stderr.includes('ARCHIVE_FAILED'), `stderr names ARCHIVE_FAILED — stderr: ${r.stderr.trim()}`);
     assert.strictEqual(
       filesUnder(archiveDir(root)).length,
@@ -588,14 +588,14 @@ test('MAESTRO_FAULT=archive-write → exit 1, no archive file and no .tmp left, 
   });
 });
 
-test('MAESTRO_FAULT=archive-verify → exit 1, tmp removed', () => {
+test('MAESTRO_FAULT=archive-verify → exit 3, tmp removed', () => {
   withHome((home, env) => {
     const root = mkProject();
     walkToDiscussing(root, env);
 
     const r = runCli(['archive', '--reason', 'compact'], { cwd: root, env: { ...env, MAESTRO_FAULT: 'archive-verify' } });
 
-    assert.strictEqual(r.status, 1, `expected exit 1, got ${r.status} — stderr: ${r.stderr.trim()}`);
+    assert.strictEqual(r.status, 3, `expected exit 3, got ${r.status} — stderr: ${r.stderr.trim()}`);
     assert.ok(r.stderr.includes('ARCHIVE_FAILED'), `stderr names ARCHIVE_FAILED — stderr: ${r.stderr.trim()}`);
     const tmps = filesUnder(archiveDir(root)).filter((file) => file.endsWith('.tmp'));
     assert.strictEqual(tmps.length, 0, `the tmp file is removed (found: ${tmps.join(', ')})`);

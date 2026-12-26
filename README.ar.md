@@ -290,11 +290,11 @@ maestro doctor
 | `maestro -d -h` | الاثنان معًا |
 | `maestro -h -d` | مثل السابق تمامًا، فالترتيب والتكرار لا يغيّران شيئًا |
 
-للمراجعة العميقة للقراءة فقط اكتب `/maestro-review`: يثبت كل نتيجة أمام الشيفرة ويكتب المجلد `.maestro/review/<YYYYMMDD-HHMM>/` (ملف `INDEX.md`، وملف `F-NNN.md` لكل نتيجة، وملف `FIX-REQUEST.md`)، ثم يطلب منك تشغيل `/maestro` لإصلاح النتائج عبر البوابات المعتادة. ويتحقق `maestro findings check <dir>` من صلاحية هذا المجلد.
+للمراجعة العميقة للقراءة فقط اكتب `/maestro-review`: يثبت كل نتيجة أمام الشيفرة ويكتب المجلد `.maestro/review/<YYYYMMDD-HHMM>/` (ملف `INDEX.md`، وملف `F-NNN.md` لكل نتيجة، وملف `FIX-REQUEST.md`)، ثم يطلب منك تشغيل `/maestro` لإصلاح النتائج عبر البوابات المعتادة. ويتحقق `maestro findings check <dir>` من صلاحية هذا المجلد. والمجلد من مجلدات المشروع (project-level): يبقى في مكانه عند shelve المهمة أو resume، ويستثنيه `maestro init` من Git.
 
-وللاختبار الشامل اكتب `/maestro-test`: يرسم خريطة الشيفرة، ويعطي كل نقطة قابلة للاختبار معرّفًا `S-NNN` وفئة واحدة (`Automated` أو `UI` أو `Manual`)، ويكتب الاختبارات الآلية الناقصة عبر دورة الحياة نفسها المبوَّبة والمفوَّضة والمراجَعة مراجعة مستقلة، ثم يشغّل سيناريوهات Automated وUI، ويكتب المجلد `.maestro/test/<YYYYMMDD-HHMM>/` (ملفات `TEST-PLAN.md` و`AUTOMATED.md` و`UI.md` و`MANUAL.md` و`REPORT.md`). ولكل سيناريو نتيجة متوقعة واحدة دقيقة مأخوذة من السلوك المقصود. ويتحقق `maestro testplan check .maestro/test/<stamp>/TEST-PLAN.md` من الخطة، ويرفض `TESTPLAN_INVALID` عند غياب حقل أو خروج الفئة عن الثلاث أو غموض النتيجة المتوقعة ("works" أو "ok" أو "passes").
+وللاختبار الشامل اكتب `/maestro-test`: يرسم خريطة الشيفرة، ويعطي كل نقطة قابلة للاختبار معرّفًا `S-NNN` وفئة واحدة (`Automated` أو `UI` أو `Manual`)، ويكتب الاختبارات الآلية الناقصة عبر دورة الحياة نفسها المبوَّبة والمفوَّضة والمراجَعة مراجعة مستقلة، ثم يشغّل سيناريوهات Automated وUI، ويكتب المجلد `.maestro/test/<YYYYMMDD-HHMM>/` (ملفات `TEST-PLAN.md` و`AUTOMATED.md` و`UI.md` و`MANUAL.md` و`REPORT.md`). ولكل سيناريو نتيجة متوقعة واحدة دقيقة مأخوذة من السلوك المقصود. ويتحقق `maestro testplan check .maestro/test/<stamp>/TEST-PLAN.md` من الخطة، ويرفض `TESTPLAN_INVALID` عند غياب حقل أو خروج الفئة عن الثلاث أو غموض النتيجة المتوقعة ("works" أو "ok" أو "passes"). والمجلد من مجلدات المشروع (project-level): يبقى في مكانه عند shelve المهمة أو resume، ويستثنيه `maestro init` من Git.
 
-ولإعداد المعمارية اكتب `/maestro-setup`: يبني المصدر المرجعي للمعمارية في المجلد `.maestro/setup/` — مخططًا لمشروع جديد (Greenfield) أو تحليلًا لمشروع قائم (Brownfield)، والوثائق الثماني المرقّمة (معمارية النظام، حزمة التقنيات، أنماط التصميم، بنية المشروع، طبقات المعمارية، التواصل والعقود، معايير الهندسة، القيود المعمارية) وقرارات المعمارية ADR — ويتحقق من الالتزام بها. وهذا المجلد هو الجزء الوحيد القابل للمشاركة في Git من `.maestro/`: فأمر `maestro setup init` يعدّل قواعد الاستثناء في Git فيُتتبَّع `.maestro/setup/` ويبقى ما سواه من `.maestro/` خاصًا. وأوامر `maestro setup` هي واجهته: `maestro setup init --mode greenfield` (أو `brownfield`) و`maestro setup check` و`maestro setup discover --task <domain>` و`maestro setup verify` و`maestro setup adr new|approve|list` و`maestro setup policy advisory|strict` و`maestro setup protection status|on|off`. وكل مهارات MAESTRO تكتشف `.maestro/setup/` بالأمر `maestro setup discover` قبل التخطيط أو المراجعة أو الاختبار، وتتوقف عند أي تعارض مع المعمارية بدل تجاوزه؛ وأي تغيير معماري يُسجَّل كقرار ADR جديد. والسياسة الافتراضية `advisory` (تحذيرات ولا تمنع شيئًا، ويُنصح بتشغيل `/maestro-setup` عند غياب المجلد)، أما `strict` فاختيارية وترفض `plan submit` و`phase start` و`delegate` بالرموز `ARCHITECTURE_MISSING` و`ARCHITECTURE_PENDING_ADR` وغيرها. وحماية `.maestro/setup/` مفعّلة افتراضيًا (`SETUP_PROTECTED`)، وأنت وحدك تشغّل `maestro setup protection on` أو `maestro setup protection off` من طرفيتك.
+ولإعداد المعمارية اكتب `/maestro-setup`: يبني المصدر المرجعي للمعمارية في المجلد `.maestro/setup/` — مخططًا لمشروع جديد (Greenfield) أو تحليلًا لمشروع قائم (Brownfield)، والوثائق الثماني المرقّمة (معمارية النظام، حزمة التقنيات، أنماط التصميم، بنية المشروع، طبقات المعمارية، التواصل والعقود، معايير الهندسة، القيود المعمارية) وقرارات المعمارية ADR — ويتحقق من الالتزام بها. وهذا المجلد من مجلدات المشروع (project-level) فلا ينتقل مع shelve أو resume، وهو الجزء الوحيد القابل للمشاركة في Git من `.maestro/`: فأمر `maestro setup init` يعدّل قواعد الاستثناء في Git فيُتتبَّع `.maestro/setup/`، أما سائر مجلدات `.maestro/` — ومنها مجلدا المشروع `review/` و`test/` — فخاصة ويستثنيها `maestro init` في `.git/info/exclude`. وأوامر `maestro setup` هي واجهته: `maestro setup init --mode greenfield` (أو `brownfield`) و`maestro setup check` و`maestro setup discover --task <domain>` و`maestro setup verify` و`maestro setup adr new|approve|list` و`maestro setup policy advisory|strict` و`maestro setup protection status|on|off`. وكل مهارات MAESTRO تكتشف `.maestro/setup/` بالأمر `maestro setup discover` قبل التخطيط أو المراجعة أو الاختبار، وتتوقف عند أي تعارض مع المعمارية بدل تجاوزه؛ وأي تغيير معماري يُسجَّل كقرار ADR جديد. والسياسة الافتراضية `advisory` (تحذيرات ولا تمنع شيئًا، ويُنصح بتشغيل `/maestro-setup` عند غياب المجلد)، أما `strict` فاختيارية وترفض `plan submit` و`phase start` و`delegate` بالرموز `ARCHITECTURE_MISSING` و`ARCHITECTURE_PENDING_ADR` وغيرها. وحماية `.maestro/setup/` مفعّلة افتراضيًا (`SETUP_PROTECTED`)، وأنت وحدك تشغّل `maestro setup protection on` أو `maestro setup protection off` من طرفيتك.
 
 العلم `-d` قرارك أنت، ويأتي في صورتين:
 
@@ -320,7 +320,7 @@ maestro mission resume <name> --by owner --note "<كلماتك أنت>"
 maestro mission list
 ```
 
-ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
+ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. والمجلدات `.maestro/setup/` و`.maestro/review/` و`.maestro/test/` من مجلدات المشروع: لا تنتقل مع shelve أو resume وتبقى في مكانها. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
 
 العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
 
@@ -407,10 +407,13 @@ MAESTRO-SKILL/
 ├── evidence/   الموجزات والعقود والفروق وسجلات التحقق والتقارير، لكل مهمة
 ├── archive/    أرشيفات الجلسة المتحقق منها والمستخدمة في الاستعادة
 ├── audit/      أسطر النسبة وسجل الحماية ولقطة التهيئة
-└── host/       سجلات تثبيت الخطافات ونسخة احتياطية من إعداد البيئة الأصلي
+├── host/       سجلات تثبيت الخطافات ونسخة احتياطية من إعداد البيئة الأصلي
+├── setup/      من مجلدات المشروع: المصدر المرجعي للمعمارية، والمجلد الوحيد القابل للمشاركة
+├── review/     من مجلدات المشروع: نتائج /maestro-review و FIX-REQUEST.md، خاص
+└── test/       من مجلدات المشروع: خطط /maestro-test وأدلتها وتقاريرها، خاص
 ```
 
-الأمر `maestro init` لا يكتب إلا `state.json` و `history.jsonl` ولقطة التدقيق، وتظهر الملفات الأخرى مع تقدم دورة الحياة. ويضيف أيضًا مجلدات `.maestro` الخاصة إلى `.git/info/exclude`.
+الأمر `maestro init` لا يكتب إلا `state.json` و `history.jsonl` ولقطة التدقيق، وتظهر المجلدات والملفات الأخرى مع تقدم دورة الحياة والمهارات المرافقة. ويضيف أيضًا كل مجلد `.maestro` خاص (`project/` و`session/` و`evidence/` و`archive/` و`audit/` و`host/` و`shelves/` و`review/` و`test/`) إلى `.git/info/exclude`؛ ويبقى `.maestro/setup/` وحده قابلًا للمشاركة، ومجلدات المشروع الثلاثة (`setup/` و`review/` و`test/`) لا تنتقل مع shelve أو resume.
 
 ## الاختبارات
 

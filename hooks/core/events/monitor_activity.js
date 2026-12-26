@@ -163,6 +163,8 @@ function realDir(dir) {
 }
 
 // True when the mission holds something beyond what `maestro init` creates.
+// The project-level folders (PROJECT_DIRS: setup, review, test) are not mission
+// content: a real directory of one of those names does not count.
 function hasContent(root) {
   const dir = paths.maestroDir(root);
   const walk = (rel) => {
@@ -175,6 +177,7 @@ function hasContent(root) {
     for (const entry of entries) {
       const child = rel ? `${rel}/${entry.name}` : entry.name;
       if (child === 'shelves') continue;
+      if (!rel && entry.isDirectory() && paths.PROJECT_DIRS.includes(entry.name)) continue;
       if (!rel && entry.isDirectory() && paths.LAYOUT_DIRS.includes(entry.name)) {
         if (walk(child)) return true;
         continue;

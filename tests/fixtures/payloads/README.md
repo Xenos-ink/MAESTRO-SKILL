@@ -21,23 +21,28 @@ root; the test rewrites `cwd` to the temp project and rewrites each relative
 absolute paths). JSON cannot carry comments, so every fixture's provenance is
 recorded here instead.
 
-Reference files cited (a host-hook reference checkout, not shipped):
+Reference files cited:
 
-- `hooks/core/lib/emit.js` — per-host deny/allow output contracts.
+- `hooks/core/emit.js` — per-host deny/allow output contracts.
 - `hooks/adapters/<host>/README.md` — matchers (tool names), deny channels.
-- `references/host-hooks.md` — payload fields, `agent_id` subagent marking.
+- `references/prevention-layers.md` — host payload id and `agent_id` subagent
+  marking.
 
 Per host:
 
 - **claude-code/** — snake_case payload (`hook_event_name`, `session_id`,
-  `cwd`, `tool_name`, `tool_input`) — VERIFIED (`references/host-hooks.md`
-  §2b/§2c; its hook entry reads `payload.tool_name`,
-  `payload.tool_input.file_path|command`). Tool names `Write`/`Bash` —
-  VERIFIED (adapter README matcher). `agent_id` marks subagent context —
-  VERIFIED (`references/host-hooks.md:68-71,163-166`).
-- **zcode/** — matcher `^(Task|Agent|Write|Edit|ApplyPatch|Read|Bash)$` —
-  VERIFIED, hence `Write`/`Bash`. Payload field shape is not documented by
-  the host — ASSUMPTION: same snake_case shape as claude-code.
+  `cwd`, `tool_name`, `tool_input`) — the payload-shape contract
+  (`tests/guard.test.js:21-27`); the hook entry reads `payload.tool_name`,
+  `payload.tool_input`, `payload.cwd` (`hooks/core/guard.js:246-247,251`),
+  `file_path` (`hooks/core/guard-paths.js:45`) and `command`
+  (`hooks/core/guard.js:235-236`). The live record shows the hook-payload
+  `session_id`, a PreToolUse Write denial and PostToolUse audit lines
+  (`tests/live/claude-code.md`). Tool names `Write`/`Bash` — VERIFIED
+  (adapter README matcher). `agent_id` marks subagent context — VERIFIED
+  (`references/prevention-layers.md:429-431`).
+- **zcode/** — matcher `^(Write|Edit|ApplyPatch|Bash)$` — VERIFIED, hence
+  `Write`/`Bash`. Payload field shape is not documented by the host —
+  ASSUMPTION: same snake_case shape as claude-code.
 - **kimi-code/** — "stdin is snake_case JSON (`hook_event_name`,
   `session_id`, `cwd`, plus per-event fields)" — VERIFIED
   (`hooks/adapters/kimi-code/README.md:24-27`). Matcher is a "broad tool
@@ -45,8 +50,8 @@ Per host:
   and `Bash`.
 - **codex/** — tools `apply_patch`/`Edit`/`Write`/`Read`/`Bash` — VERIFIED
   (adapter README), hence `Write`/`Bash`. `agent_id` marks subagent context
-  on Codex — VERIFIED (`references/host-hooks.md:68-71`). Payload field
-  shape not documented — ASSUMPTION: snake_case like claude-code.
+  on Codex — VERIFIED (`references/prevention-layers.md:429-431`). Payload
+  field shape not documented — ASSUMPTION: snake_case like claude-code.
 - **opencode/** — the plugin shells out to the core with
   `--host opencode --event pre_tool_use` and denies via exit 2 — VERIFIED
   (`hooks/adapters/opencode/README.md`). The plugin's payload shape and tool
@@ -55,7 +60,8 @@ Per host:
   snake_case shape with lowercase tool names `write`/`bash`.
 
 Subagent marking beyond claude-code/codex (zcode, kimi-code, opencode) is an
-ASSUMPTION: `references/host-hooks.md:68-71` names only Claude Code and
-Codex. It does not change the expected verdict — the §6.9 honest-limits rule
-requires hosts that cannot tell main from subagent to fall back to guarding
-everyone, so the same `PLAN_NOT_APPROVED` deny is expected on all five hosts.
+ASSUMPTION: `references/prevention-layers.md:429-431` names only Claude Code
+and Codex. It does not change the expected verdict — the §6.9 honest-limits
+rule requires hosts that cannot tell main from subagent to fall back to
+guarding everyone, so the same `PLAN_NOT_APPROVED` deny is expected on all
+five hosts.

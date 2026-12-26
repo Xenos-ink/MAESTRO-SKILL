@@ -206,7 +206,7 @@ function walkToReviewed(root, env) {
   runOk(root, env, ['task', 'returned', 't1', '--report', report]);
   runOk(root, env, ['review', 'diff', 't1']);
   const verify = runCli(['review', 'verify', 't1'], { cwd: root, env });
-  assert.strictEqual(verify.status, 1, `the failing verification must exit 1 (stderr: ${verify.stderr})`);
+  assert.strictEqual(verify.status, 3, `the failing verification must exit 3 (stderr: ${verify.stderr})`);
   const review = path.join(root, '.maestro', 'notes', 'review-t1.md');
   writeFile(review, '# Independent review of t1\n\nNo critical findings.\n');
   runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', review]);

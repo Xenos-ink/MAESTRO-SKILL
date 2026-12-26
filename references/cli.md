@@ -47,7 +47,7 @@ are refused, `maestro -d delegate ...` is not).
 |---|---|
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-d` from the owner's terminal it first writes the persistent setting `.maestro/project/delegation.json` (`set_by: "owner-terminal"`). An agent's bare `maestro` never resets an active owner setting or chat grant; an owner's bare `maestro` records the conversation `native` (a chat grant for that conversation ends, while the persistent `delegation.json` setting still applies). With `-h` installs hooks for the explicit shortcut, `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
 | `maestro delegation native` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Turns the persistent CLI-delegation setting off (`.maestro/project/delegation.json` becomes native), resets the session record to native, and appends a hash-chained `DELEGATION_DISABLED` history event (setter and time) |
-| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves}/` to `.git/info/exclude`; idempotent; refused in the home directory or a filesystem root; takes no arguments, so an extra one (a path, a trailing `--help`) is a usage error (exit 2) and nothing is initialized |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves,review,test,project,audit}/` to `.git/info/exclude` (every private folder; `.maestro/setup/` stays the only shareable one); idempotent; refused in the home directory or a filesystem root; takes no arguments, so an extra one (a path, a trailing `--help`) is a usage error (exit 2) and nothing is initialized |
 | `maestro status` | root, delegation mode and (when cli) how and when it was turned on (`set by owner-terminal at <ts>` from the hash-chained event, or the chat grant), state (and "from" when suspended), plan, last transition, next allowed transitions |
 | `maestro plan revise --by owner --note "<owner words>"` | reopens a frozen plan (state `plan_frozen` or `executing`): archives it under `.maestro/archive/plans/rev-<n>/`, state `planning`, plan `draft`, every non-accepted phase back to `pending`. `RUN_IN_FLIGHT`, `ILLEGAL_TRANSITION`. Never start over with a new `.maestro/` |
 | `maestro phase revise <NN> --file <PHASE.md>` | replaces a pending phase's file while the plan is draft (after `plan revise`); `PLAN_FROZEN` otherwise |
@@ -114,13 +114,19 @@ no init, archive, install or repair, and opens no file or external program on cl
 
 The shelf puts a whole mission aside and brings it back exactly as it was. The shelf lives
 in `.maestro/shelves/<name>/`: `manifest.json` (state, plan, the first line of `GOAL.md`,
-the git HEAD and the sha256 of every file) plus `mission/`, the whole `.maestro/` of the
-shelved mission. Only the CLI writes there: the guard denies every write under
+the git HEAD and the sha256 of every file) plus `mission/`, the mission's `.maestro/`
+contents. Only the CLI writes there: the guard denies every write under
 `.maestro/shelves/`.
+
+`.maestro/setup/`, `.maestro/review/` and `.maestro/test/` are project-level: they belong
+to the project, never to a mission, so a shelf never holds them and every `shelve` or
+`resume` leaves them in place. Every other folder under `.maestro/` (`project`, `session`,
+`evidence`, `archive`, `audit`, `host` and unknown entries) is mission state and moves with
+the mission; `shelves/` never moves.
 
 | Command | Does |
 |---|---|
-| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, everything else is new and the session record starts as `native`. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
+| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` and the project-level `setup/`, `review/`, `test/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, everything else is new and the session record starts as `native`. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
 | `maestro mission resume <name> --by owner --note "<owner words>" [--shelve-as <other>]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Verifies every file of the shelf against the manifest first (`TAMPER_DETECTED`, nothing changes), then shelves the mission that is active now (under `--shelve-as`, else `auto-<UTC yyyymmddThhmmss>`; a fresh mission nobody touched is discarded instead) and moves the shelved mission back to `.maestro/`, state, plan, phases, evidence, history, memory and audit lines exactly as they were. What the outgoing mission attributed is carried over into the restored mission (one `mission-resume` audit line, actor `mission:<outgoing-name>`); the rest stays unattributed for `maestro audit attribute`. History event `MISSION_RESUMED`. Refused `RUN_IN_FLIGHT` and `SHELF_NOT_FOUND` (no such shelf) |
 | `maestro mission list` | one line per shelf: name, state, ts, the first line of the goal and the note. `no shelved missions` when there is none. Allowed anywhere, also inside an agent session |
 
@@ -132,9 +138,13 @@ patterns, project structure, layer architecture, communication and contracts,
 engineering standards, architectural constraints), `brownfield-analysis.md` for a
 Brownfield project, `adrs/ADR-NNN-<slug>.md`, and the `cli_only` control files
 `manifest.json`, `policy.json` and `protection.json`, which only `maestro setup` writes.
-`maestro setup init` makes the folder shareable in Git by rewriting the `.git/info/exclude`
-exceptions (`!.maestro/setup/`, `!.maestro/setup/**`) while the rest of `.maestro/` stays
-private. `/maestro-setup` is the bundled companion skill that fills the folder in.
+The folder is project-level (never moved by `shelve` or `resume`) and the only shareable
+folder of `.maestro/`: every other `.maestro/` folder — `project`, `session`, `evidence`,
+`archive`, `audit`, `host`, `shelves` and the project-level `review` and `test` — is
+private and listed in `.git/info/exclude` by `maestro init`. When an exclude rule covers
+`.maestro/setup/`, `maestro setup init` rewrites a bare `.maestro/` rule to `.maestro/*`
+and appends the exceptions (`!.maestro/setup/`, `!.maestro/setup/**`).
+`/maestro-setup` is the bundled companion skill that fills the folder in.
 
 | Command | Does |
 |---|---|
@@ -323,7 +333,7 @@ Other words:
 
 | Word | Where | Meaning |
 |---|---|---|
-| `UNSUPPORTED_ENGINE` | config, delegate, hooks (exit 2) | an engine or host outside the supported five |
+| `UNSUPPORTED_ENGINE` | config, delegate, hooks (exit 2) | an engine outside the supported five, or a host outside the six the hooks installer accepts |
 | `INTERRUPTED` | delegate (exit 1) | the relay left no `result.json` |
 | `VERIFY_FAILED` | review verify (exit 1) | a verification command failed; the log is stored |
 | `ARCHIVE_FAILED` | archive, pre_compact hook (exit 1) | the archive was not written or did not verify |
@@ -339,7 +349,7 @@ Other words:
 | `PHASE_STATUS`, `TASK_STATUS`, `TASK_REVIEW`, `TASK_OUT_OF_SCOPE` | history events | every phase and task status change, every stored review record and every set of out-of-scope paths a run recorded on its task; each carries the `phases_sha256` of the `phases.json` it wrote |
 | `relay_root_override` | `run/dispatch.json`, delegate audit line | the run used a `MAESTRO_RELAY_ROOT` outside the project |
 | `FINAL_AUDIT_RECORDED` | history event | `maestro audit final` recorded the independent final audit |
-| `MAIN_AGENT_PRODUCT_WRITE`, `CLI_ONLY_FILE`, `HOOK_SELF_REMOVE`, `GUARD_ERROR` | guard denies | see [prevention-layers.md](prevention-layers.md) |
+| `MAIN_AGENT_PRODUCT_WRITE`, `CLI_ONLY_FILE`, `HOOK_SELF_REMOVE`, `GUARD_ERROR`, `SUBAGENT_CONTEXT` | guard denies | see [prevention-layers.md](prevention-layers.md) |
 | `LIMITATION` | delegate output | a run accepted with a known limitation |
 
 ## Environment

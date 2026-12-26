@@ -921,3 +921,78 @@ test('a native start and finish keep their tool and target', () => {
   assert.deepStrictEqual(activity.paths, ['src/finished.js']);
   assert.strictEqual(activity.ok, false);
 });
+
+// --- the CLI actor, the run records and the plan path ------------------------
+
+test('a cli actor seen only in the audit trail keeps its full actor and engine', () => {
+  const root = buildProject();
+  fs.appendFileSync(
+    path.join(root, '.maestro', 'audit', 'changes.jsonl'),
+    `${JSON.stringify({
+      ts: '2026-12-01T00:00:07.000Z',
+      tool: 'Write',
+      paths: ['src/old.js'],
+      actor: 'cli:kimi:run-old-1',
+      ok: true,
+      sha256: {},
+    })}\n`,
+  );
+
+  const snap = readSnapshot(root);
+  assert.ok(!snap.runs.some((run) => run.runId === 'run-old-1'), 'no run record exists for run-old-1');
+  const agent = snap.agents.find((item) => item.id === 'run-old-1');
+  assert.ok(agent, 'the cli actor of an audit line is listed');
+  assert.strictEqual(agent.type, 'delegate');
+  assert.strictEqual(agent.actor, 'cli:kimi:run-old-1');
+  assert.strictEqual(agent.engine, 'kimi');
+  assert.strictEqual(snap.agents.filter((item) => item.id === 'run-old-1').length, 1, 'the actor is one agent');
+});
+
+test('a corrupt dispatch record yields a warning naming the file and the run is still listed', () => {
+  const root = buildProject();
+  writeJson(root, '.maestro/session/active-runs.json', []);
+  write(root, '.maestro/evidence/04/mondata/run/dispatch.json', '{"run_id": "run-0001", ');
+
+  const snap = readSnapshot(root);
+  assert.ok(snap.runs.some((run) => run.dir === '.maestro/evidence/04/mondata/run'), 'the run directory is still listed');
+  assert.ok(
+    snap.warnings.some((warning) => /evidence\/04\/mondata\/run\/dispatch\.json/.test(warning)),
+    `the corrupt dispatch record is reported (warnings: ${JSON.stringify(snap.warnings)})`,
+  );
+});
+
+test('a run result that is not a JSON object yields a warning naming the file and a missing record stays silent', () => {
+  const root = buildProject();
+  writeJson(root, '.maestro/session/active-runs.json', []);
+  write(root, '.maestro/evidence/04/mondata/run/result.json', 'null');
+
+  const snap = readSnapshot(root);
+  assert.ok(!snap.warnings.some((warning) => /dispatch\.json/.test(warning)), 'a missing dispatch record is silent');
+  assert.ok(
+    snap.warnings.some((warning) => /evidence\/04\/mondata\/run\/result\.json/.test(warning)),
+    `the unusable result record is reported (warnings: ${JSON.stringify(snap.warnings)})`,
+  );
+});
+
+test('the plan path is published relative to the project when the plan is there, missing or refused', () => {
+  const root = buildProject();
+  const withPlan = readSnapshot(root);
+  assert.strictEqual(withPlan.plan.path, '.maestro/project/PLAN.md');
+  assert.match(withPlan.plan.text, /PLAN-MARKER/);
+
+  const missingRoot = buildProject();
+  fs.rmSync(path.join(missingRoot, '.maestro', 'project', 'PLAN.md'));
+  const missing = readSnapshot(missingRoot);
+  assert.strictEqual(missing.plan.path, '.maestro/project/PLAN.md');
+  assert.ok(missing.warnings.some((warning) => /PLAN\.md is missing/.test(warning)), 'the missing plan is reported');
+
+  const refusedRoot = buildProject();
+  fs.rmSync(path.join(refusedRoot, '.maestro', 'project', 'PLAN.md'));
+  fs.mkdirSync(path.join(refusedRoot, '.maestro', 'project', 'PLAN.md'));
+  const refused = readSnapshot(refusedRoot);
+  assert.strictEqual(refused.plan.path, '.maestro/project/PLAN.md');
+  assert.ok(
+    refused.warnings.some((warning) => /PLAN\.md is not a file of this project/.test(warning)),
+    'the refused plan is reported',
+  );
+});

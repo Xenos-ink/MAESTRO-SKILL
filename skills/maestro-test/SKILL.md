@@ -19,6 +19,9 @@ never an ad-hoc edit.
 file, no fixture: not even a one-line assertion. Test code is written by the executor
 the lifecycle delegates it to (see "Writing the missing tests"). You write only the
 documents under `.maestro/test/` and your notes under `.maestro/session/`.
+`.maestro/test/` is a project-level folder: `maestro mission shelve` and
+`maestro mission resume` never move it, and `maestro init` lists it in
+`.git/info/exclude`.
 
 **CLI.** `maestro` below means the `maestro` command if `maestro --help` works,
 otherwise `node <the maestro skill's directory>/bin/maestro.js`. The skill has no CLI of
@@ -424,6 +427,9 @@ silently disappears.
     AUTOMATED-<S-NNN>/   output and exit code
     UI-<S-NNN>/          screenshots, transcript, logs
 ```
+
+The folder is project-level (shelve and resume never move it) and private: `maestro init`
+git-excludes `.maestro/test/`.
 
 No other file is required. Keep the map and briefs under `.maestro/session/`; the test
 folder is the deliverable the user reads.

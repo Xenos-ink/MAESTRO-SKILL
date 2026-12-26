@@ -71,12 +71,14 @@ Limits per host:
 | user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the session record for the payload's `session_id` and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the record is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt from a conversation other than the open record is ignored with a context line. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
 | pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
 | pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)) |
-| post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok}` in `.maestro/audit/changes.jsonl` |
+| post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok, sha256}` in `.maestro/audit/changes.jsonl`; `sha256` is the content sha256 of each path right after the call (`null` when absent) |
 | stop | rolling checkpoint (the same 9-item archive, kind checkpoint); respects `stop_hook_active`; never asks to continue |
 | session_end | close the session record, final checkpoint |
 
-Errors fail open (exit 0, nothing printed), except pre_tool_use on a write or shell tool,
-which fails closed (`GUARD_ERROR`, denied and logged). Kill switch for the owner:
+Errors fail open (exit 0, nothing printed), except pre_tool_use when the guard cannot evaluate
+the call: a write, shell or subagent tool (a subagent launch included), an unparsable
+payload, or a tool whose classification throws, fails closed (`GUARD_ERROR`, denied and
+logged); a tool the guard knows is none of the three fails open. Kill switch for the owner:
 `MAESTRO_HOOK_DISABLE=1`, logged to `.maestro/audit/guard.log`.
 
 The owner's hook list, and where each item lives:
@@ -117,7 +119,8 @@ maestro doctor [--json]
   host, and the entry when no host is left. `maestro uninstall` reads it to remove the
   hooks of every recorded project that still exists.
 - `maestro doctor` is read-only: per host one of `installed`, `not-installed`, `broken`,
-  `foreign-contaminated`, `backup-pending`, plus the vendored delegate-skills hash status.
+  `disabled`, `foreign-contaminated`, `backup-pending`, plus the vendored delegate-skills
+  hash status.
 
 ## Hosts without hooks
 

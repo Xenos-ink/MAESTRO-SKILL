@@ -26,7 +26,9 @@
 //   hiding flags / core.fsmonitor / core.hooksPath (GIT_TAMPER) are denied;
 //   one static maestro invocation is allowed with its quoted text as data.
 //   The actor is resolved once (resolveActor): subagent:<agent_id> when the
-//   payload carries agent_id; else cli:<engine>:<run_id> when
+//   payload carries an agent_id that names a subagent (an agent_id that names
+//   the main agent — `main`, `main-agent` — is the main agent, not a subagent);
+//   else cli:<engine>:<run_id> when
 //   sha256(MAESTRO_EXECUTOR_TOKEN) equals the token_sha256 of a run in
 //   .maestro/session/active-runs.json (a CLI implementer launched by
 //   `maestro delegate`; a raw `token` field never matches); else main (an
@@ -66,7 +68,7 @@ const state = require('../../lib/core/state.js');
 const os = require('node:os');
 const { readActiveRuns, canonical, projectRelative } = require('../../lib/core/audit.js');
 const { classify, pathForms, inputPaths, patchPaths } = require('./guard-paths.js');
-const { scanShell, ownerModeMaestro, ownerModeInvocation } = require('./guard-shell.js');
+const { scanShell, ownerModeMaestro, ownerModeInvocation, invocationWords } = require('./guard-shell.js');
 const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 const { GLOBAL_FLAGS } = require('../../lib/cli/args.js');
@@ -93,6 +95,10 @@ const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'local_shell', 'exec
 const HOST_UI_MCP = /^mcp__(?:ccd_[a-z_]*|visualize|claude_browser|claude-in-chrome|scheduled-tasks|mcp-registry)__/;
 // Native subagent launchers (Claude Code Task/Agent, Codex spawn_agent, OpenCode task, Antigravity invoke_subagent).
 const SUBAGENT_TOOLS = new Set(['task', 'agent', 'invoke_subagent', 'spawn_agent', 'collaboration.spawn_agent']);
+// The agent ids a host uses for its own main agent: kimi-code marks the main
+// agent with agent_id "main" (ADR-005, deviation 41). Such a payload is the
+// main agent, never a subagent.
+const MAIN_AGENT_IDS = new Set(['main', 'main-agent']);
 // Hosts whose session markers the CLI knows (lib/core/owner.js SESSION_MARKERS)
 // AND whose markers were verified: claude-code (CLAUDECODE,
 // CLAUDE_CODE_ENTRYPOINT, live-verified), kimi-code (KIMI_CODE_SESSION_ID,
@@ -285,8 +291,12 @@ function productWriteAllowed(root, phaseId) {
   }
 }
 
+// The id of the acting subagent, or null when the payload carries no agent_id
+// or an agent_id that names the main agent (MAIN_AGENT_IDS): such a payload is
+// the main agent, so it is resolved like a payload without an agent_id.
 function subagentId(payload) {
-  return typeof payload.agent_id === 'string' && payload.agent_id !== '' ? payload.agent_id : null;
+  if (typeof payload.agent_id !== 'string' || payload.agent_id === '') return null;
+  return MAIN_AGENT_IDS.has(payload.agent_id) ? null : payload.agent_id;
 }
 
 // The active run whose token_sha256 is sha256(token), or null. The file holds
@@ -304,6 +314,9 @@ function runForToken(root, token) {
 //   {kind: 'subagent', label: 'subagent:<id>', id}
 //   {kind: 'executor', label: 'cli:<engine>:<run_id>', run}
 //   {kind: 'main', label: 'main', tokenUnknown?: true}
+// An agent_id that names the main agent (MAIN_AGENT_IDS) is not a subagent: the
+// call is resolved like a call without an agent_id, so a CLI implementer keeps
+// its executor identity and every other call is the main agent.
 function resolveActor(payload, root, env = process.env) {
   const agentId = subagentId(payload);
   if (agentId) return { kind: 'subagent', label: `subagent:${agentId}`, id: agentId };
@@ -404,6 +417,16 @@ const OWNER_ONLY = new RegExp(
   `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
   'i',
 );
+// The command line read the way a shell reads it: the words of the command,
+// so a quoted word is the word it spells (`maestro mission "shelve" x` is
+// `maestro mission shelve x`) and a quoted text stays one word (data, not a
+// command). The spaces inside a word are folded away, so no word inside a
+// quoted text passes for a command word.
+function ownerOnlyCommand(command) {
+  return invocationWords(command)
+    .commands.flatMap((cmd) => cmd.words.map((w) => w.value.replace(/\s+/g, '_')))
+    .join(' ');
+}
 
 // True when abs lies under <root>/.maestro/setup/ (the Architectural Source of
 // Truth); path comparison is case-insensitive so an uppercase spelling on a
@@ -503,7 +526,7 @@ function judge(payload, root, env, actor, opts = {}) {
   // The CLI refuses the owner-only commands by the host's session markers in
   // the environment; a host whose markers are unknown (Antigravity) would not
   // be caught there. In a session the guard refuses them by name as well.
-  if (shell && OWNER_ONLY.test(String(shellCommand(payload.tool_input || {}) || '').replace(/"[^"]*"|'[^']*'/g, ' '))) {
+  if (shell && OWNER_ONLY.test(ownerOnlyCommand(String(shellCommand(payload.tool_input || {}) || '')))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
       '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume` and `maestro setup protection on|off` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',

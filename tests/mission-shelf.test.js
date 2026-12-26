@@ -23,6 +23,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const shelf = require('../lib/core/shelf.js');
 
 const PLAN_TEXT = [
   '# PLAN', '', '## Objective', 'Ship the demo.', '', '## Assumptions', '- Node >= 18.', '',
@@ -50,6 +51,18 @@ function put(file, text) {
 const readState = (root) => JSON.parse(fs.readFileSync(path.join(root, '.maestro', 'project', 'state.json'), 'utf8'));
 const phaseStatus = (root, id) =>
   JSON.parse(fs.readFileSync(path.join(root, '.maestro', 'project', 'phases.json'), 'utf8')).phases[id].status;
+// Removes a junction or symlink itself; it never walks through the link.
+function removeLink(link) {
+  try {
+    fs.unlinkSync(link);
+  } catch (err) {
+    try {
+      fs.rmdirSync(link);
+    } catch (err2) {
+      // already gone
+    }
+  }
+}
 
 // The project walks to executing with phase 01 in_progress. `maestro init` is
 // idempotent, so the same walk works on the fresh mission a shelve leaves.
@@ -302,6 +315,56 @@ test('6. RUN_IN_FLIGHT, SHELF_EXISTS, SHELF_NOT_FOUND and a bad name', () => {
     assert.strictEqual(bare.status, 2, `${bare.stdout}${bare.stderr}`);
     const unknown = runCli(['mission', 'shelve2', 'A'], { cwd: root, env });
     assert.strictEqual(unknown.status, 2, `${unknown.stdout}${unknown.stderr}`);
+  });
+});
+
+test('7. a symlink or junction inside the shelf mission is refused by verify, resume and moveIn', () => {
+  withHome((home, env) => {
+    const root = mkProject();
+    walkToExecuting(root, env);
+    ok(root, env, ['mission', 'shelve', 'A', '--by', 'owner', '--note', 'switching to another job']);
+
+    const mission = path.join(root, '.maestro', 'shelves', 'A', 'mission');
+    assert.strictEqual(shelf.verify(root, 'A').ok, true, 'the clean shelf verifies');
+
+    const target = path.join(root, 'link-target');
+    fs.mkdirSync(target);
+    const link = path.join(mission, 'linkdir');
+    fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const movedLink = path.join(root, '.maestro', 'linkdir');
+    try {
+      const verify = shelf.verify(root, 'A');
+      assert.strictEqual(verify.ok, false, `a shelf holding a link does not verify: ${JSON.stringify(verify)}`);
+      assert.match(verify.reason, /symlink, junction or special file/, 'the reason names the link');
+
+      const before = fs.readFileSync(path.join(root, '.maestro', 'project', 'state.json'), 'utf8');
+      const res = runCli(['mission', 'resume', 'A', '--by', 'owner', '--note', 'back to the first job'], { cwd: root, env });
+      assert.strictEqual(res.status, 3, `${res.stdout}${res.stderr}`);
+      assert.match(res.stderr, /TAMPER_DETECTED/);
+      assert.strictEqual(
+        fs.readFileSync(path.join(root, '.maestro', 'project', 'state.json'), 'utf8'),
+        before,
+        'the current mission is untouched',
+      );
+      assert.ok(fs.existsSync(link), 'the link stays in the shelf mission');
+      assert.ok(!fs.existsSync(movedLink), 'the link was not moved into .maestro/');
+
+      // moveIn refuses the shelf before any rename.
+      let direct = null;
+      try {
+        shelf.moveIn(root, 'A');
+      } catch (err) {
+        direct = err;
+      }
+      assert.ok(direct, 'moveIn refuses a shelf holding a link');
+      assert.strictEqual(direct.rollback, 'complete', 'nothing was moved');
+      assert.match(direct.message, /symlink, junction or special file/, `moveIn names the link: ${direct.message}`);
+      assert.ok(fs.existsSync(link), 'moveIn leaves the link in the shelf mission');
+      assert.ok(!fs.existsSync(movedLink), 'moveIn did not move the link into .maestro/');
+    } finally {
+      removeLink(link);
+      removeLink(movedLink);
+    }
   });
 });
 

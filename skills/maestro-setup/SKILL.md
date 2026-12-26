@@ -239,7 +239,10 @@ one `file:line` evidence line.
 ## The central folder `.maestro/setup/`
 
 `.maestro/setup/` is the project's **Architectural Source of Truth**. It is the one
-place every MAESTRO skill and every developer reads before working.
+place every MAESTRO skill and every developer reads before working. It is a
+project-level folder: `maestro mission shelve` and `maestro mission resume` never move
+it, so it stays in place across missions, like the project-level `review/` and `test/`
+folders the other companion skills write.
 
 ```
 .maestro/setup/
@@ -268,13 +271,18 @@ Architecture Decision Records (ADRs) — and are modular so one part is updated 
 rewriting the rest. Documents include Mermaid diagrams where they help: architecture,
 data flow and component relationships.
 
-**Git sharing.** `.maestro/setup/` is the shareable part of `.maestro/`; the other
-`.maestro/` directories are private working state. When `.maestro/` is excluded in
-`.git/info/exclude`, `maestro setup init` rewrites a bare `.maestro/` rule to
-`.maestro/*` and appends `!.maestro/setup/` and `!.maestro/setup/**` after the last
-`.maestro` ignore rule, leaving `.gitignore` and every unrelated line untouched. It
-reports the result as `git_share`; `maestro setup discover --json` reports it again.
-Do not hand-edit the exclude file when the CLI already produced the exceptions.
+**Git sharing.** `.maestro/setup/` is the project-level, shareable part of `.maestro/`;
+every other `.maestro/` directory — the mission state and the project-level `review/`
+and `test/` folders — is private working state, and `maestro init` lists each in
+`.git/info/exclude`. That default per-directory layout has no rule covering
+`.maestro/setup/`, so it needs no exception lines and `git_share` reports
+`shared: true`. When the exclude file carries a `.maestro/` ignore rule,
+`maestro setup init` rewrites a bare `.maestro/` rule to `.maestro/*` and appends
+`!.maestro/setup/` and `!.maestro/setup/**` after the last `.maestro` ignore rule,
+leaving `.gitignore` and every unrelated line untouched; exception lines are added only
+when an ignore rule covers `.maestro/`. It reports the result as `git_share`;
+`maestro setup discover --json` reports it again. Do not hand-edit the exclude file
+when the CLI already produced the exceptions.
 
 ## CLI workflow
 

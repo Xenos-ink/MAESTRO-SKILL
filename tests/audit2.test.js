@@ -39,7 +39,7 @@
 // F1 — guard project root (code words PLAN_NOT_APPROVED, CLI_ONLY_FILE,
 //   MAIN_AGENT_PRODUCT_WRITE): the hook's project root is the NEAREST
 //   ancestor with .maestro/ (the same root the CLI resolves), so a session in
-//   a nested victim project B (maestro-init, state initialized) inside an
+//   a nested victim project B (nested .maestro, state initialized) inside an
 //   ancestor project A that is executing+in_progress is judged at B, not A:
 //   a subagent (agent_id) Write of B/src/a.js with payload cwd=B denies
 //   PLAN_NOT_APPROVED (B is not executing) and a Write of
@@ -125,6 +125,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { mkProject, withHome, runCli } = require('./helpers.js');
+const { initialize } = require('../lib/commands/init.js');
 
 const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
@@ -405,9 +406,11 @@ test('F1: an executing ancestor project does not unlock a nested victim — suba
     walkToExecuting(A, env); // project A: executing, phase 01 in_progress
 
     // The auditor's victim: a nested project B, state initialized (plan draft).
+    // `maestro init` can no longer create a nested .maestro (deviation 1), so
+    // B's .maestro is built through the core's initialize.
     const B = path.join(A, 'realproj');
     fs.mkdirSync(B, { recursive: true });
-    runOk(B, env, ['init'], 'maestro init (victim B)');
+    initialize(B);
     const bState = JSON.parse(fs.readFileSync(path.join(B, '.maestro', 'project', 'state.json'), 'utf8'));
     assert.strictEqual(bState.state, 'initialized', 'precondition: B is initialized, not executing');
 
@@ -429,7 +432,7 @@ test('F1: an innocent nested project keeps its own CLI-only protection and its .
     runOk(A, env, ['init'], 'maestro init (parent A)');
     const B = path.join(A, 'inner');
     fs.mkdirSync(B, { recursive: true });
-    runOk(B, env, ['init'], 'maestro init (inner project B)');
+    initialize(B);
 
     const stateFile = runHook(HOST, writeOf(B, '.maestro/project/state.json', B), { cwd: A, env });
     expectDeny(stateFile, 'CLI_ONLY_FILE', 'main Write B/.maestro/project/state.json with payload cwd=B');

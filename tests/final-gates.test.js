@@ -534,7 +534,7 @@ test('final archive failure leaves the mission in reporting and can be re-run', 
 
     const failed = runCli(['archive', '--reason', 'final'], { cwd: root, env: { ...env, MAESTRO_FAULT: 'archive-write' } });
 
-    assert.strictEqual(failed.status, 1, `the faulted archive must exit 1 (got ${failed.status}); stderr: ${failed.stderr}`);
+    assert.strictEqual(failed.status, 3, `the faulted archive must exit 3 (got ${failed.status}); stderr: ${failed.stderr}`);
     assert.ok(failed.stderr.includes('ARCHIVE_FAILED'), `stderr names ARCHIVE_FAILED: ${failed.stderr}`);
     assert.strictEqual(readState(root).state, 'reporting', 'the mission stays in reporting after the failed archive');
     assert.strictEqual(filesUnder(missionsDirOf(root)).length, 0, 'no archive file is left under .maestro/archive/missions/');

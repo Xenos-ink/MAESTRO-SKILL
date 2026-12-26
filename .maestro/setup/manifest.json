@@ -1,0 +1,196 @@
+{
+  "status": "active",
+  "version": "1.0.7",
+  "mode": "brownfield",
+  "docs": [
+    {
+      "id": "01",
+      "file": "01-system-architecture.md",
+      "title": "System Architecture",
+      "topics": [
+        "System Architecture",
+        "Architectural Diagrams"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "review"
+      ]
+    },
+    {
+      "id": "02",
+      "file": "02-technology-stack.md",
+      "title": "Technology Stack",
+      "topics": [
+        "Technology Stack"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "03",
+      "file": "03-design-patterns.md",
+      "title": "Design Patterns",
+      "topics": [
+        "Design Patterns"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "review"
+      ]
+    },
+    {
+      "id": "04",
+      "file": "04-project-structure.md",
+      "title": "Project Structure",
+      "topics": [
+        "Project Structure",
+        "Naming Conventions"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "05",
+      "file": "05-layer-architecture.md",
+      "title": "Layer Architecture",
+      "topics": [
+        "Layer Responsibilities",
+        "Dependency Rules"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "06",
+      "file": "06-communication-and-contracts.md",
+      "title": "Communication and Contracts",
+      "topics": [
+        "Component Communication",
+        "Integration Contracts",
+        "Error Handling Strategy"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "07",
+      "file": "07-engineering-standards.md",
+      "title": "Engineering Standards",
+      "topics": [
+        "Coding Standards",
+        "Security Guidelines",
+        "Testing Strategy"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "testing",
+        "security",
+        "review"
+      ]
+    },
+    {
+      "id": "08",
+      "file": "08-architectural-constraints.md",
+      "title": "Architectural Constraints",
+      "topics": [
+        "Architectural Constraints",
+        "Architecture Decision Records (ADRs)"
+      ],
+      "domains": [
+        "architecture",
+        "backend",
+        "frontend",
+        "database",
+        "testing",
+        "security",
+        "review"
+      ]
+    }
+  ],
+  "adrs": [
+    {
+      "id": "ADR-001",
+      "title": "One CLI helper layer and a strict command contract",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-001-one-cli-helper-layer-and-a-strict-command-contract.md"
+    },
+    {
+      "id": "ADR-002",
+      "title": "The core owns every state file and the only lock",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-002-the-core-owns-every-state-file-and-the-only-lock.md"
+    },
+    {
+      "id": "ADR-003",
+      "title": "One typed error taxonomy with stable exit codes",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-003-one-typed-error-taxonomy-with-stable-exit-codes.md"
+    },
+    {
+      "id": "ADR-004",
+      "title": "One monitor safety boundary and one status classifier",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-004-one-monitor-safety-boundary-and-one-status-classifier.md"
+    },
+    {
+      "id": "ADR-005",
+      "title": "Harden the guard and verify spawned vendored files",
+      "status": "accepted",
+      "domain": "security",
+      "file": "adrs/ADR-005-harden-the-guard-and-verify-spawned-vendored-files.md"
+    },
+    {
+      "id": "ADR-006",
+      "title": "Split the oversized modules by responsibility",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-006-split-the-oversized-modules-by-responsibility.md"
+    },
+    {
+      "id": "ADR-007",
+      "title": "Exit codes: a failing archive or review exits 3, a cancelled uninstall exits 0",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-007-exit-codes-a-failing-archive-or-review-exits-3-a-cancelled-u.md"
+    }
+  ],
+  "constraints": []
+}

@@ -390,7 +390,7 @@ test("P7: the rework brief names this round's review.md, failed verify.log and d
     runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'maestro task returned t1');
     runOk(root, env, ['review', 'diff', 't1'], 'maestro review diff t1');
     const verify = runCli(['review', 'verify', 't1'], { cwd: root, env });
-    assert.strictEqual(verify.status, 1, `the failing verification exits 1 (stderr: ${verify.stderr})`);
+    assert.strictEqual(verify.status, 3, `the failing verification exits 3 (stderr: ${verify.stderr})`);
     // D-001: the Verdict line is advisory, so a verdict-less report is still recorded.
     write(path.join(root, 'review-t1.md'), REVIEW_REPORT_TEXT);
     runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', path.join(root, 'review-t1.md')], 'maestro review independent t1');

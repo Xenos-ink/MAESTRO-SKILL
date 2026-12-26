@@ -542,7 +542,7 @@ test('session_start startup prints status and next action, and reports an ARCHIV
     // The landed P8 CLI is the known way to record an ARCHIVE_FAILED event:
     // a faulted archive run appends HOOK_ARCHIVE_FAILED to the history chain.
     const fault = runCli(['archive', '--reason', 'compact'], { cwd: proj, env: { ...env, MAESTRO_FAULT: 'archive-write' } });
-    assert.strictEqual(fault.status, 1, `the faulted CLI archive exits 1 — stderr: ${fault.stderr.trim()}`);
+    assert.strictEqual(fault.status, 3, `the faulted CLI archive exits 3 — stderr: ${fault.stderr.trim()}`);
     assert.ok(
       historyLines(proj).some((line) => line.type === 'HOOK_ARCHIVE_FAILED'),
       'HOOK_ARCHIVE_FAILED is in the history before session_start',

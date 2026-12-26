@@ -28,6 +28,6 @@ PostToolUseFailure (audit), Stop (stop, checkpoint).
 
 ## Verified vs assumed
 
-- VERIFIED (reference adapter): `hooks.enabled=true`, the `hooks.events` map, and `type:"process"` entries with `command` + `args` (install.js:146-176; README:5-7, 18-19); no PreCompact and no SessionEnd (README:22-24; mission §6.7 row); SessionStart `compact`.
+- VERIFIED (reference adapter): `hooks.enabled=true`, the `hooks.events` map, and `type:"process"` entries with `command` + `args` (install.js:176-180, 262-264; README:5-7, 18-19); no PreCompact and no SessionEnd (README:22-24; mission §6.7 row); SessionStart `compact`.
 - ASSUMPTION: the PreToolUse matcher text. Written as the mission's `^(Write|Edit|ApplyPatch|Bash)$`; the reference uses `^(Task|Agent|Write|Edit|ApplyPatch|Read|Bash)$` (test assumption A5). The matcher sits on the process entry.
 - ASSUMPTION: `timeoutMs` 60000 is enough for the Stop checkpoint.

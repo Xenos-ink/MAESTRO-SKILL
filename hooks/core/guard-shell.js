@@ -1074,4 +1074,4 @@ function scanShell(command, { raw = false, cwd = process.cwd() } = {}) {
   return result(ctx);
 }
 
-module.exports = { scanShell, staticMaestro, ownerModeMaestro, ownerModeInvocation };
+module.exports = { scanShell, staticMaestro, ownerModeMaestro, ownerModeInvocation, invocationWords };

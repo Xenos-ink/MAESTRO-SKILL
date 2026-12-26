@@ -59,9 +59,9 @@ test('a3 section 4: package.json license is MIT', () => {
   assert.strictEqual(JSON.parse(readRepo('package.json')).license, 'MIT');
 });
 
-test('release: VERSION and package.json are 0.9.5', () => {
-  assert.strictEqual(readRepo('VERSION').trim(), '0.9.5', 'VERSION');
-  assert.strictEqual(JSON.parse(readRepo('package.json')).version, '0.9.5', 'package.json version');
+test('release: VERSION and package.json are 0.9.8', () => {
+  assert.strictEqual(readRepo('VERSION').trim(), '0.9.8', 'VERSION');
+  assert.strictEqual(JSON.parse(readRepo('package.json')).version, '0.9.8', 'package.json version');
 });
 
 test('scripts/run-tests.js also runs tests/acceptance/*.test.js', () => {

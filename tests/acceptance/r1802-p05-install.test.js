@@ -31,7 +31,8 @@
 //          hides removed links behind a bare "unlink failed".
 //   F-023  `-h`/`-d` with a command that ignores them (`version`, `init`) and
 //          extra arguments to `init` are usage errors (exit 2) and initialize
-//          nothing; valid invocations keep working.
+//          nothing; `init --help` prints its usage on stdout, writes nothing on
+//          stderr and exits 0; valid invocations keep working.
 //   F-024  The manual-delete uninstall path removes a host `maestro` entry
 //          that is a link resolving to the deleted skill folder and leaves a
 //          real `maestro` folder alone.
@@ -654,24 +655,48 @@ test('F-023: -h/-d with a command that ignores them exits 2 with a usage message
   });
 });
 
-test('F-023: extra arguments to init exit 2 and initialize nothing', () => {
+test('F-023: extra arguments to init exit 2, --help exits 0, and neither initializes anything', () => {
   inTemp((tmp, mhome) => {
     const { bin, env } = makeSkill(tmp, 'skill', mhome);
-    for (const args of [['init', 'extra'], ['init', '--help']]) {
-      const project = mkProject();
-      const res = runBin(bin, args, { cwd: project, env });
-      const label = `maestro ${args.join(' ')}`;
-      assert.strictEqual(
-        res.status,
-        2,
-        `F-023: ${label} must be a usage error (exit 2); got ${res.status} (stdout: ${tail(res.stdout)} stderr: ${tail(res.stderr)})`,
-      );
-      assert.match(res.stderr, /usage/i, `F-023: ${label} must print a usage message: ${tail(res.stderr)}`);
-      assert.ok(
-        !fs.existsSync(path.join(project, '.maestro')),
-        `F-023: ${label} must not initialize the current project`,
-      );
-    }
+
+    const extraProject = mkProject();
+    const extra = runBin(bin, ['init', 'extra'], { cwd: extraProject, env });
+    assert.strictEqual(
+      extra.status,
+      2,
+      `F-023: maestro init extra must be a usage error (exit 2); got ${extra.status} (stdout: ${tail(extra.stdout)} stderr: ${tail(extra.stderr)})`,
+    );
+    assert.match(
+      extra.stderr,
+      /usage/i,
+      `F-023: maestro init extra must print a usage message: ${tail(extra.stderr)}`,
+    );
+    assert.ok(
+      !fs.existsSync(path.join(extraProject, '.maestro')),
+      'F-023: maestro init extra must not initialize the current project',
+    );
+
+    const helpProject = mkProject();
+    const help = runBin(bin, ['init', '--help'], { cwd: helpProject, env });
+    assert.strictEqual(
+      help.status,
+      0,
+      `F-023: maestro init --help must exit 0; got ${help.status} (stdout: ${tail(help.stdout)} stderr: ${tail(help.stderr)})`,
+    );
+    assert.match(
+      help.stdout,
+      /usage/i,
+      `F-023: maestro init --help must print its usage on stdout: ${tail(help.stdout)}`,
+    );
+    assert.strictEqual(
+      help.stderr,
+      '',
+      `F-023: maestro init --help must write nothing on stderr: ${tail(help.stderr)}`,
+    );
+    assert.ok(
+      !fs.existsSync(path.join(helpProject, '.maestro')),
+      'F-023: maestro init --help must not initialize the current project',
+    );
   });
 });
 

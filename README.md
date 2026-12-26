@@ -428,7 +428,9 @@ describe the work.
 For a deep, read-only review, type `/maestro-review`: it proves every finding against
 the code and writes `.maestro/review/<YYYYMMDD-HHMM>/` (`INDEX.md`, one `F-NNN.md` per
 finding, `FIX-REQUEST.md`), then asks you to run `/maestro` to fix the findings through
-the normal gates. `maestro findings check <dir>` validates such a folder.
+the normal gates. `maestro findings check <dir>` validates such a folder. The folder is
+project-level: it stays in place across mission shelve and resume and is git-excluded by
+`maestro init`.
 
 For exhaustive testing, type `/maestro-test`: it maps the code, gives every testable
 point an `S-NNN` id and one category (`Automated`, `UI`, `Manual`), writes the missing
@@ -438,17 +440,20 @@ runs the Automated and UI scenarios, and writes `.maestro/test/<YYYYMMDD-HHMM>/`
 carries one exact expected result taken from the intended behaviour. `maestro testplan
 check .maestro/test/<stamp>/TEST-PLAN.md` validates the plan and refuses
 `TESTPLAN_INVALID` for a missing field, a category outside the three, or a vague
-expected result ("works", "ok", "passes").
+expected result ("works", "ok", "passes"). The folder is project-level: it stays in place
+across mission shelve and resume and is git-excluded by `maestro init`.
 
 For architectural setup, type `/maestro-setup`: it builds the project's Architectural
 Source of Truth in `.maestro/setup/` — a Greenfield blueprint or a Brownfield analysis,
 the eight numbered architecture documents (system architecture, technology stack,
 design patterns, project structure, layer architecture, communication and contracts,
 engineering standards, architectural constraints) and ADRs — and checks compliance.
-The folder is the one shareable part of `.maestro/`: `maestro setup init` rewrites the
-Git exclude rules so `.maestro/setup/` is committed while the rest of `.maestro/` stays
-private. `maestro setup` is the CLI over it: `maestro setup init --mode greenfield`
-(or `brownfield`), `maestro setup check`, `maestro setup discover --task <domain>`,
+The folder is project-level — it stays in place across mission shelve and resume — and
+the one shareable part of `.maestro/`: `maestro setup init` rewrites the Git exclude rules
+so `.maestro/setup/` is committed while every other `.maestro/` folder is private and
+listed in `.git/info/exclude` by `maestro init`. `maestro setup` is the CLI over it:
+`maestro setup init --mode greenfield` (or `brownfield`), `maestro setup check`,
+`maestro setup discover --task <domain>`,
 `maestro setup verify`, `maestro setup adr new|approve|list`, `maestro setup policy
 advisory|strict` and `maestro setup protection status|on|off`. Every MAESTRO skill
 discovers `.maestro/setup/` with `maestro setup discover` before it plans, reviews or
@@ -498,8 +503,9 @@ maestro mission list
 `shelve` moves the whole mission to `.maestro/shelves/<name>/` (with a manifest that
 records the state, the plan and a hash of every file) and starts a fresh one; `resume`
 brings the shelved mission back exactly as it was and shelves the mission that is
-running at that moment. These two commands are yours alone: they refuse
-`OWNER_TERMINAL_REQUIRED` inside an agent session.
+running at that moment. `.maestro/setup/`, `.maestro/review/` and `.maestro/test/` are
+project-level and stay in place across shelve and resume. These two commands are yours
+alone: they refuse `OWNER_TERMINAL_REQUIRED` inside an agent session.
 
 `-h` always means hooks. Help is `maestro --help` or `maestro help`. An unknown flag is
 refused with a clear message. Every command: [references/cli.md](references/cli.md).
@@ -604,7 +610,7 @@ The repository:
 MAESTRO-SKILL/
 ├── SKILL.md            the doctrine the agent reads: roles, rules, lifecycle
 ├── references/         detailed doctrine, one topic per file
-├── templates/          PLAN, PHASE, QUESTIONS, CONTRACT, PHASE-REPORT, FINAL-REPORT
+├── templates/          BRIEF, GOAL, PLAN, PHASE, QUESTIONS, CONTRACT, PHASE-REPORT, FINAL-REPORT, REVIEW-BRIEF
 ├── bin/maestro.js      the CLI entry point
 ├── lib/cli/            flag parser, command registry, setup wizard
 ├── lib/core/           state machine, gates, history chain, phases, review, audit, archive
@@ -633,12 +639,19 @@ What `maestro init` creates in your project:
 ├── evidence/   briefs, contracts, diffs, verification logs and reports, per task
 ├── archive/    verified session archives used for restore
 ├── audit/      attribution lines, the guard log, the init snapshot
-└── host/       hook install records and the backup of the original host config
+├── host/       hook install records and the backup of the original host config
+├── setup/      project-level: the Architectural Source of Truth, the one shareable folder
+├── review/     project-level: /maestro-review findings and FIX-REQUEST.md, private
+└── test/       project-level: /maestro-test plans, evidence and reports, private
 ```
 
 `maestro init` writes only `state.json`, `history.jsonl` and the audit snapshot; the
-other files appear as the lifecycle runs. It also lists the private `.maestro` folders in
-`.git/info/exclude`.
+other folders and files appear as the lifecycle and the companion skills run. It also
+lists every private `.maestro` folder
+(`project/`, `session/`, `evidence/`, `archive/`, `audit/`, `host/`, `shelves/`,
+`review/`, `test/`) in `.git/info/exclude`; only `.maestro/setup/` stays shareable, and
+the three project-level folders (`setup/`, `review/`, `test/`) are never moved by shelve
+or resume.
 
 ## Tests
 

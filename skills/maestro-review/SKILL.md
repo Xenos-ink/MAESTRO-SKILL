@@ -123,7 +123,9 @@ order and do not skip a step.
    finding, and `FIX-REQUEST.md`; nothing else. Use `templates/FINDING.md`,
    `templates/INDEX.md` and `templates/FIX-REQUEST.md` exactly. A run that proves no
    finding still writes `INDEX.md` (an empty table plus Coverage) and `FIX-REQUEST.md`
-   (nothing to fix); it writes no `F-NNN.md`.
+   (nothing to fix); it writes no `F-NNN.md`. `.maestro/review/` is a project-level
+   folder: `maestro mission shelve` and `maestro mission resume` never move it, and
+   `maestro init` lists it in `.git/info/exclude`.
 5. **Check it.** Run `maestro findings check .maestro/review/<stamp>` and fix whatever
    it refuses. Do not hand off an unvalidated folder.
 6. **Hand off.** With findings: state the folder path and the counts by severity, then
@@ -220,6 +222,9 @@ section and in its INDEX.md row.
   F-002.md
   FIX-REQUEST.md  the hand-off for /maestro
 ```
+
+The folder is project-level (shelve and resume never move it) and private: `maestro init`
+git-excludes `.maestro/review/`.
 
 `INDEX.md` is a table with this header and one row per finding, ids ascending from
 `F-001` without gaps; it must agree with the files exactly:

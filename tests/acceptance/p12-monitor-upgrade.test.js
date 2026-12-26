@@ -23,7 +23,7 @@
 //             routes, strict CSP, security headers, the monitor-demo.html
 //             HTML/CSS/JS palette and UI, live `maestro-monitor.v1` JSON
 //             over readSnapshot, XSS-safe shell, zero writes and clean
-//             shutdown. `--port` invalid exits 2; outside a project exits 1.
+//             shutdown. `--port` invalid exits 2; outside a project exits 2.
 //   Docs      references/cli.md, README.md and README.ar.md document
 //             `maestro monitor -web` / `--web`.
 //
@@ -891,10 +891,10 @@ test('an invalid --port is a usage error (exit 2)', () => {
   assert.strictEqual(interval.status, 2, `an invalid --interval with -web exits 2 (stderr: ${interval.stderr})`);
 });
 
-test('maestro monitor -web outside a project exits 1 and creates no file', () => {
+test('maestro monitor -web outside a project exits 2 and creates no file', () => {
   const dir = tempDir('noproject');
   const res = withHome((home, env) => runCli(['monitor', '-web', '--no-open'], { cwd: dir, env }));
-  assert.strictEqual(res.status, 1, `exit 1 outside a project (stdout: ${res.stdout}, stderr: ${res.stderr})`);
+  assert.strictEqual(res.status, 2, `exit 2 outside a project (stdout: ${res.stdout}, stderr: ${res.stderr})`);
   assert.match(`${res.stdout}${res.stderr}`, /project|init/i, 'the message says what is missing');
   assert.deepStrictEqual(fs.readdirSync(dir), [], 'no file was created');
 });
@@ -1115,4 +1115,64 @@ test('references/cli.md, README.md and README.ar.md document maestro monitor -we
       .find((item) => /maestro\s+monitor/i.test(item) && /(?:-web|--web)/i.test(item));
     assert.ok(line, `${rel} documents maestro monitor -web / --web`);
   }
+});
+
+// --- F-002: one status vocabulary shared by the TUI and the web client ------
+
+test('one shared status vocabulary classifies the real MAESTRO phase and task statuses for the TUI and the web client', () => {
+  const status = require('../../lib/monitor/status.js');
+  const viewsModule = require('../../lib/monitor/views.js');
+  const layout = require('../../lib/monitor/layout.js');
+  const { client } = require('../../lib/monitor/web-ui.js');
+
+  for (const token of ['accepted', 'complete', 'completed', 'done', 'finished', 'merged', 'closed', 'archived', 'verified', 'ok']) {
+    assert.strictEqual(status.isDone(token), true, `status.js classifies ${token} as done`);
+    assert.strictEqual(status.isDone(` ${token.toUpperCase()} `), true, `the comparison trims and ignores case (${token})`);
+    assert.strictEqual(status.taskClass(token), 'done', `taskClass(${token}) is done`);
+  }
+  for (const token of [
+    'tests_defined', 'in_progress', 'in-progress', 'running', 'executing', 'active', 'evidence_collected', 'rework',
+    'delegated', 'under_review', 'review', 'in_review', 'returned', 'reviewed',
+  ]) {
+    assert.strictEqual(status.isDone(token), false, `${token} is not done`);
+    assert.strictEqual(status.isActiveStatus(token), true, `status.js classifies ${token} as active`);
+  }
+  const phaseBuckets = {
+    accepted: 'done', under_review: 'review', returned: 'queued', evidence_collected: 'active',
+    delegated: 'active', pending: 'queued', mystery: 'queued',
+  };
+  const taskBuckets = {
+    accepted: 'done', delegated: 'running', rework: 'running', returned: 'review', reviewed: 'review',
+    blocked: 'failed', open: 'queued', mystery: 'unknown',
+  };
+  for (const [token, bucket] of Object.entries(phaseBuckets)) {
+    assert.strictEqual(status.phaseClass(token), bucket, `phaseClass(${token}) is ${bucket}`);
+  }
+  for (const [token, bucket] of Object.entries(taskBuckets)) {
+    assert.strictEqual(status.taskClass(token), bucket, `taskClass(${token}) is ${bucket}`);
+  }
+
+  for (const token of [
+    'accepted', 'under_review', 'delegated', 'returned', 'reviewed', 'rework', 'tests_defined', 'evidence_collected', 'queued', 'blocked',
+  ]) {
+    assert.ok(client.includes(`"${token}"`), `the client script carries the shared status ${token}`);
+  }
+
+  const snapshot = {
+    phases: [
+      { id: '01', status: 'accepted' },
+      { id: '02', status: 'under_review' },
+      { id: '03', status: 'pending' },
+    ],
+    tasks: [
+      { id: 't1', phase: '02', status: 'accepted' },
+      { id: 't2', phase: '02', status: 'delegated' },
+    ],
+  };
+  assert.strictEqual(viewsModule.phasePercent(snapshot.phases[0], snapshot), 100, 'an accepted phase is 100% in the TUI');
+  assert.strictEqual(viewsModule.phasePercent(snapshot.phases[1], snapshot), 50, 'an under_review phase counts its accepted task');
+  assert.strictEqual(viewsModule.phasePercent(snapshot.phases[2], snapshot), 0, 'a pending phase stays at 0%');
+  const state = { paused: false, spin: 0, updatedAt: '2026-12-01T00:00:00.000Z', follow: true };
+  const header = layout.headerRows(snapshot, state, 120, false).map((row) => row.map((span) => span.text).join('')).join('\n');
+  assert.match(header, /phases 1\/3/, `the TUI header counts the accepted phase as done (${JSON.stringify(header)})`);
 });

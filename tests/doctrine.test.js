@@ -503,3 +503,307 @@ test('README.ar.md exists and is in Arabic', () => {
     `the majority of README.ar.md letters must be Arabic script (Arabic ${arabic} vs Latin ${latin})`,
   );
 });
+
+// ---------------------------------------------------------------------------
+// Deviation 42 of .maestro/setup/brownfield-analysis.md — the ten claim/code
+// pairs PHASE-06 corrected. Every test reads the document and the code or the
+// directory the document describes, like the checks above: static reads and
+// read-only requires only, no CLI, no temp dirs, nothing written.
+// ---------------------------------------------------------------------------
+
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// `token` as a whole word: neither preceded nor followed by a word character
+// or a hyphen, so `installed` never matches inside `not-installed`.
+const tokenIn = (text, token) => new RegExp(`(?<![\\w-])${escapeRe(token)}(?![\\w-])`).test(text);
+
+// The blank-line-separated paragraph of `rel` that holds `needle`; never empty.
+function paragraphWith(rel, needle) {
+  const found = paragraphs(readRepoFile(rel)).find((p) => p.includes(needle));
+  assert.ok(found, `${rel} must hold a paragraph with ${JSON.stringify(needle)}`);
+  return found;
+}
+
+// Every line of `rel` that holds all `needles`; never empty.
+function linesWith(rel, ...needles) {
+  const found = readRepoFile(rel)
+    .split('\n')
+    .filter((line) => needles.every((needle) => line.includes(needle)));
+  assert.ok(
+    found.length > 0,
+    `${rel} must hold a line with ${needles.map((n) => JSON.stringify(n)).join(' and ')}`,
+  );
+  return found.join('\n');
+}
+
+// The one table row of `rel` whose first cell is `wanted` (a backticked word).
+function tableRowFirst(rel, wanted) {
+  const rows = markdownTables(readRepoFile(rel)).flat().filter((cells) => cells[0] === wanted);
+  assert.strictEqual(rows.length, 1, `${rel} must hold one table row starting with ${wanted} (found ${rows.length})`);
+  return rows[0];
+}
+
+// `n` named by a sentence, as a digit or as a count word.
+const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+function countNamed(text, n) {
+  return tokenIn(text, String(n)) || (n < COUNT_WORDS.length && tokenIn(text, COUNT_WORDS[n]));
+}
+
+test('deviation 42: references/hooks.md names every doctor state hooks/doctor.js reports', () => {
+  const states = [
+    ...new Set([...readRepoFile('hooks/doctor.js').matchAll(/state:\s*'([a-z][a-z-]*)'/g)].map((m) => m[1])),
+  ];
+  assert.ok(states.length > 0, "hooks/doctor.js reports the doctor states as state: '<name>'");
+
+  const documented = paragraphWith('references/hooks.md', '`maestro doctor` is read-only');
+  const missing = states.filter((state) => !tokenIn(documented, state));
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `references/hooks.md must name every doctor state hooks/doctor.js reports (missing: ${missing.join(', ')})`,
+  );
+
+  const named = [...documented.matchAll(/`([a-z][a-z-]+)`/g)].map((m) => m[1]);
+  const invented = named.filter((state) => !states.includes(state));
+  assert.deepStrictEqual(
+    invented,
+    [],
+    `references/hooks.md names doctor states hooks/doctor.js does not report: ${invented.join(', ')}`,
+  );
+});
+
+test('deviation 42: references/hooks.md audit line names every field lib/core/audit.js writes', () => {
+  const build = /const line = \{([^}]*)\}/.exec(readRepoFile('lib/core/audit.js'));
+  assert.ok(build, 'lib/core/audit.js builds the audit line as an object literal (const line = { ... })');
+  const fields = build[1].split(',').map((entry) => entry.split(':')[0].trim()).filter(Boolean);
+  assert.ok(fields.length > 0, 'the audit line lib/core/audit.js writes has fields');
+
+  const documented = linesWith('references/hooks.md', 'audit line', 'changes.jsonl');
+  const missing = fields.filter((field) => !tokenIn(documented, field));
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `references/hooks.md must name every field lib/core/audit.js writes in the audit line (missing: ${missing.join(', ')})`,
+  );
+});
+
+test('deviation 42: references/hooks.md says pre_tool_use fails closed for every tool hooks/core/maestro-hook.js guards', () => {
+  const hook = readRepoFile('hooks/core/maestro-hook.js');
+  assert.match(hook, /if\s*\(!payload\)\s*return true/, 'hooks/core/maestro-hook.js fails closed on a payload it cannot read');
+  assert.match(
+    hook,
+    /toolClass\(payload\.tool_name,\s*payload\.tool_input\)\s*!==\s*null/,
+    'hooks/core/maestro-hook.js treats any tool with a non-null class as guarded',
+  );
+  assert.match(hook, /'GUARD_ERROR'/, 'hooks/core/maestro-hook.js denies with GUARD_ERROR');
+
+  const documented = paragraphWith('references/hooks.md', 'Errors fail open');
+  assert.ok(tokenIn(documented, 'GUARD_ERROR'), `the paragraph names the fail-closed code word: ${documented}`);
+  assert.ok(
+    /subagent/i.test(documented) || /any tool|every tool|all tools|whatever the tool|any guarded|any call/i.test(documented),
+    `references/hooks.md must not limit the fail-closed rule to write and shell tools: ${documented}`,
+  );
+  assert.ok(
+    /unparsable|unparseable|cannot be parsed|unreadable|not valid JSON|too broken|no payload/i.test(documented),
+    `references/hooks.md must say that a pre_tool_use payload it cannot read fails closed too: ${documented}`,
+  );
+});
+
+test('deviation 42: references/cli.md states the number of hosts hooks/install.js accepts', () => {
+  const install = require('../hooks/install.js');
+  const row = tableRowFirst('references/cli.md', '`UNSUPPORTED_ENGINE`');
+  const hosts = install.HOSTS.length;
+  const meaning = row[row.length - 1];
+  assert.ok(
+    countNamed(meaning, hosts),
+    `references/cli.md must state that the hooks installer accepts ${hosts} hosts (${install.HOSTS.join(', ')}): ${row.join(' | ')}`,
+  );
+});
+
+test('deviation 42: references/cli.md guard-deny row names the deny word hooks/core/guard.js emits for a Codex subagent launch', () => {
+  const guard = readRepoFile('hooks/core/guard.js');
+  const emitted = new Set([...guard.matchAll(/deny\(\s*'([A-Z][A-Z_]+)'/g)].map((m) => m[1]));
+  for (const m of readRepoFile('hooks/core/maestro-hook.js').matchAll(/code:\s*'([A-Z][A-Z_]+)'/g)) emitted.add(m[1]);
+  assert.ok(emitted.size > 0, 'hooks/core/guard.js emits deny code words');
+
+  const row = markdownTables(readRepoFile('references/cli.md')).flat().find((cells) => cells[1] === 'guard denies');
+  assert.ok(row, 'references/cli.md holds one table row whose Where cell is "guard denies"');
+  const named = [...row[0].matchAll(/`([A-Z][A-Z_]+)`/g)].map((m) => m[1]);
+  assert.ok(named.length > 0, `the guard-deny row names the code words: ${row[0]}`);
+
+  const unknown = named.filter((code) => !emitted.has(code));
+  assert.deepStrictEqual(
+    unknown,
+    [],
+    `references/cli.md names guard-deny words the guard does not emit: ${unknown.join(', ')}`,
+  );
+
+  const forkDeny = /deny\(\s*'([A-Z][A-Z_]+)'\s*,\s*[^\n]*fork_turns/.exec(guard);
+  assert.ok(forkDeny, 'hooks/core/guard.js denies a Codex subagent launch that would copy the parent conversation (fork_turns)');
+  assert.ok(
+    named.includes(forkDeny[1]),
+    `references/cli.md must name ${forkDeny[1]} among the guard deny words: ${row[0]}`,
+  );
+});
+
+test('deviation 42: SKILL.md names every CLI-only file and directory hooks/core/guard-paths.js protects', () => {
+  const source = readRepoFile('hooks/core/guard-paths.js');
+  const list = (name) => {
+    const m = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(source);
+    assert.ok(m, `hooks/core/guard-paths.js declares ${name}`);
+    return [...m[1].replace(/\/\/[^\n]*/g, '').matchAll(/'([^']+)'/g)].map((x) => x[1]);
+  };
+  const files = list('CLI_ONLY_FILES');
+  const dirs = list('CLI_ONLY_DIRS');
+  assert.ok(files.length > 0 && dirs.length > 0, 'hooks/core/guard-paths.js protects CLI-only files and directories');
+
+  const documented = paragraphWith('SKILL.md', 'Files the CLI owns');
+  const entries = [];
+  for (const m of documented.matchAll(/`([^`]+)`/g)) {
+    if (!m[1].includes('/') && !dirs.includes(m[1])) continue;
+    const entry = m[1].replace(/^\.maestro\//, '').replace(/\/\*\*$/, '').replace(/\/$/, '');
+    if (entry !== '') entries.push(entry);
+  }
+  assert.ok(entries.length > 0, `the paragraph names the files the CLI owns: ${documented}`);
+
+  const missing = [...files, ...dirs].filter((entry) => !entries.includes(entry));
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `SKILL.md must name every CLI-only path hooks/core/guard-paths.js protects (missing: ${missing.join(', ')})`,
+  );
+});
+
+test('deviation 42: README.md names every template in templates/', () => {
+  const names = fs
+    .readdirSync(repoPath('templates'), { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith('.md'))
+    .map((e) => e.name.replace(/\.md$/, ''));
+  assert.ok(names.length > 0, 'templates/ holds templates');
+
+  const layout = readRepoFile('README.md').split('\n').filter((line) => line.includes('templates/'));
+  assert.ok(layout.length > 0, 'README.md shows the repository layout with its templates/ entry');
+
+  const documented = layout.join('\n');
+  const missing = names.filter((name) => !tokenIn(documented, name));
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `README.md must name every template of templates/ (missing: ${missing.join(', ')})`,
+  );
+});
+
+test('deviation 42: every repository file tests/fixtures/payloads/README.md cites exists', () => {
+  const text = readRepoFile('tests/fixtures/payloads/README.md');
+  const roots = ['hooks/', 'references/', 'tests/', 'lib/', 'bin/', 'scripts/', 'templates/', 'delegates/'];
+  const cited = new Set();
+  for (const m of text.matchAll(/`([^`\n]+)`/g)) {
+    const token = m[1].replace(/:\d[\d\s,-]*$/, ''); // drop a `:line` or `:a-b,c-d` suffix
+    if (!roots.some((root) => token.startsWith(root))) continue;
+    if (token.includes('<')) continue; // a placeholder such as hooks/adapters/<host>/README.md
+    cited.add(token);
+  }
+  assert.ok(cited.size > 0, 'tests/fixtures/payloads/README.md cites repository files');
+
+  const missing = [...cited].filter((rel) => !fs.existsSync(repoPath(...rel.split('/'))));
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `tests/fixtures/payloads/README.md cites files that do not exist: ${missing.join(', ')}`,
+  );
+});
+
+test('deviation 42: the zcode matcher tests/fixtures/payloads/README.md documents is the matcher hooks/install.js writes', () => {
+  const matcher = /zcode:\s*\{[\s\S]*?matchers:\s*\{\s*PreToolUse:\s*'([^']+)'/.exec(readRepoFile('hooks/install.js'));
+  assert.ok(matcher, 'hooks/install.js writes a PreToolUse matcher for zcode');
+
+  const bullet = paragraphWith('tests/fixtures/payloads/README.md', '**zcode/**');
+  const documented = [...bullet.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((token) => token.startsWith('^'));
+  assert.strictEqual(documented.length, 1, `the zcode bullet documents one matcher: ${bullet}`);
+  assert.strictEqual(
+    documented[0],
+    matcher[1],
+    `tests/fixtures/payloads/README.md must document the matcher hooks/install.js writes (${matcher[1]}): ${bullet}`,
+  );
+});
+
+// Every `install.js:<from>[-<to>][, <from>[-<to>]]` citation of `rel`, as
+// inclusive [from, to] pairs.
+function citedInstallRanges(rel) {
+  const ranges = [];
+  for (const m of readRepoFile(rel).matchAll(/install\.js:(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)/g)) {
+    for (const part of m[1].split(',')) {
+      const [from, to] = part.split('-').map((n) => Number.parseInt(n.trim(), 10));
+      ranges.push([from, Number.isFinite(to) ? to : from]);
+    }
+  }
+  return ranges;
+}
+
+// The hooks/install.js lines the ranges name; every range must be inside the file.
+function citedInstallLines(ranges) {
+  const lines = readRepoFile('hooks/install.js').split('\n');
+  const out = [];
+  for (const [from, to] of ranges) {
+    assert.ok(
+      from >= 1 && to >= from && to <= lines.length,
+      `hooks/install.js has ${lines.length} lines; the cited range ${from}-${to} is out of bounds`,
+    );
+    for (let i = from; i <= to; i += 1) out.push(lines[i - 1]);
+  }
+  return out.join('\n');
+}
+
+test('deviation 42: the install.js line ranges the adapter READMEs cite cover the code they describe', () => {
+  const zcodeRanges = citedInstallRanges('hooks/adapters/zcode/README.md');
+  assert.ok(zcodeRanges.length > 0, 'hooks/adapters/zcode/README.md cites hooks/install.js line ranges');
+  const zcodeCited = citedInstallLines(zcodeRanges);
+  assert.match(
+    zcodeCited,
+    /type:\s*'process'/,
+    `the cited install.js lines (${JSON.stringify(zcodeRanges)}) must show the type:"process" entry the zcode README describes`,
+  );
+  assert.match(
+    zcodeCited,
+    /\bargs\b/,
+    `the cited install.js lines (${JSON.stringify(zcodeRanges)}) must show the entry argument vector`,
+  );
+
+  const kimiRanges = citedInstallRanges('hooks/adapters/kimi-code/README.md');
+  assert.ok(kimiRanges.length > 0, 'hooks/adapters/kimi-code/README.md cites hooks/install.js line ranges');
+  const kimiCited = citedInstallLines(kimiRanges);
+  assert.match(
+    kimiCited,
+    /\[\[hooks\]\]/,
+    `the cited install.js lines (${JSON.stringify(kimiRanges)}) must show the [[hooks]] block the kimi-code README describes`,
+  );
+});
+
+test('deviation 42: CHANGELOG.md has the 0.9.2, 0.9.3 and 0.9.4 entries in version order', () => {
+  const lines = readRepoFile('CHANGELOG.md').split('\n');
+  const indexOf = (version) => {
+    const re = new RegExp(`^##\\s*\\[?${escapeRe(version)}\\]?(?:\\s|$)`);
+    const index = lines.findIndex((line) => re.test(line.trim()));
+    assert.ok(index >= 0, `CHANGELOG.md must have a "## [${version}]" heading`);
+    return index;
+  };
+
+  const versions = ['0.9.5', '0.9.4', '0.9.3', '0.9.2', '0.9.1'];
+  const indexes = versions.map(indexOf);
+  for (let i = 1; i < indexes.length; i += 1) {
+    assert.ok(
+      indexes[i - 1] < indexes[i],
+      `CHANGELOG.md must list ${versions[i - 1]} before ${versions[i]}`,
+    );
+  }
+
+  for (const version of ['0.9.2', '0.9.3', '0.9.4']) {
+    const start = indexOf(version);
+    const body = [];
+    for (let i = start + 1; i < lines.length && !/^##\s/.test(lines[i]); i += 1) body.push(lines[i]);
+    assert.ok(
+      body.some((line) => line.trim().startsWith('- ')),
+      `the ${version} entry must list at least one change`,
+    );
+  }
+});

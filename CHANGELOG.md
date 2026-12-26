@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.8] - 2026-12-26
+
+### Fixed
+
+- The 32 deviations recorded in `.maestro/setup/brownfield-analysis.md` are fixed:
+  security, core integrity, the CLI contract, the monitor and documentation.
+
+### Changed
+
+- Exit codes: a failing `maestro archive` or `maestro review` exits 3, a cancelled
+  `maestro uninstall` exits 0, and a command that needs a project exits 2.
+- Version 0.9.8; the release assertion in `tests/acceptance/p06-refs-license.test.js`
+  checks VERSION and `package.json`.
+
 ## [0.9.5] - 2026-12-22
 
 ### Added
@@ -37,6 +51,164 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Version 0.9.5; the release assertion in `tests/acceptance/p06-refs-license.test.js`
   checks VERSION and `package.json`.
+
+## [0.9.4] - 2026-12-23
+
+Reconstructed from the commits of 2026-12-23 (bde1fd3, d56a889); the history has no
+release commit or tag for 0.9.2, 0.9.3 or 0.9.4 and VERSION moves from 0.9.1 to 0.9.5
+in b61cfad (2026-12-22).
+
+### Added
+
+- The `/maestro-setup` companion skill (`skills/maestro-setup/`): it builds the
+  project's Architectural Source of Truth in `.maestro/setup/` — a Greenfield
+  blueprint or a Brownfield analysis, `INDEX.md`, the eight numbered architecture
+  documents, ADRs (`adrs/ADR-NNN-<slug>.md`), the compliance protocol and templates.
+  `maestro link`, `unlink` and `doctor` carry it next to `maestro-review` and
+  `maestro-test`.
+- `maestro setup` over `.maestro/setup/`: `setup init --mode greenfield|brownfield
+  [--force]`, `setup check [dir] [--finalize]`, `setup discover [--task <domain|text>]`,
+  `setup verify [--scope <path>] [--task <domain>]`, `setup adr new|approve|list`,
+  `setup policy [show|advisory|strict]` and `setup protection [status|on|off]`. `setup
+  init` rewrites the `.git/info/exclude` exceptions so `.maestro/setup/` is committed
+  while the rest of `.maestro/` stays private; `--finalize` sets `manifest.status` to
+  `active`; the gate codes are `SETUP_EXISTS`, `SETUP_MANIFEST_INVALID`, `SETUP_INVALID`,
+  `SETUP_ADR_INVALID` and `SETUP_PROTECTED`. The default policy is `advisory`; the
+  opt-in `strict` policy makes `setup verify`, `plan submit`, `phase start` and
+  `delegate` refuse with `ARCHITECTURE_MISSING`, `ARCHITECTURE_INVALID`,
+  `ARCHITECTURE_PENDING_ADR` or `ARCHITECTURE_CONSTRAINT_BLOCKED`. `setup protection
+  on|off` is owner-only (`OWNER_TERMINAL_REQUIRED`).
+- Guard protection of `.maestro/setup/`: `manifest.json`, `policy.json` and
+  `protection.json` are CLI-only (case-insensitive on every platform). While protection
+  is on (the default) a subagent or executor write under `.maestro/setup/` is refused
+  `SETUP_PROTECTED` whatever `manifest.status` is, and a direct main-agent edit is
+  refused once `manifest.status` is `active`.
+- `maestro monitor -web` (`--web`) with `--port <n>` and `--no-open`: the read-only web
+  monitor, bound strictly to `127.0.0.1`, serving `/`, `/app.css`, `/app.js` and
+  `/api/snapshot` (`readSnapshot` JSON, `no-store`), with a strict
+  Content-Security-Policy, `403` for a non-loopback `Host` and `GET`/`HEAD` only; refused
+  together with `--once` or `--json`.
+- Monitor upgrades: a 24-bit or 256-color palette driven by the terminal, live search
+  in the list views, the type and elapsed time of every agent, a compact phase
+  progress strip in the Overview, and the `.maestro/setup/` architecture summary.
+  `maestro status`, `maestro doctor`, `SessionStart` and the brief (`## 3a.
+  Architecture Source of Truth`, path-only) carry the architecture pointer.
+- Companion skills: `maestro-review` and `maestro-test` add the architecture
+  compliance rules (discover `.maestro/setup/`, read the documents it names, stop on a
+  conflict, ADR governance) and the review checklist is extended. SKILL.md, both
+  READMEs and references/cli.md document the setup skill, the CLI and the new gates.
+
+### Fixed
+
+- The web monitor keeps its scroll position across live refreshes (window, view, feed
+  and tables); an automatic refresh while the user scrolls no longer jumps to the top.
+- All four bundled `SKILL.md` front matters quote their `description`, so the YAML is
+  valid.
+- The companion skills follow core delegation: `maestro-review`, `maestro-test` and
+  `maestro-setup` read the mode with `maestro session`, carry the tier table (light,
+  specialized, heavy), the cheapest-capable default, read-only briefs from
+  `templates/BRIEF.md` under `.maestro/session/briefs/` with a fresh context
+  (`fork_turns: "none"` where offered), the verbatim-save fallback and the context
+  economy rules; repository mapping goes to a light read-only subagent, deep analysis
+  to specialized ones, and the Brownfield setup analysis runs in three delegated steps.
+
+## [0.9.3] - 2026-12-21
+
+Reconstructed from the commits merged on 2026-12-21 (b1246ae, merge e1c9cc0); the
+history has no release commit or tag for 0.9.3 and VERSION stays 0.9.1 in them.
+
+### Added
+
+- `OUT_OF_SCOPE`: a CLI run of `maestro delegate` records every path it touched outside
+  contract field 4 `scope` (or any path, under `--mode read-only`) in
+  `run/dispatch.json` and on the task record as `out_of_scope` (history event
+  `TASK_OUT_OF_SCOPE`), and prints `OUT_OF_SCOPE: <paths>`. `maestro task accept`
+  refuses `OUT_OF_SCOPE` until `maestro task rework` clears the set or an owner
+  `maestro task recontract` leaves the flagged path inside the new scope (a recontract
+  widens the scope only to the flagged paths); `maestro review diff` lists the flagged
+  paths and the untracked paths outside the scope that no owner attribution or
+  accepted task explains.
+- `maestro doctor` and `maestro hooks status` report `disabled` when a host-wide switch
+  turns hooks off (`disableAllHooks` in Claude Code, `hooks.enabled: false` in ZCode),
+  and `broken` when an installed matcher differs from the one `hooks install` writes.
+- Relay time bound: a delegated run always has one — 60 minutes without `--timeout`, an
+  explicit `--timeout <t>` wins — and the CLI stops the relay a few seconds after the
+  bound, so a stalled engine still writes `dispatch.json` and the delegate audit line,
+  clears the active-run record and exits 1 with status `timeout`.
+
+### Changed
+
+- `maestro --cli`, `maestro link` and `maestro unlink` are owner-terminal commands
+  (`OWNER_TERMINAL_REQUIRED` inside an agent session). The relay child environment
+  drops `MAESTRO_OWNER_TERMINAL`, `MAESTRO_HOOK_DISABLE` and `MAESTRO_ALLOW_MAIN_WRITE`,
+  and an executor token is refused `OWNER_TERMINAL_REQUIRED` whatever those escapes
+  say.
+- A global flag given to a command that ignores it (`maestro -h version`, `maestro -d
+  init`) is a usage error (exit 2) and the command does not run; `maestro init` takes no
+  arguments.
+- Guard: the CLI-only ancestor directories of `.maestro/` (`.maestro/project`,
+  `.maestro/session`, `.maestro/evidence`, `.maestro/evidence/<NN>` and
+  `.maestro/evidence/<NN>/<task>`) are CLI-only for delete, move and rename.
+- An unreadable or corrupt `config.json` is reported with its path;
+  `maestro config --reset-wizard` is the only recovery and keeps the exact bytes in a
+  `.bak` copy first.
+- `maestro mission resume` sets the outgoing mission aside (it is shelved, never
+  deleted, even with drafted files) and puts it back when the incoming move fails; a
+  fresh mission is discarded only when its tree holds nothing beyond the `maestro init`
+  layout.
+- `maestro uninstall` refuses to delete a skill folder that holds project data it
+  promises to keep, a registered project root or a `.git` checkout, removes the host
+  `maestro` links that resolve to that folder first, and warns about an unreadable
+  project registry and keeps `MAESTRO_HOME` then; the skills-CLI route is taken only
+  when the running folder is the install the lock file describes. `maestro unlink`
+  removes the bundled-skill links before npm runs, so a failing npm still reports them.
+- A torn or hand-edited session-notes line is skipped as a warning naming the file and
+  line instead of blocking every archive; history and state reads stay strict.
+- The vendored delegate-skills v0.5.0 relays carry documented local fixes (F-025,
+  F-026, F-027, F-028, F-003), recorded in `delegates/NOTICE.md` and
+  `references/lineage.md` ("Local delta") and re-pinned in `delegates/UPSTREAM.json`:
+  a private `mkdtemp` default output folder in all five relays, the Kimi relay's
+  Windows 32,767-character command-line brief check and wrapped `spawn`, engine
+  resolution on PATH before launch, absolute `git`/engine/`taskkill` paths, and the
+  ZCode read-only lane check in `delegate-setup`.
+- Windows: `bin/maestro.js` sets `NoDefaultCurrentDirectoryInExePath=1`, so a binary
+  planted in the working directory is not found before PATH.
+- references/cli.md, references/delegation-tiers.md, references/lineage.md,
+  references/prevention-layers.md and references/review-gate.md document all of it;
+  new acceptance suites `r1802-p02`..`p06` cover the guard, delegation, lifecycle,
+  install and relays.
+
+## [0.9.2] - 2026-12-17
+
+Reconstructed from the commit of 2026-12-17 (cf96058); the history has no release
+commit or tag for 0.9.2 and VERSION stays 0.9.1 in it.
+
+### Added
+
+- Codex hook trust check: `hooks/adapters/codex/probe.js` asks Codex `app-server`
+  (`hooks/list`) about the project's exact MAESTRO entries and reports the runtime
+  state as `trusted`, `untrusted`, `disabled`, `not-loaded` or `unknown`; it never
+  approves a hook or starts a model turn. `maestro doctor` and `maestro hooks status
+  --host codex` show the `runtime` state next to `installed`, and `maestro hooks
+  install --host codex` prints it and skips the manual steps when the hooks are
+  trusted. references/cli.md, references/hooks.md and hooks/adapters/codex/README.md
+  document it.
+- `maestro status` lists up to four pending tasks of the phases in progress (the task
+  of an active run first, open tasks last) with the evidence path and the active-run
+  record, then counts the rest (`other pending tasks: <n>`).
+
+### Changed
+
+- Codex compaction works like Claude: `SessionStart` with source `compact` restores the
+  archive, and the newer-archive fallback runs only for a Codex payload without a
+  source (references/hooks.md).
+- Workers get a focused context: on Codex the guard refuses a subagent launch that
+  would copy the parent conversation (`task_name`/`message` launcher, or `fork_turns`
+  other than `"none"`) with `SUBAGENT_CONTEXT`; the Codex prompt reminder and the
+  `maestro delegate` output tell the lead to brief by path with `fork_turns: "none"`
+  and to wait for completion without polling logs; a CLI delegation that times out
+  prints how many files changed and to check the diff and existing verification before
+  any retry. SKILL.md and references/context-economy.md state the same rules.
 
 ## [0.9.1] - 2026-12-17
 

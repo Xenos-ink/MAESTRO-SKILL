@@ -860,6 +860,66 @@ test('maestro audit verify stays clean with .maestro/setup/ present and shareabl
 });
 
 // ---------------------------------------------------------------------------
+// F-016 — the git_share report matches the exclude file's rules
+// ---------------------------------------------------------------------------
+
+test('setup discover --json reports git_share.shared true on the default init exclude layout', () => {
+  inProject((root, env) => {
+    initProject(root, env);
+    runOk(root, env, ['setup', 'init', '--mode', 'greenfield'], 'setup init');
+
+    const data = JSON.parse(runOk(root, env, ['setup', 'discover', '--json'], 'setup discover').stdout);
+    assert.ok(data.git_share && typeof data.git_share === 'object', 'discover reports git_share');
+    assert.strictEqual(
+      data.git_share.shared,
+      true,
+      `the default init layout leaves .maestro/setup/ shareable (git_share: ${JSON.stringify(data.git_share)})`,
+    );
+    assert.match(
+      String(data.git_share.reason),
+      /no exclude rule|shareable/i,
+      `the reason explains why nothing hides .maestro/setup/ (got ${data.git_share.reason})`,
+    );
+  });
+});
+
+test('setup discover --json reports git_share.shared false with the bare-ignore reason for a bare .maestro/ rule and no exceptions', () => {
+  inProject((root, env) => {
+    initProject(root, env);
+    runOk(root, env, ['setup', 'init', '--mode', 'greenfield'], 'setup init');
+    fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.maestro/\n');
+
+    const data = JSON.parse(runOk(root, env, ['setup', 'discover', '--json'], 'setup discover').stdout);
+    assert.strictEqual(
+      data.git_share.shared,
+      false,
+      `a bare .maestro/ rule ignores .maestro/setup/ (git_share: ${JSON.stringify(data.git_share)})`,
+    );
+    assert.match(String(data.git_share.reason), /bare/i, `the reason names the bare rule (got ${data.git_share.reason})`);
+  });
+});
+
+test('setup discover --json still reports the missing exceptions for a .maestro/* rule with no exceptions', () => {
+  inProject((root, env) => {
+    initProject(root, env);
+    runOk(root, env, ['setup', 'init', '--mode', 'greenfield'], 'setup init');
+    fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.maestro/*\n');
+
+    const data = JSON.parse(runOk(root, env, ['setup', 'discover', '--json'], 'setup discover').stdout);
+    assert.strictEqual(
+      data.git_share.shared,
+      false,
+      `a .maestro/* rule hides .maestro/setup/ without exceptions (git_share: ${JSON.stringify(data.git_share)})`,
+    );
+    assert.match(
+      String(data.git_share.reason),
+      /exceptions are missing/i,
+      `the reason names the missing exceptions (got ${data.git_share.reason})`,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // (j) doctrinal and documentation integration
 // ---------------------------------------------------------------------------
 

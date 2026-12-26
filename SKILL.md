@@ -90,8 +90,10 @@ This is not confused with MAESTRO's own operational files. You may create and ed
 plan, session log, QUESTIONS.md drafts, reports, contracts, briefs and notes under
 `.maestro/`; only the product code is banned. Files the CLI owns (`project/state.json`,
 `project/history.jsonl`, `project/decisions.jsonl`, `project/memory.json`,
-`project/phases.json`, `session/current.json`, `archive/`, `audit/`) change only through
-`maestro` commands.
+`project/phases.json`, `project/delegation.json`, `project/audit-ignore`,
+`session/current.json`, `session/active-runs.json`, `setup/manifest.json`,
+`setup/policy.json`, `setup/protection.json`, `archive/`, `audit/`, `host/`, `shelves/`)
+change only through `maestro` commands.
 
 ## The five responsibilities
 
@@ -165,8 +167,11 @@ maestro mission list
 
 `shelve` puts the whole mission aside under `.maestro/shelves/<name>/` and starts a fresh
 one; `resume` brings the shelved mission back exactly as it was and shelves the mission
-that is active at that moment. Never ask the owner to rename or delete `.maestro/`: the
-shelf keeps the state, the plan, the phases, the evidence, the history and the audit.
+that is active at that moment. `.maestro/setup/`, `.maestro/review/` and `.maestro/test/`
+are project-level: they never move with a shelf and stay in place across `shelve` and
+`resume`; only the mission's own state, plan, phases, evidence, history and audit move.
+Never ask the owner to rename or delete `.maestro/`: the shelf keeps the state, the plan,
+the phases, the evidence, the history and the audit.
 
 ## When the plan has to change
 
@@ -211,8 +216,10 @@ Details: [references/memory.md](references/memory.md), [references/hooks.md](ref
 `.maestro/setup/` is the project's Architectural Source of Truth: the eight numbered
 architecture documents, `INDEX.md`, `brownfield-analysis.md` for a Brownfield project,
 `adrs/ADR-NNN-<slug>.md`, and the `cli_only` control files `manifest.json`,
-`policy.json` and `protection.json`. Before planning a mission or delegating a task,
-in every project where this folder exists, discover it first:
+`policy.json` and `protection.json`. The folder is project-level — it stays in place
+across `shelve` and `resume` — and it is the only shareable folder of `.maestro/`: every
+other `.maestro/` folder is private and git-excluded by `maestro init`. Before planning a
+mission or delegating a task, in every project where this folder exists, discover it first:
 `maestro setup discover --task <domain|text>` prints the documents the task needs,
 pending ADRs and blocking constraints; read the documents it names. `/maestro-setup` is
 the bundled companion skill (alongside `/maestro-review` and `/maestro-test`) that
@@ -291,7 +298,8 @@ rule: step 2 of [references/lifecycle.md](references/lifecycle.md).
 When the user asks to fix review findings, step 2 reads the latest
 `.maestro/review/*/FIX-REQUEST.md` (with its `INDEX.md` and `F-NNN.md` files) and folds
 those findings and constraints into the goal and the plan; the folder is input, never
-edited.
+edited. `.maestro/review/` and `.maestro/test/` are project-level like `.maestro/setup/`:
+they stay in place across `shelve` and `resume` and are git-excluded by `maestro init`.
 
 To pause: `maestro state transition suspended --reason "..."`; to resume, transition to the
 state `maestro status` shows after "from". Full step rules, gate predicates and known gaps:

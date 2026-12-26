@@ -791,7 +791,10 @@ test('maestro monitor --json prints one JSON object with the documented schema',
   const { snap, raw } = monitorJson(fx.root);
 
   assert.ok(snap && typeof snap === 'object' && !Array.isArray(snap), 'one JSON object');
-  assert.ok(path.isAbsolute(String(snap.root)), `root is absolute (${snap.root})`);
+  assert.ok(
+    !path.isAbsolute(String(snap.root)) && path.resolve(fx.root, String(snap.root)) === path.resolve(fx.root),
+    `root is relative to the project root (${snap.root})`,
+  );
   assert.strictEqual(typeof snap.state, 'string');
   assert.ok(snap.plan && typeof snap.plan === 'object', 'plan is an object');
   const planPath = String(snap.plan.path).split(path.sep).join('/');
@@ -940,7 +943,10 @@ test('the monitor resolves the project root from a nested directory', () => {
   fs.mkdirSync(nested, { recursive: true });
 
   const { snap } = monitorJson(nested);
-  assert.strictEqual(path.resolve(String(snap.root)), path.resolve(fx.root), 'the root is the project root');
+  assert.ok(
+    !path.isAbsolute(String(snap.root)) && path.resolve(fx.root, String(snap.root)) === path.resolve(fx.root),
+    `the root is relative and denotes the project root (${snap.root})`,
+  );
 });
 
 test('maestro monitor --once prints a plain summary', () => {

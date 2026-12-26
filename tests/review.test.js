@@ -265,7 +265,7 @@ test('verify with a failing command records exit≠0 and blocks accept', () => {
     runOk(root, env, ['task', 'add', '01', 't1', '--contract', contractFile], 'maestro task add t1');
 
     const res = runCli(['review', 'verify', 't1'], { cwd: root, env });
-    assert.strictEqual(res.status, 1, `verify exits 1 on a failing command (stderr: ${res.stderr})`);
+    assert.strictEqual(res.status, 3, `verify exits 3 on a failing command (stderr: ${res.stderr})`);
     assert.ok(res.stderr.length > 0, 'the failure is reported on stderr, never swallowed');
 
     const verifyLog = path.join(root, '.maestro', 'evidence', '01', 't1', 'verify.log');
@@ -439,7 +439,7 @@ test('task recontract replaces a stuck contract within limits and forces a fresh
     fs.writeFileSync(reportAbs, NATIVE_REPORT_TEXT);
     runOk(root, env, ['task', 'returned', 't1', '--report', reportAbs], 'task returned t1');
     runOk(root, env, ['review', 'diff', 't1'], 'review diff');
-    assert.strictEqual(runCli(['review', 'verify', 't1'], { cwd: root, env }).status, 1, 'the stuck check fails');
+    assert.strictEqual(runCli(['review', 'verify', 't1'], { cwd: root, env }).status, 3, 'the stuck check fails');
     const reportFile = path.join(root, 'review-t1.md');
     fs.writeFileSync(reportFile, REVIEW_REPORT_TEXT);
     runOk(root, env, ['review', 'independent', 't1', '--reviewer', 'reviewer-z', '--report', reportFile], 'review independent');
