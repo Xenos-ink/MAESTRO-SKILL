@@ -7,12 +7,12 @@
 // Fixture schema pinned by this suite:
 //   .maestro/setup/manifest.json
 //     { status: 'draft'|'active', version: '1.0.0', mode: 'greenfield'|'brownfield',
-//       docs: [...8 entries], adrs: [{ id, title, status, domain, file }],
+//       docs: [...9 entries], adrs: [{ id, title, status, domain, file }],
 //       constraints: [{ id, rule, blocking, scope?: string[], domains?: string[] }] }
 //   .maestro/setup/policy.json      { policy: 'advisory'|'strict' }
 //   .maestro/setup/protection.json  { enabled: true|false }
 //   .maestro/setup/INDEX.md
-//   .maestro/setup/01-system-architecture.md .. 08-architectural-constraints.md
+//   .maestro/setup/01-system-architecture.md .. 09-release-management.md
 //   .maestro/setup/brownfield-analysis.md (brownfield only)
 //   .maestro/setup/adrs/ADR-NNN-<slug>.md
 //
@@ -116,7 +116,7 @@ function initSetup(cwd, env, mode = 'greenfield', extra = []) {
 }
 
 function numberedDocs(dir) {
-  return fs.readdirSync(dir).filter((name) => /^0[1-8]-.+\.md$/.test(name)).sort();
+  return fs.readdirSync(dir).filter((name) => /^0[1-9]-.+\.md$/.test(name)).sort();
 }
 
 const DOC_TOPICS = {
@@ -128,6 +128,7 @@ const DOC_TOPICS = {
   '06': ['Component Communication', 'Integration Contracts', 'Error Handling Strategy'],
   '07': ['Coding Standards', 'Security Guidelines', 'Testing Strategy'],
   '08': ['Architectural Constraints', 'Architecture Decision Records (ADRs)'],
+  '09': ['Release Management', 'Documentation Strategy', 'Deployment Strategy'],
 };
 
 const TOPIC_TEXT = {
@@ -163,6 +164,12 @@ const TOPIC_TEXT = {
     'Dependencies only point inward toward the domain layer. Direct SQL from transport or domain code is forbidden. Schema changes and new runtime dependencies require an approved ADR.',
   'Architecture Decision Records (ADRs)':
     'Significant decisions are recorded in adrs/ADR-NNN-<slug>.md with status proposed or accepted. Proposed decisions remain pending until approved by the owner, and an accepted ADR supersedes conflicting earlier decisions.',
+  'Release Management':
+    'Releases use semantic versioning, are tagged in Git and recorded in CHANGELOG.md. A release is cut from a green main branch with a dated changelog entry.',
+  'Documentation Strategy':
+    'README.md covers setup, run and test commands. User-facing changes update the documentation in the same task, and release notes link to the changelog entry.',
+  'Deployment Strategy':
+    'Development, staging and production deployments are scripted from a clean checkout using environment variables for configuration, with rollback to the previous release tag on failed health checks.',
 };
 
 const MERMAID_LINES = [
@@ -217,7 +224,7 @@ function brownfieldBody({ includeDeviations = true, includeEvidence = true } = {
 function writeValidDocs(cwd, { brownfield = false, perDoc } = {}) {
   const dir = setupDir(cwd);
   const docs = numberedDocs(dir);
-  assert.strictEqual(docs.length, 8, `expected 8 numbered setup docs, found: ${docs.join(', ') || '(none)'}`);
+  assert.strictEqual(docs.length, 9, `expected 9 numbered setup docs, found: ${docs.join(', ') || '(none)'}`);
   for (const name of docs) {
     const opts = perDoc ? perDoc(name) || {} : {};
     fs.writeFileSync(path.join(dir, name), renderDoc(name, opts));
@@ -313,7 +320,7 @@ test('maestro --help and maestro help exit 0, match, and list all core commands 
 // init
 // ---------------------------------------------------------------------------
 
-test('setup init --mode greenfield scaffolds manifest, policy, protection, INDEX and 8 numbered docs', () => {
+test('setup init --mode greenfield scaffolds manifest, policy, protection, INDEX and 9 numbered docs', () => {
   inProject((cwd, env) => {
     initSetup(cwd, env);
     const dir = setupDir(cwd);
@@ -324,7 +331,7 @@ test('setup init --mode greenfield scaffolds manifest, policy, protection, INDEX
     assert.strictEqual(manifest.version, '1.0.0');
     assert.strictEqual(manifest.mode, 'greenfield');
     assert.ok(Array.isArray(manifest.docs), 'manifest.docs is an array');
-    assert.strictEqual(manifest.docs.length, 8, 'manifest.docs lists 8 documents');
+    assert.strictEqual(manifest.docs.length, 9, 'manifest.docs lists 9 documents');
     assert.ok(Array.isArray(manifest.adrs), 'manifest.adrs is an array');
     assert.ok(Array.isArray(manifest.constraints), 'manifest.constraints is an array');
 
@@ -333,9 +340,10 @@ test('setup init --mode greenfield scaffolds manifest, policy, protection, INDEX
     assert.ok(fs.existsSync(path.join(dir, 'INDEX.md')), 'INDEX.md exists');
 
     const docs = numberedDocs(dir);
-    assert.strictEqual(docs.length, 8, `8 numbered docs expected, found: ${docs.join(', ')}`);
+    assert.strictEqual(docs.length, 9, `9 numbered docs expected, found: ${docs.join(', ')}`);
     assert.ok(docs.includes('01-system-architecture.md'), '01-system-architecture.md exists');
     assert.ok(docs.includes('08-architectural-constraints.md'), '08-architectural-constraints.md exists');
+    assert.ok(docs.includes('09-release-management.md'), '09-release-management.md exists');
     assert.ok(fs.statSync(path.join(dir, 'adrs')).isDirectory(), 'adrs/ directory exists');
     assert.ok(!fs.existsSync(path.join(dir, 'brownfield-analysis.md')), 'greenfield init does not create brownfield-analysis.md');
   });
@@ -348,7 +356,7 @@ test('setup init --mode brownfield creates brownfield-analysis.md and sets manif
     assert.strictEqual(manifest.mode, 'brownfield');
     assert.strictEqual(manifest.status, 'draft');
     assert.ok(fs.existsSync(path.join(setupDir(cwd), 'brownfield-analysis.md')), 'brownfield-analysis.md exists');
-    assert.strictEqual(numberedDocs(setupDir(cwd)).length, 8);
+    assert.strictEqual(numberedDocs(setupDir(cwd)).length, 9);
   });
 });
 
@@ -490,7 +498,7 @@ test('setup check refuses a missing numbered document (SETUP_INVALID)', () => {
   });
 });
 
-test('setup check refuses a doc set that does not cover all 16 architectural topics (SETUP_INVALID)', () => {
+test('setup check refuses a doc set that does not cover all 19 architectural topics (SETUP_INVALID)', () => {
   inProject((cwd, env) => {
     initSetup(cwd, env);
     writeValidDocs(cwd, {
@@ -674,7 +682,7 @@ test('setup discover --json always exits 0 on an unconfigured project and writes
   });
 });
 
-test('setup discover --json reports the configured setup and all 8 required docs', () => {
+test('setup discover --json reports the configured setup and all 9 required docs', () => {
   inProject((cwd, env) => {
     initSetup(cwd, env);
     const res = setupCmd(cwd, env, ['discover', '--json']);
@@ -691,7 +699,7 @@ test('setup discover --json reports the configured setup and all 8 required docs
     assert.strictEqual(policyValue(data.policy), 'advisory');
     assert.ok(data.protection, 'protection reports the default on state');
     assert.ok(Array.isArray(data.required_docs), 'required_docs is an array');
-    assert.strictEqual(data.required_docs.length, 8, 'all 8 docs are required without --task');
+    assert.strictEqual(data.required_docs.length, 9, 'all 9 docs are required without --task');
     assert.ok(Array.isArray(data.pending_adrs));
     assert.strictEqual(data.pending_adrs.length, 0);
     assert.ok(Array.isArray(data.blocking_constraints));
@@ -699,7 +707,7 @@ test('setup discover --json reports the configured setup and all 8 required docs
   });
 });
 
-test('setup discover --task testing returns a non-empty testing subset rather than all 8 docs', () => {
+test('setup discover --task testing returns a non-empty testing subset rather than all 9 docs', () => {
   inProject((cwd, env) => {
     initSetup(cwd, env);
     const all = jsonOf(setupCmd(cwd, env, ['discover', '--json']), 'discover');
@@ -710,7 +718,7 @@ test('setup discover --task testing returns a non-empty testing subset rather th
     assert.ok(filtered.required_docs.length > 0, 'testing requires at least one doc');
     assert.ok(
       filtered.required_docs.length < all.required_docs.length,
-      `testing subset must be smaller than all 8 docs (got ${filtered.required_docs.length})`,
+      `testing subset must be smaller than all 9 docs (got ${filtered.required_docs.length})`,
     );
     assert.match(
       JSON.stringify(filtered.required_docs),
@@ -719,7 +727,7 @@ test('setup discover --task testing returns a non-empty testing subset rather th
     );
 
     const allTask = jsonOf(setupCmd(cwd, env, ['discover', '--task', 'all', '--json']), 'discover --task all');
-    assert.strictEqual(allTask.required_docs.length, 8, '--task all requires all 8 docs');
+    assert.strictEqual(allTask.required_docs.length, 9, '--task all requires all 9 docs');
   });
 });
 

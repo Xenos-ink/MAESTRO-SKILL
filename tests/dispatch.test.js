@@ -402,7 +402,7 @@ function walkToExecutingNoPhaseInProgress(root, env, { t1Contract, t2Contract })
 // non-terminal state may go to suspended). The gate under test is unchanged —
 // the plan gate refuses any mission that is not executing with an approved
 // plan before the relay is spawned — and the name keeps the original intent.
-test('heavy delegate in state planning exits 3 PLAN_NOT_APPROVED and no run dir is created', () => {
+test('heavy delegate in state suspended exits 3 PLAN_NOT_APPROVED and no run dir is created', () => {
   const ctx = context({ relayFor: { kimi: 'argv-echo' } });
   completeWizard(ctx, 'kimi');
   walkToExecuting(ctx.root, ctx.env);

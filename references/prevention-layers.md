@@ -208,12 +208,21 @@ pre_tool_use hook.
   `[Environment]::SetEnvironmentVariable(...)`, and wrappers (`bash -c`, `cmd /c`,
   `Start-Process`). What remains is a script file or an interpreter the agent runs, whose
   contents the scan cannot see, and `sudo` on Linux and macOS (`env_reset` drops the
-  markers): the honest limits below. The chat grant's conversation binding
-  (`.maestro/session/current.json` `session_id`) is enforced by the hooks, which see the
-  host's payload id (SessionStart resets it; UserPromptSubmit binds it; the guard compares
-  it); `maestro session` and `maestro delegate` run as CLI processes without that id and
-  read the open record, so a concurrent conversation's grant is visible to them until a
-  SessionStart replaces the record.
+  markers): the honest limits below. The chat grant's conversation binding is enforced
+  for hooks from the host payload `session_id` (SessionStart resets it; UserPromptSubmit
+  binds it; the guard compares it) and for the CLI from a PreToolUse attestation: the
+  grant (`session/grants.json`, chained `DELEGATION_GRANTED`) applies only to the proven
+  session that received it, a proven other session is `GRANT_OTHER_SESSION` and a missing
+  or unproven one is `GRANT_SESSION_UNVERIFIED`. Attestation layer (D-003): for an
+  allowed maestro shell command (`delegate`, `session`, `status` or bare `maestro`) with
+  a non-empty payload `session_id`, the hook mints one JSON file under
+  `.maestro/session/attestations/` (`session_id`, `subcommand`, `binding`, `cwd`,
+  `expires_at` at most 30 seconds ahead); `binding` is the sha256 of the contract file
+  for `delegate` and the sha256 of the JSON argument list otherwise. The CLI claims one
+  matching attestation atomically, so it is single-use; expired, claimed, wrong-command,
+  wrong-binding or ambiguous attestations are ignored. The directory is CLI-only
+  (`CLI_ONLY_DIRS` in `hooks/core/guard-paths.js`; `CLI_ONLY_FILE` for every actor),
+  and the owner's persistent `project/delegation.json` setting applies to every session.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
@@ -348,6 +357,20 @@ desync makes the raw pass keep an XML tag and read it as a redirect: a command w
 `git commit --author="A <a@b>" -m x # note`), and a single-quoted PowerShell here-string
 holding both a `<tag>` and an apostrophe (`@'⏎<div> it's⏎'@`). Drop the comment or write
 the command another way.
+
+The session attestation is a short-lived file, not a capability. It is bound to the
+subcommand, the argument list (or the contract file's bytes for `delegate`), the
+canonical cwd and the payload `session_id`, expires after at most 30 seconds, is claimed
+atomically once, and an ambiguous or non-matching claim fails closed
+(`GRANT_SESSION_UNVERIFIED`). The guard denies visible writes into
+`.maestro/session/attestations/` (`CLI_ONLY_FILE`), but a process the agent starts can
+still write a forged attestation file for a session id it knows, or compute the binding,
+because the directory has no OS permission boundary; an interpreter can likewise edit
+`.maestro/session/grants.json` (the chained `DELEGATION_GRANTED` event still decides
+whether a grant counts, and recomputing the chain remains possible as in
+[integrity-limits.md](integrity-limits.md)). On hosts whose hook payload carries no
+verified session id, every chat grant stays unproven there and only the owner's
+persistent terminal setting applies.
 
 The project root is chosen from the session directory by a file test, not by proof. A
 process that can write product files (a subagent while the phase is in progress, or an

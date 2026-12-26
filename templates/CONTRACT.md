@@ -1,10 +1,10 @@
 # CONTRACT — the 9 fields
 
 <!-- A delegation contract is a JSON file with exactly the nine keys below,
-plus the optional metadata key "implementer". Tier, mode and implementer are
-dispatch metadata, not contract fields. Check it with
-`maestro contract check <file> --tier light|specialized|heavy`; register it
-with `maestro task add <NN> <task-id> --contract <file>`. Any violation is
+plus the optional metadata keys "implementer" and "domain". Tier, mode,
+implementer and domain are dispatch metadata, not contract fields. Check it
+with `maestro contract check <file> --tier light|specialized|heavy`; register
+it with `maestro task add <NN> <task-id> --contract <file>`. Any violation is
 refused with CONTRACT_INVALID naming the field. -->
 
 | # | Key | Type | Rule |
@@ -18,6 +18,7 @@ refused with CONTRACT_INVALID naming the field. -->
 | 7 | `verification` | array | runnable commands; `maestro review verify` runs them itself |
 | 8 | `expected_output` | string | what the subagent returns and the evidence path it writes |
 | 9 | `completion_criteria` | array | must contain a runnable command |
+| meta | `domain` | string or array | optional; the contract's domain tag(s), e.g. `"database"` or `["database", "backend"]` |
 
 ```json
 {
@@ -30,6 +31,7 @@ refused with CONTRACT_INVALID naming the field. -->
   "verification": ["node --test <tests/path.test.js>"],
   "expected_output": "Full report in .maestro/evidence/<NN>/<task>/report.md; summary of at most 20 lines in .maestro/evidence/<NN>/<task>/summary.md.",
   "completion_criteria": ["node --test <tests/path.test.js> exits 0"],
-  "implementer": "<cli key or subagent name>"
+  "implementer": "<cli key or subagent name>",
+  "domain": "<optional domain tag, e.g. database>"
 }
 ```

@@ -9,7 +9,7 @@ PHASE-NN.md. Source: `lib/core/state.js`, `lib/core/gates-*.js`, `lib/core/phase
 
 | From | Allowed to | Gate |
 |---|---|---|
-| initialized | goal_defined | `.maestro/project/GOAL.md` exists and is non-empty |
+| initialized | goal_defined | `.maestro/project/GOAL.md` exists and is non-empty and passes `maestro goal check` (goal.check) |
 | goal_defined | analyzing | none |
 | analyzing | planning | none |
 | planning | questions_open | PLAN.md exists and is non-empty; QUESTIONS.md exists and passes `maestro questions check` |
@@ -17,9 +17,9 @@ PHASE-NN.md. Source: `lib/core/state.js`, `lib/core/gates-*.js`, `lib/core/phase
 | discussing | questions_open, plan_approved | plan_approved only through `maestro plan approve --by owner --note "..."`, with zero open questions (`QUESTIONS_OPEN`) |
 | plan_approved | plan_frozen, planning | plan_frozen only through `maestro plan freeze` |
 | plan_frozen | executing, planning | executing: PLAN.md and every PHASE-NN.md still match the freeze hashes (`PLAN_CHANGED_AFTER_FREEZE`); a registered PHASE-NN.md lists at least one acceptance test (`NO_PHASES`). planning: only through `maestro plan revise` |
-| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`). planning: only through `maestro plan revise` |
-| final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
-| reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`); performed by `maestro archive --reason final` |
+| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`) and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit). planning: only through `maestro plan revise` |
+| final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`), and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
+| reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`), and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit); performed by `maestro archive --reason final` |
 | archived | (none, terminal) | |
 | any non-terminal | suspended | a reason |
 | suspended | the recorded previous state only | `state.json` `previous_state` must equal the `from` of the history transition into suspended, else `TAMPER_DETECTED` |

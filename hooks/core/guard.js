@@ -67,7 +67,7 @@ const os = require('node:os');
 const { readActiveRuns, canonical, projectRelative } = require('../../lib/core/audit.js');
 const { classify, pathForms, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell, ownerModeMaestro, ownerModeInvocation } = require('./guard-shell.js');
-const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
+const { delegationEnabled, effective, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 const { GLOBAL_FLAGS } = require('../../lib/cli/args.js');
 
@@ -399,6 +399,10 @@ function evaluate(payload, root, env = process.env, opts = {}) {
 // accepts first) of an owner-only subcommand. The global `--cli` sets the
 // owner's default implementer, so it is owner-only too; `delegate --cli` is
 // task-local and stays out of this pattern.
+//
+// The other owner-only actions are enforced elsewhere: `-d` and `delegation native`
+// by ownerModeMaestro, and `hooks remove|restore|install --advisory` by
+// HOOK_SELF_REMOVE, not by OWNER_ONLY.
 const GLOBAL_FLAG_GROUP = GLOBAL_FLAGS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const OWNER_ONLY = new RegExp(
   `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
@@ -540,9 +544,13 @@ function judge(payload, root, env, actor, opts = {}) {
     );
   }
   if (engineRun && actor.kind !== 'executor' && !cliMode) {
+    // D-002: name why a valid chat grant does not apply to this caller.
+    const mode = effective(root, payload.session_id);
+    const why =
+      mode.ignored === 'GRANT_OTHER_SESSION' || mode.ignored === 'GRANT_SESSION_UNVERIFIED' ? ` (${mode.ignored})` : '';
     return deny(
       'CLI_DELEGATION_DISABLED',
-      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on: \`/maestro -d\` in the chat (the prompt hook records the grant) or \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.`,
+      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on: \`/maestro -d\` in the chat (the prompt hook records the grant) or \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.${why}`,
       [],
     );
   }

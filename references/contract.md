@@ -1,7 +1,7 @@
 # The delegation contract
 
 Every delegation has a contract. It is a JSON file with exactly nine keys plus the optional
-metadata key `implementer`. Template: `templates/CONTRACT.md`. Validator:
+metadata keys `implementer` and `domain`. Template: `templates/CONTRACT.md`. Validator:
 `lib/core/contract.js`. Any violation is refused with `CONTRACT_INVALID` naming the field.
 
 ## The nine fields
@@ -18,9 +18,10 @@ metadata key `implementer`. Template: `templates/CONTRACT.md`. Validator:
 | 8 | `expected_output` | string | the required artifacts and their format: full report in `report.md`, at most 20-line `summary.md`, both in `.maestro/evidence/<NN>/<task>/` |
 | 9 | `completion_criteria` | array of strings | must contain a runnable command (for example `npm test exits 0`) |
 | meta | `implementer` | string | the executor's id (CLI key or subagent name); required in practice, because `maestro review independent` refuses a reviewer equal to it |
+| meta | `domain` | string or array of strings | optional; the contract's domain tag(s), e.g. `"database"` or `["database", "backend"]`; under strict setup policy a blocking constraint bound to one of these domains refuses the delegation |
 
-Tier, mode and implementer are dispatch metadata, not contract fields: the tier and mode
-are passed to `maestro delegate`; any other extra key is refused.
+Tier, mode, implementer and domain are dispatch metadata, not contract fields: the tier and
+mode are passed to `maestro delegate`; any other extra key is refused.
 
 "Runnable" is a heuristic: the item contains a backticked command, or its first word is a
 known runner (`node`, `npm`, `npx`, `git`, `python`, `pytest`, `go`, `cargo`, `make`,
@@ -59,7 +60,8 @@ Format share `expected_output`.
   "verification": ["node --test tests/http/retry.test.js", "npm test"],
   "expected_output": "Full report in .maestro/evidence/01/t1/report.md; summary of at most 20 lines in .maestro/evidence/01/t1/summary.md.",
   "completion_criteria": ["node --test tests/http/retry.test.js exits 0", "npm test exits 0"],
-  "implementer": "codex"
+  "implementer": "codex",
+  "domain": "backend"
 }
 ```
 
@@ -76,7 +78,7 @@ Get the contract right before `maestro task add`: `maestro phase close` needs ev
 of the phase accepted, and the CLI has no command to drop a task. If a registered contract
 turns out to be wrong, the owner runs `maestro task recontract <task-id> --contract <file>
 --by owner --note "<owner words>"` (task open, returned, reviewed or rework; same `task_id`
-and `implementer`, scope never widened, valid and shell-portable). The old contract is kept
+and `implementer`; the scope may only shrink, except that it may add paths already flagged `out_of_scope` for that task; valid and shell-portable). The old contract is kept
 as `contract.rev-<n>.json` in the task's evidence dir and every review record is cleared, so
 diff, verify and the independent review run again before `task accept`.
 

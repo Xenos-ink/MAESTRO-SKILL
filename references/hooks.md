@@ -67,10 +67,10 @@ Limits per host:
 
 | Normalized event | Behaviour |
 |---|---|
-| session_start | after a compaction (source compact, or a newer archive on kimi-code, antigravity and Codex without a source): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. |
-| user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the session record for the payload's `session_id` and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the record is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt from a conversation other than the open record is ignored with a context line. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
+| session_start | after a compaction (source compact, or a newer archive on kimi-code, antigravity and Codex without a source): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over; a fresh conversation that reuses a `session_id` also clears that session's grant), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. A chat grant for another session is named `GRANT_OTHER_SESSION` and a missing session id `GRANT_SESSION_UNVERIFIED`. |
+| user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the per-session grant file `.maestro/session/grants.json` and mirrors it in the session record for the payload's `session_id`, and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the grant is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt without a session id where a valid grant exists is told `GRANT_SESSION_UNVERIFIED`, and a session that is not the grant's is told `GRANT_OTHER_SESSION`. Grants are stored per session, so concurrent conversations hold their own. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
 | pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
-| pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)) |
+| pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)). An allowed shell command that runs a maestro command with a non-empty payload `session_id` also mints one command-bound attestation the CLI claims to prove the calling session (see Session identity and attestations below). |
 | post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok}` in `.maestro/audit/changes.jsonl` |
 | stop | rolling checkpoint (the same 9-item archive, kind checkpoint); respects `stop_hook_active`; never asks to continue |
 | session_end | close the session record, final checkpoint |
@@ -78,6 +78,50 @@ Limits per host:
 Errors fail open (exit 0, nothing printed), except pre_tool_use on a write or shell tool,
 which fails closed (`GUARD_ERROR`, denied and logged). Kill switch for the owner:
 `MAESTRO_HOOK_DISABLE=1`, logged to `.maestro/audit/guard.log`.
+
+## Session identity and attestations
+
+Delegation decisions for a caller's session (D-002, D-003):
+
+- The owner's terminal setting `.maestro/project/delegation.json`, backed by its
+  chained `DELEGATION_ENABLED` event, applies to every session, including other and
+  unproven ones.
+- A chat grant (`set_by: "owner-chat"`, chained `DELEGATION_GRANTED`) is stored per
+  session in `.maestro/session/grants.json` (mirrored in `session/current.json`) so
+  concurrent conversations keep their own grants. It applies only when the caller's
+  session is proven equal to the grant's `session_id`: a proven other session is
+  native with `GRANT_OTHER_SESSION`, a missing or unproven session is native with
+  `GRANT_SESSION_UNVERIFIED`.
+- The session id is read only from the host payload (`payload.session_id`;
+  antigravity's `conversationId` is normalized to it). No host environment variable
+  is assumed to carry the session identity, so a shell child of the host is not
+  trusted on its own.
+- PreToolUse mints the attestation: when the guard allows a shell command whose tool
+  input runs a maestro command (`delegate`, `session`, `status` or bare `maestro`)
+  and the payload carries a non-empty `session_id`, the hook writes one JSON file
+  under `.maestro/session/attestations/`: `{session_id, subcommand, binding, cwd,
+  expires_at}`. `binding` is the sha256 of the contract file's bytes for `delegate`
+  and the sha256 of the JSON argument list otherwise; `cwd` is the canonical working
+  directory; `expires_at` is an ISO time at most 30 seconds ahead. A call with no
+  `session_id`, an empty one, a denied command or a non-maestro command mints
+  nothing.
+- The CLI (`delegate`, `session`, `status`, bare `maestro`) claims one matching
+  unexpired attestation atomically. It is single-use: a replay, expiry, wrong
+  subcommand, wrong binding, wrong cwd or several unclaimed matches from different
+  session ids yields no session (`GRANT_SESSION_UNVERIFIED`).
+- Protection: `.maestro/session/attestations` is a CLI-only directory
+  (`hooks/core/guard-paths.js` `CLI_ONLY_DIRS`), and `session/grants.json` and
+  `project/delegation.json` are CLI-only files; an agent write or shell write into
+  them is denied `CLI_ONLY_FILE`.
+
+Per-host session id evidence:
+
+| Host | Session id source | Status |
+|---|---|---|
+| claude-code | `session_id` in the hook payload | the host always sends it (live-verified) |
+| antigravity | `conversationId` in the payload, normalized to `session_id` | contract-tested; PreInvocation documents no prompt field, so the chat grant is normally inert there |
+| opencode | `session_id` forwarded by the generated plugin from `input.sessionID` | experimental; payload mapping assumed, contract-tested only |
+| codex, kimi-code, zcode | no verified `session_id` field in the hook payloads | unproven (`GRANT_SESSION_UNVERIFIED`); the owner's terminal setting and its persistent `project/delegation.json` remain the reliable switch (kimi-code also does not load project hooks) |
 
 The owner's hook list, and where each item lives:
 

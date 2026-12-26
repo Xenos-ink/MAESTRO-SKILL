@@ -2,7 +2,7 @@
 
 Greenfield Setup runs when the project is empty or being created. You have the user's
 idea and requirements, and no code yet. You design the complete engineering blueprint
-and write it into the eight numbered documents of `.maestro/setup/` so that any agent
+and write it into the nine numbered documents of `.maestro/setup/` so that any agent
 or developer can build the project without guessing a decision or inventing an
 architecture.
 
@@ -25,10 +25,10 @@ before designing; an invented requirement is a defect of its own.
 
 Run `maestro setup init --mode greenfield`. It writes `manifest.json` with
 `status: "draft"`, `policy.json` with `advisory`, `protection.json` with
-`enabled: true`, `INDEX.md`, the eight numbered documents and `adrs/`. Fill those
+`enabled: true`, `INDEX.md`, the nine numbered documents and `adrs/`. Fill those
 documents; do not create a different layout.
 
-## The eight domains
+## The nine domains
 
 Design every domain below, in this order, and write its result in its own document.
 Each document ends with no placeholder: a `TODO`, `TBD` or `{{...}}` fails
@@ -115,9 +115,20 @@ A developer must be able to place a new file correctly from this document alone.
   (`{ "id", "rule", "blocking", "scope"?, "domains"? }`); document each constraint in
   `08-architectural-constraints.md` and never edit the manifest by hand.
 
+### 9. Release Management → `09-release-management.md`
+
+- Define **Release Management**: versioning, release cadence, the changelog and how a
+  release is cut and tagged.
+- Define **Documentation Strategy**: which documents exist, what each one covers and
+  when they are updated.
+- Define **Deployment Strategy**: the environments, the deployment steps, configuration
+  per environment and the rollback path.
+- Define the release test gates: the checks a release must pass before it is cut. They
+  cross-reference the **Testing Strategy** in `07-engineering-standards.md`.
+
 ## Write and validate
 
-1. Fill `INDEX.md` with the map of the eight documents and the topics each covers.
+1. Fill `INDEX.md` with the map of the nine documents and the topics each covers.
 2. Fill every document so it is detailed enough to build from, with the required
    topic headings kept and the diagrams included.
 3. Run `maestro setup check`. Fix the documents it refuses. Exit 3 names

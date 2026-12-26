@@ -91,14 +91,16 @@ Deviations with evidence and a To-Be proposal.
 **Never make code changes or restructure the project during analysis.** No fix, no
 refactor, no rename, no file move. A needed change is a To-Be item or an ADR.
 
-## Fill the eight numbered documents
+## Fill the nine numbered documents
 
-Write the eight numbered documents from the As-Is facts, with the To-Be decisions in
+Write the nine numbered documents from the As-Is facts, with the To-Be decisions in
 the documents they govern — `01-system-architecture.md` gets the As-Is and To-Be
 component view and the Mermaid diagrams, `05-layer-architecture.md` the Layer
 Responsibilities and Dependency Rules, `08-architectural-constraints.md` the
-constraints and the ADR links. Keep the required topic headings of each document and
-leave no placeholder.
+constraints and the ADR links, and `09-release-management.md` the Release Management,
+Documentation Strategy and Deployment Strategy with the release test gates
+cross-referenced to the Testing Strategy in `07-engineering-standards.md`. Keep the
+required topic headings of each document and leave no placeholder.
 
 Add a Mermaid diagram to the architecture document (the observed component dependency
 direction and the request flow) and to `brownfield-analysis.md` where it helps. A
@@ -110,7 +112,9 @@ check passes.
 1. Run `maestro setup init --mode brownfield`. It creates `.maestro/setup/` including
    `brownfield-analysis.md` and `adrs/`.
 2. Fill `brownfield-analysis.md` with the three sections and their evidence; fill
-   `INDEX.md` and the eight documents.
+   `INDEX.md` and the nine documents (including `09-release-management.md` for the
+   release management, documentation strategy and deployment strategy the project
+   currently follows).
 3. Document the constraints that a task can block on in
    `08-architectural-constraints.md`. `manifest.json` is `cli_only` and currently has no
    dedicated `maestro setup` subcommand to add entries to its `constraints` array

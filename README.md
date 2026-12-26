@@ -47,7 +47,7 @@ status, the next allowed states and the default CLI.
 
 ```mermaid
 flowchart TD
-  s0["initialized"] -->|"GOAL.md not empty"| s1["goal_defined"]
+  s0["initialized"] -->|"GOAL.md not empty + maestro goal check"| s1["goal_defined"]
   s1 --> s2["analyzing"]
   s2 --> s3["planning"]
   s3 -->|"PLAN.md + valid QUESTIONS.md"| s4["questions_open"]
@@ -442,9 +442,11 @@ expected result ("works", "ok", "passes").
 
 For architectural setup, type `/maestro-setup`: it builds the project's Architectural
 Source of Truth in `.maestro/setup/` — a Greenfield blueprint or a Brownfield analysis,
-the eight numbered architecture documents (system architecture, technology stack,
+the nine numbered architecture documents (system architecture, technology stack,
 design patterns, project structure, layer architecture, communication and contracts,
-engineering standards, architectural constraints) and ADRs — and checks compliance.
+engineering standards, architectural constraints and `09-release-management.md` with
+release management, documentation strategy and deployment strategy) and ADRs — and
+checks compliance.
 The folder is the one shareable part of `.maestro/`: `maestro setup init` rewrites the
 Git exclude rules so `.maestro/setup/` is committed while the rest of `.maestro/` stays
 private. `maestro setup` is the CLI over it: `maestro setup init --mode greenfield`
@@ -464,11 +466,20 @@ protection off` from your own terminal.
 `-d` is yours to give, and it comes in two forms:
 
 - From your own terminal, `maestro -d` turns CLI delegation on for the project: it writes
-  `.maestro/project/delegation.json` and stays on for every later conversation, until you
-  run `maestro delegation native` in the same terminal.
+  `.maestro/project/delegation.json` and stays on for every later conversation and every
+  session (other and unproven ones included), until you run `maestro delegation native`
+  in the same terminal.
 - In the agent session, `/maestro -d` grants CLI delegation for that conversation only
   (`delegation: "cli"`, `set_by: "owner-chat"`, bound to its `session_id`). A new
   conversation starts as `native`; a compaction keeps the grant.
+
+Conversation grants are stored per session (`.maestro/session/grants.json`), so parallel
+sessions keep their own: a grant applies only to the session that received it, and
+another proven session sees `native` with `GRANT_OTHER_SESSION`; a session the host cannot
+identify sees `native` with `GRANT_SESSION_UNVERIFIED`. The CLI proves the calling session
+with a short-lived, single-use PreToolUse attestation under
+`.maestro/session/attestations/` (CLI-only). Your terminal setting applies to every
+session.
 
 The agent never turns `-d` on or off: while CLI delegation is off, its own `maestro -d`
 is refused `OWNER_TERMINAL_REQUIRED` (and `OWNER_ESCAPE` on the hosts whose session markers

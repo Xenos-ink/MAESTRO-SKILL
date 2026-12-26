@@ -46,7 +46,11 @@ bare `maestro` never resets the owner's setting. Never treat a saved preference
 you think a CLI would help, ask the owner.
 
 **Where the mode lives.** A chat grant belongs to the conversation that gave it; the
-owner's terminal setting belongs to the project. `maestro -d` from the owner's terminal
+owner's terminal setting belongs to the project. Grants are stored per session in
+`.maestro/session/grants.json` and apply only to the proven same session: a proven other
+session is `GRANT_OTHER_SESSION` and a missing or unproven one `GRANT_SESSION_UNVERIFIED`.
+The CLI proves its session with a PreToolUse attestation under
+`.maestro/session/attestations/` (CLI-only, single-use, at most 30 s). `maestro -d` from the owner's terminal
 writes `.maestro/project/delegation.json` (`set_by: "owner-terminal"`) and survives new
 conversations until the owner runs `maestro delegation native` there. `/maestro -d`
 (also `/maestro -h -d`) in the chat writes `delegation: "cli"`, `set_by: "owner-chat"`,
@@ -90,8 +94,8 @@ This is not confused with MAESTRO's own operational files. You may create and ed
 plan, session log, QUESTIONS.md drafts, reports, contracts, briefs and notes under
 `.maestro/`; only the product code is banned. Files the CLI owns (`project/state.json`,
 `project/history.jsonl`, `project/decisions.jsonl`, `project/memory.json`,
-`project/phases.json`, `session/current.json`, `archive/`, `audit/`) change only through
-`maestro` commands.
+`project/phases.json`, `session/current.json`, `session/grants.json`, `session/attestations/`, `setup/manifest.json`, `setup/policy.json`,
+`setup/protection.json`, `archive/`, `audit/`) change only through `maestro` commands.
 
 ## The five responsibilities
 
@@ -152,7 +156,7 @@ it exits 1 and creates no file. Details: [references/cli.md](references/cli.md).
 
 **You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute`, `maestro audit final` (with the reviewer's report), `maestro setup adr approve` and `maestro setup policy advisory` or `maestro setup policy strict`. The ones that take `--note` carry the owner's own words in it, never yours.
 
-**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro setup protection on`, `maestro setup protection off`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
+**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro setup protection on`, `maestro setup protection off`, `maestro --cli <engine>` (to change the global default CLI), `maestro link`, `maestro unlink`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`).
 
 **When the owner switches work.** The owner sometimes stops a mission in the middle to do
 something else in the same project folder. Tell them the exact command to run themselves:
@@ -415,7 +419,7 @@ by another executor is evidence. Failed: `maestro task rework` and delegate the 
 If the contract itself is wrong (a verification command that can never pass, while the
 work is right), do not suspend MAESTRO: ask the owner, and on their decision run
 `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<owner words>"`
-(same task id, implementer and scope or less), then review diff, verify and independent
+(same `task_id` and `implementer`; the scope may only shrink, or add paths already flagged `out_of_scope` for that task), then review diff, verify and independent
 again. On Windows write verification commands with double quotes: maestro runs them with
 cmd.exe, and `task add` refuses single-quoted arguments.
 Passed: `maestro task accept` (the task must have come back from `maestro delegate`, else

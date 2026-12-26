@@ -23,8 +23,8 @@
 //                the hand-off to `/maestro`.
 //   References   skills/maestro-setup/references/greenfield-guide.md,
 //                brownfield-guide.md, compliance-protocol.md.
-//   Templates    skills/maestro-setup/templates/manifest.json, INDEX.md, the 8
-//                numbered architecture docs (covering all 16 architectural
+//   Templates    skills/maestro-setup/templates/manifest.json, INDEX.md, the 9
+//                numbered architecture docs (covering all 19 architectural
 //                topics and Mermaid diagrams), brownfield-analysis.md and
 //                ADR.md. A temp project populated from these templates (with
 //                placeholder markers replaced by concrete content) passes
@@ -59,6 +59,7 @@ const NUMBERED_DOCS = [
   '06-communication-and-contracts.md',
   '07-engineering-standards.md',
   '08-architectural-constraints.md',
+  '09-release-management.md',
 ];
 
 const DOC_TOPICS = {
@@ -70,6 +71,7 @@ const DOC_TOPICS = {
   '06': ['Component Communication', 'Integration Contracts', 'Error Handling Strategy'],
   '07': ['Coding Standards', 'Security Guidelines', 'Testing Strategy'],
   '08': ['Architectural Constraints', 'Architecture Decision Records'],
+  '09': ['Release Management', 'Documentation Strategy', 'Deployment Strategy'],
 };
 
 const ALL_TOPICS = [
@@ -89,6 +91,9 @@ const ALL_TOPICS = [
   'Testing Strategy',
   'Architectural Constraints',
   'Architecture Decision Records',
+  'Release Management',
+  'Documentation Strategy',
+  'Deployment Strategy',
 ];
 
 const TOPIC_TEXT = {
@@ -124,6 +129,12 @@ const TOPIC_TEXT = {
     'Dependencies only point inward toward the domain layer. Direct SQL from transport or domain code is forbidden. Schema changes and new runtime dependencies require an approved ADR.',
   'Architecture Decision Records':
     'Significant decisions are recorded in adrs/ADR-NNN-<slug>.md with status proposed or accepted. Proposed decisions remain pending until approved by the owner, and an accepted ADR supersedes conflicting earlier decisions.',
+  'Release Management':
+    'Releases use semantic versioning, are tagged in Git and recorded in CHANGELOG.md. A release is cut from a green main branch with a dated changelog entry.',
+  'Documentation Strategy':
+    'README.md covers setup, run and test commands. User-facing changes update the documentation in the same task, and release notes link to the changelog entry.',
+  'Deployment Strategy':
+    'Development, staging and production deployments are scripted from a clean checkout using environment variables for configuration, with rollback to the previous release tag on failed health checks.',
 };
 
 const MERMAID_LINES = [
@@ -259,7 +270,7 @@ test('maestro-setup references exist and carry their guide content', () => {
 // Templates
 // ---------------------------------------------------------------------------
 
-test('maestro-setup templates include manifest.json, INDEX.md, 8 numbered docs, brownfield-analysis.md and ADR.md', () => {
+test('maestro-setup templates include manifest.json, INDEX.md, 9 numbered docs, brownfield-analysis.md and ADR.md', () => {
   const manifestText = readOrFail(path.join(TEMPLATES, 'manifest.json'));
   let manifest;
   try {
@@ -280,7 +291,7 @@ test('maestro-setup templates include manifest.json, INDEX.md, 8 numbered docs, 
   }
 });
 
-test('maestro-setup templates cover all 16 architectural topics and include Mermaid diagrams', () => {
+test('maestro-setup templates cover all 19 architectural topics and include Mermaid diagrams', () => {
   const texts = NUMBERED_DOCS.map((name) => readOrFail(path.join(TEMPLATES, name)));
   const all = texts.join('\n');
   for (const topic of ALL_TOPICS) {

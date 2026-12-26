@@ -40,7 +40,7 @@ The report is the answer to six questions:
 | Is there a constraint that prevents this change? | `blocking_constraints` |
 
 `--task` accepts a domain (`backend`, `frontend`, `database`, `testing`, `security`,
-`review`, `architecture`) or free text; `manifest.json` domain tags map it to the
+`review`, `architecture`, `release`) or free text; `manifest.json` domain tags map it to the
 minimal set of documents, so the task reads what it needs and no more. Read the
 returned documents, the constraints, and any ADR whose domain touches the task, before
 writing anything.

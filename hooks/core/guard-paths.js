@@ -22,6 +22,7 @@ const CLI_ONLY_FILES = [
   'project/delegation.json', // D-002: the owner's terminal setting only
   'project/audit-ignore', // round 3: what the content snapshot skips is the owner's call
   'session/current.json',
+  'session/grants.json', // D-002: per-session conversation grants, written by the prompt hook
   'session/active-runs.json',
   'setup/manifest.json', // D-003: architecture control files are CLI-only
   'setup/policy.json',
@@ -30,7 +31,7 @@ const CLI_ONLY_FILES = [
 // Setup control files match case-insensitively on every platform so
 // `.maestro/setup/MANIFEST.json` is protected as well as `manifest.json`.
 const SETUP_CONTROL_FILES = new Set(['setup/manifest.json', 'setup/policy.json', 'setup/protection.json']);
-const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves'];
+const CLI_ONLY_DIRS = ['archive', 'audit', 'host', 'shelves', 'session/attestations'];
 // Raw relay output: a run* directory at any depth under evidence/ (run/, and
 // the renamed earlier output run-<id>-previous/).
 const RUN_DIR = /^evidence\/(?:[^/]+\/)*run[^/]*(?:\/|$)/;

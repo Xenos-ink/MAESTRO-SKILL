@@ -70,6 +70,7 @@ const DOC_NAMES = [
   '06-communication-and-contracts.md',
   '07-engineering-standards.md',
   '08-architectural-constraints.md',
+  '09-release-management.md',
 ];
 
 const DOC_TOPICS = {
@@ -81,6 +82,7 @@ const DOC_TOPICS = {
   '06': ['Component Communication', 'Integration Contracts', 'Error Handling Strategy'],
   '07': ['Coding Standards', 'Security Guidelines', 'Testing Strategy'],
   '08': ['Architectural Constraints', 'Architecture Decision Records (ADRs)'],
+  '09': ['Release Management', 'Documentation Strategy', 'Deployment Strategy'],
 };
 
 const TOPIC_TEXT = {
@@ -116,6 +118,12 @@ const TOPIC_TEXT = {
     'Dependencies only point inward toward the domain layer. Direct SQL from transport or domain code is forbidden. Schema changes and new runtime dependencies require an approved ADR.',
   'Architecture Decision Records (ADRs)':
     'Significant decisions are recorded in adrs/ADR-NNN-<slug>.md with status proposed or accepted. Proposed decisions remain pending until approved by the owner, and an accepted ADR supersedes conflicting earlier decisions.',
+  'Release Management':
+    'Releases use semantic versioning, are tagged in Git and recorded in CHANGELOG.md. A release is cut from a green main branch with a dated changelog entry.',
+  'Documentation Strategy':
+    'README.md covers setup, run and test commands. User-facing changes update the documentation in the same task, and release notes link to the changelog entry.',
+  'Deployment Strategy':
+    'Development, staging and production deployments are scripted from a clean checkout using environment variables for configuration, with rollback to the previous release tag on failed health checks.',
 };
 
 const MERMAID_LINES = [
@@ -249,13 +257,13 @@ function renderDoc(name, { extra = '' } = {}) {
 }
 
 function numberedDocs(dir) {
-  return fs.readdirSync(dir).filter((name) => /^0[1-8]-.+\.md$/.test(name)).sort();
+  return fs.readdirSync(dir).filter((name) => /^0[1-9]-.+\.md$/.test(name)).sort();
 }
 
 function writeValidDocs(root, { sentinel } = {}) {
   const dir = path.join(root, '.maestro', 'setup');
   const docs = numberedDocs(dir);
-  assert.strictEqual(docs.length, 8, `expected 8 numbered setup docs, found: ${docs.join(', ') || '(none)'}`);
+  assert.strictEqual(docs.length, 9, `expected 9 numbered setup docs, found: ${docs.join(', ') || '(none)'}`);
   for (const name of docs) {
     const extra = sentinel && name.startsWith('01-') ? `${sentinel}\n` : '';
     fs.writeFileSync(path.join(dir, name), renderDoc(name, { extra }));
@@ -717,7 +725,7 @@ test('maestro delegate injects a concise path-only .maestro/setup/ pointer into 
     assert.ok(brief.includes('.maestro/setup/'), `brief must point at .maestro/setup/: ${brief}`);
     assert.match(
       brief,
-      /\.maestro\/setup\/(?:INDEX\.md|0[1-8]-[a-z-]+\.md)/,
+      /\.maestro\/setup\/(?:INDEX\.md|0[1-9]-[a-z-]+\.md)/,
       `brief must list relevant setup doc paths: ${brief}`,
     );
     assert.ok(!brief.includes(sentinel), 'brief must never embed setup document contents');

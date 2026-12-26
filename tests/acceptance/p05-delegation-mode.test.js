@@ -171,6 +171,19 @@ const newConversation = (root, env, sessionId) =>
 const ownerPrompt = (root, env, sessionId, prompt) =>
   runHook('user_prompt_submit', root, env, { hook_event_name: 'UserPromptSubmit', session_id: sessionId, prompt });
 
+// PHASE-03: the agent's CLI proves its session with the PreToolUse
+// attestation the hook mints for an allowed maestro shell call.
+function mint(root, env, sessionId, command) {
+  const res = runHook('pre_tool_use', root, env, {
+    hook_event_name: 'PreToolUse',
+    session_id: sessionId,
+    tool_name: 'Bash',
+    tool_input: { command },
+  });
+  assert.strictEqual(res.stdout.trim(), '', `PreToolUse must allow "${command}"; got ${res.stdout}`);
+  return res;
+}
+
 function expectSessionShows(root, env, setter, label) {
   const res = runOk(root, env, ['session']);
   assert.match(res.stdout, /\bcli\b/, `${label}: maestro session must show delegation cli; stdout: ${res.stdout}`);
@@ -240,7 +253,9 @@ for (const prompt of ['/maestro -d', '/maestro -h -d']) {
       expectOwnerTerminal(runCli(['-d'], { cwd: root, env: agent }), 'agent maestro -d after a prompt without -d');
 
       ownerPrompt(root, env, 'conv-p05-a', prompt);
+      mint(root, env, 'conv-p05-a', 'maestro -d');
       runOk(root, agent, ['-d']);
+      mint(root, env, 'conv-p05-a', 'maestro session');
       expectSessionShows(root, agent, 'owner-chat', `after the prompt ${prompt}`);
 
       newConversation(root, env, 'conv-p05-b');
