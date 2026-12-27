@@ -1,4 +1,4 @@
-# MAESTRO
+<h1 align="center">MAESTRO</h1>
 
 [العربية](README.ar.md) · [Quick start](#quick-start) · [Monitor](#monitor) · [CLI reference](references/cli.md)
 
