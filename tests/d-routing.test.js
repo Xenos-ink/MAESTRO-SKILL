@@ -106,9 +106,10 @@ function walkToExecuting(root, env) {
 // mode carries the conversation that set it).
 const CONVERSATION = 'sess-d-routing';
 function setMode(root, delegation) {
-  // D-002: only the trusted owner setting or a chained chat grant counts, so
-  // the fixture records one exactly as the CLI/hook does.
-  if (delegation === 'cli') session.grantChat(root, 'sess-d-routing');
+  // D-002/PHASE-03: these routing tests set the project-wide mode the way the
+  // owner's terminal does; a chat grant now needs a proven session (attested
+  // CLI), which the routing tests do not exercise.
+  if (delegation === 'cli') session.enableOwner(root);
   else session.disableOwner(root);
 }
 
@@ -142,7 +143,7 @@ function project() {
 
 test('1. with -d a non-test scope on a light or specialized contract is refused CLI_REQUIRED', () => {
   withHome((home, homeEnv) => {
-    const env = { ...homeEnv, CLAUDE_CODE_SESSION_ID: CONVERSATION }; // the agent shell of that conversation
+    const env = homeEnv;
     const root = mkProject();
     walkToExecuting(root, env);
     const code = contractFile(root, 't1', ['src/util.js']);
@@ -279,6 +280,10 @@ test('Codex prompt and launch handlers use the existing grant and research brief
     const ctx = { cwd, session_id: 'codex-test' };
     const prompt = runHook('user_prompt_submit', cwd, env, { ...ctx, prompt: '/maestro -d' }, 'codex');
     assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /delegation: cli/);
+    // PHASE-03: the CLI proves the session with the PreToolUse attestation.
+    const minted = runHook('pre_tool_use', cwd, env, { ...ctx, tool_name: 'shell', tool_input: { command: 'maestro session' } }, 'codex');
+    assert.strictEqual(minted.status, 0, minted.stderr);
+    assert.strictEqual(minted.stdout, '', `the minting call is allowed: ${minted.stdout}`);
     assert.strictEqual(JSON.parse(runCli(['session'], { cwd, env }).stdout).set_by, 'owner-chat');
     assert.ok(!fs.existsSync(path.join(cwd, '.maestro', 'project', 'delegation.json')));
     const brief = '.maestro/session/briefs/research.md';

@@ -118,7 +118,7 @@ Every subagent follows core MAESTRO's tier model; the full rules are in
    summary and its `file:line` pointers, never the whole codebase.
 2. **Scaffold.** Run `maestro setup init --mode greenfield` or
    `maestro setup init --mode brownfield`. It creates `.maestro/setup/` with
-   `manifest.json`, `policy.json`, `protection.json`, `INDEX.md`, the eight numbered
+   `manifest.json`, `policy.json`, `protection.json`, `INDEX.md`, the nine numbered
    documents, `brownfield-analysis.md` for brownfield, and `adrs/`, then makes
    `.maestro/setup/` shareable in Git. `--force` reinitializes an existing folder.
 3. **Analyze and design.** Follow Mode 1 or Mode 2 below. Delegate the deep
@@ -127,7 +127,7 @@ Every subagent follows core MAESTRO's tier model; the full rules are in
    Brownfield exploration to `.maestro/session/analysis/setup-<stamp>/`. A
    subagent's report is a lead: re-open only the cited `file:line` to verify each
    piece of evidence on disk before it goes into a setup document.
-4. **Write the documents.** Fill the eight numbered documents, `INDEX.md`, and — for
+4. **Write the documents.** Fill the nine numbered documents, `INDEX.md`, and — for
    Brownfield — `brownfield-analysis.md`, from the templates. Leave no `TODO`,
    `TBD`, `{{...}}` or placeholder behind, and keep the required topic headings.
 5. **Validate and finalize.** Run `maestro setup check`; fix whatever it refuses and
@@ -141,7 +141,7 @@ Every subagent follows core MAESTRO's tier model; the full rules are in
 The project is empty or being created. Inputs: the project idea, the full project
 description, the functional and non-functional requirements, and any documents, visions
 or constraints the user provides. Analyze the goal and requirements, then design the
-complete engineering blueprint on which the project will be built. Cover all eight
+complete engineering blueprint on which the project will be built. Cover all nine
 domains; the detailed questions for each are in
 [references/greenfield-guide.md](references/greenfield-guide.md).
 
@@ -169,6 +169,10 @@ domains; the detailed questions for each are in
 8. **Architectural Constraints** — define the decisions and constraints that must be
    followed, the forbidden practices, and the changes that require approval before the
    architecture may change.
+9. **Release Management** — define the release management, documentation strategy and
+   deployment strategy: versioning, changelog, release test gates, where each document
+   lives and how releases are deployed and rolled back. The release test gates
+   cross-reference the Testing Strategy in `07-engineering-standards.md`.
 
 The output must be detailed enough that any agent or developer can understand the
 project and build it without guessing an engineering decision or inventing an
@@ -249,7 +253,7 @@ folders the other companion skills write.
   manifest.json                      status (draft|active), version, mode, docs, adrs, constraints  [cli_only]
   policy.json                        advisory (default) | strict                                   [cli_only]
   protection.json                    enabled: true|false                                           [cli_only]
-  INDEX.md                           the map of the eight documents and their topics
+  INDEX.md                           the map of the nine documents and their topics
   01-system-architecture.md          System Architecture, Architectural Diagrams
   02-technology-stack.md             Technology Stack
   03-design-patterns.md              Design Patterns
@@ -258,18 +262,21 @@ folders the other companion skills write.
   06-communication-and-contracts.md  Component Communication, Integration Contracts, Error Handling Strategy
   07-engineering-standards.md        Coding Standards, Security Guidelines, Testing Strategy
   08-architectural-constraints.md    Architectural Constraints, Architecture Decision Records (ADRs)
+  09-release-management.md           Release Management, Documentation Strategy, Deployment Strategy
   brownfield-analysis.md             brownfield only: As-Is Architecture, Discovered Deviations, To-Be Architecture
   adrs/ADR-NNN-<slug>.md             one Architecture Decision Record per decision
 ```
 
-The eight numbered documents cover all sixteen central architectural topics —
+The nine numbered documents cover all nineteen central architectural topics —
 System Architecture, Architectural Diagrams, Technology Stack, Design Patterns,
 Project Structure, Naming Conventions, Layer Responsibilities, Dependency Rules,
 Component Communication, Integration Contracts, Error Handling Strategy, Coding
-Standards, Security Guidelines, Testing Strategy, Architectural Constraints, and
-Architecture Decision Records (ADRs) — and are modular so one part is updated without
-rewriting the rest. Documents include Mermaid diagrams where they help: architecture,
-data flow and component relationships.
+Standards, Security Guidelines, Testing Strategy, Architectural Constraints,
+Architecture Decision Records (ADRs), Release Management, Documentation Strategy, and
+Deployment Strategy — and are modular so one part is updated without rewriting the
+rest. `09-release-management.md` cross-references the Testing Strategy in
+`07-engineering-standards.md` for the release test gates. Documents include Mermaid
+diagrams where they help: architecture, data flow and component relationships.
 
 **Git sharing.** `.maestro/setup/` is the project-level, shareable part of `.maestro/`;
 every other `.maestro/` directory — the mission state and the project-level `review/`
@@ -290,8 +297,8 @@ Use the `maestro setup` CLI for every state change of the setup folder.
 
 | Step | Command | What it does |
 |---|---|---|
-| Scaffold | `maestro setup init --mode greenfield` or `maestro setup init --mode brownfield` | creates `.maestro/setup/` with the manifest, policy, protection, `INDEX.md`, the eight numbered documents, `brownfield-analysis.md` (brownfield) and `adrs/`, then fixes Git sharing; `--force` reinitializes |
-| Validate | `maestro setup check [dir]` | validates the manifest, eight documents, sixteen topics, Mermaid presence, placeholders, the Brownfield three-way sections and `file:line` evidence, and every ADR file; exit 3 names the gate |
+| Scaffold | `maestro setup init --mode greenfield` or `maestro setup init --mode brownfield` | creates `.maestro/setup/` with the manifest, policy, protection, `INDEX.md`, the nine numbered documents, `brownfield-analysis.md` (brownfield) and `adrs/`, then fixes Git sharing; `--force` reinitializes |
+| Validate | `maestro setup check [dir]` | validates the manifest, nine documents, nineteen topics, Mermaid presence, placeholders, the Brownfield three-way sections and `file:line` evidence, and every ADR file; exit 3 names the gate |
 | Finalize | `maestro setup check [dir] --finalize` | runs the same check and sets `manifest.status` to `active` |
 | Discover | `maestro setup discover [--task <domain\|text>]` | read-only report of `configured`, path, version, mode, status, policy, protection, `git_share`, required documents for the task, pending ADRs and blocking constraints |
 | Verify | `maestro setup verify [--scope <path>] [--task <domain>]` | compliance check: `advisory` reports warnings, `strict` exits 3 on a gate |
@@ -384,7 +391,7 @@ mission yourself and do not write product code while waiting.
 ## References
 
 - [references/greenfield-guide.md](references/greenfield-guide.md): the Greenfield
-  analysis for all eight domains — the questions, the decisions and the document each
+  analysis for all nine domains — the questions, the decisions and the document each
   one fills.
 - [references/brownfield-guide.md](references/brownfield-guide.md): the Brownfield
   discovery dimensions, the evidence rules and the As-Is / Discovered Deviations /
@@ -392,5 +399,5 @@ mission yourself and do not write product code while waiting.
 - [references/compliance-protocol.md](references/compliance-protocol.md): the
   seven compliance rules, the discovery and verification mechanism, the ADR workflow,
   the advisory/strict policy and the conflict-stop escalation.
-- `templates/`: `manifest.json`, `INDEX.md`, the eight numbered architecture documents,
-  `brownfield-analysis.md` and `ADR.md`.
+- `templates/`: `manifest.json`, `INDEX.md`, the nine numbered architecture documents
+  (including `09-release-management.md`), `brownfield-analysis.md` and `ADR.md`.

@@ -139,6 +139,19 @@
         "security",
         "review"
       ]
+    },
+    {
+      "id": "09",
+      "file": "09-release-management.md",
+      "title": "Release Management",
+      "topics": [
+        "Release Management",
+        "Documentation Strategy",
+        "Deployment Strategy"
+      ],
+      "domains": [
+        "release"
+      ]
     }
   ],
   "adrs": [],

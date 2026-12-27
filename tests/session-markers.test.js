@@ -60,6 +60,20 @@ function runHook(event, root, env, payload) {
   return res;
 }
 
+// PHASE-03: mint the PreToolUse attestation for an allowed maestro shell call
+// (what the host hook does for the agent's command).
+function mint(root, env, sessionId, command) {
+  const res = runHook('pre_tool_use', root, env, {
+    hook_event_name: 'PreToolUse',
+    session_id: sessionId,
+    cwd: root,
+    tool_name: 'Bash',
+    tool_input: { command },
+  });
+  assert.strictEqual(res.stdout.trim(), '', `PreToolUse must allow "${command}"; got ${res.stdout}`);
+  return res;
+}
+
 // A PreToolUse shell call as the guard sees it.
 const shellCall = (root, command) => ({
   hook_event_name: 'PreToolUse',
@@ -142,11 +156,14 @@ test('R2-3: a bare maestro run does not drop the chat grant of the conversation'
     assert.strictEqual(record(root).set_by, 'owner-chat', 'the chat grant is on first');
 
     // A bare run in an environment without any session marker (antigravity):
-    // it must not drop the grant.
+    // the hook attests the call for the conversation, and the bare run must not
+    // drop the grant.
+    mint(root, env, 'conv-grant', 'maestro');
     runOk(root, env, []);
     assert.strictEqual(record(root).delegation, 'cli', 'the grant survives the bare run');
     assert.strictEqual(record(root).set_by, 'owner-chat', 'the grant is still the owner chat');
 
+    mint(root, env, 'conv-grant', 'maestro session');
     const shown = JSON.parse(runOk(root, env, ['session']).stdout);
     assert.strictEqual(shown.delegation, 'cli');
     assert.strictEqual(shown.set_by, 'owner-chat');

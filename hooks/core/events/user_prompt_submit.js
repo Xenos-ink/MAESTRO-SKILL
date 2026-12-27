@@ -5,10 +5,12 @@
 // record. Outside a project (no .maestro/project/state.json) it adds nothing.
 // D-002: a prompt that invokes `/maestro` with -d (`/maestro -d`,
 // `/maestro -h -d`) is the owner's chat grant: it records delegation "cli",
-// set_by "owner-chat", for that conversation only. The grant comes from the
-// host's prompt payload, never from anything the agent can write; a new
-// conversation resets it, and a resume keeps it only for the same session_id.
-// Errors fail open (no context).
+// set_by "owner-chat", for that session only (grants are stored per session,
+// so concurrent conversations hold their own). The grant comes from the host's
+// prompt payload, never from anything the agent can write; the reminder is
+// computed for the payload session_id and names GRANT_OTHER_SESSION /
+// GRANT_SESSION_UNVERIFIED when a valid grant belongs to another session or
+// the session is unproven. Errors fail open (no context).
 
 const fs = require('node:fs');
 
@@ -48,22 +50,21 @@ function run(ctx) {
     const root = ctx.root();
     if (!fs.existsSync(paths.statePath(root))) return { decision: 'allow' };
     const payload = ctx.payload || {};
-    const record = session.read(root);
     const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null;
-    let ignored = false;
+    let unverifiedGrant = false;
     // The grant is bound to the conversation that received it and comes only
-    // from the host's prompt payload; a prompt without a session_id, or from
-    // a conversation other than the open record, never overwrites the record.
-    // session.grantChat writes the record and appends the chained
-    // DELEGATION_GRANTED event the record is trusted by. A host whose payload
-    // does not carry the user's own words (a follow-up model call) never
-    // grants: maestro-hook.js sets ctx.grant false.
-    if (ctx.grant !== false && grants(payload.prompt) && sessionId) {
-      const sameConversation = !record.session_id || record.session_id === sessionId;
-      if (sameConversation) session.grantChat(root, sessionId);
-      else ignored = true;
+    // from the host's prompt payload; it is stored per session, so concurrent
+    // conversations hold their own grants. A prompt without a session_id
+    // grants nothing. session.grantChat writes the per-session grant and
+    // appends the chained DELEGATION_GRANTED event it is trusted by. A host
+    // whose payload does not carry the user's own words (a follow-up model
+    // call) never grants: maestro-hook.js sets ctx.grant false.
+    if (ctx.grant !== false && grants(payload.prompt)) {
+      if (sessionId) session.grantChat(root, sessionId);
+      else unverifiedGrant = true;
     }
-    const cli = session.delegationEnabled(root, sessionId);
+    const mode = session.effective(root, sessionId || undefined);
+    const cli = mode.delegation === 'cli';
     const lines = [cli ? CLI : NATIVE];
     if (ctx.host === 'codex') {
       lines[0] = cli
@@ -71,9 +72,15 @@ function run(ctx) {
         : 'MAESTRO delegation: native. No engine CLI or -d.';
       lines.push('No product edits by the lead. Use maestro status for progress. Brief only, fork_turns="none" when supported. Wait for completion without polling logs.');
     }
-    if (ignored) {
+    const reason =
+      mode.ignored === 'GRANT_OTHER_SESSION' || mode.ignored === 'GRANT_SESSION_UNVERIFIED' ? mode.ignored : null;
+    if (unverifiedGrant) {
       lines.push(
-        `MAESTRO: this /maestro -d was not granted to conversation ${sessionId}; the open session record belongs to another conversation. Start a new conversation or ask the owner to run \`maestro -d\` in their own terminal.`,
+        'MAESTRO: this /maestro -d prompt came without a session id, so no conversation grant was recorded (GRANT_SESSION_UNVERIFIED). Start a new conversation or ask the owner to run `maestro -d` in their own terminal.',
+      );
+    } else if (reason) {
+      lines.push(
+        `MAESTRO: delegation is native for this session (${reason}); a chat grant applies only to the proven session that received it.`,
       );
     }
     return { decision: 'context', event: ctx.event, context: lines.join('\n') };

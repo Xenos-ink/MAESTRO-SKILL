@@ -9,10 +9,11 @@
 //   otherwise (startup/resume) → status, next action, and every
 //     HOOK_ARCHIVE_FAILED recorded since the last restore.
 // The session record is (re)opened: closed: false. A new conversation
-// (source startup or clear) starts with delegation "native": -d belongs to
-// the conversation that gave it, so an older conversation's -d never carries
-// over; compact and resume keep the recorded mode. The host of the session is
-// recorded too, so the project monitor can name it. Errors fail open.
+// (source startup or clear) starts with delegation "native": a chat grant
+// belongs to the session that received it (per-session grants, D-002), so an
+// older conversation's grant never carries over; compact and resume keep the
+// mode of their proven session_id. The host of the session is recorded too,
+// so the project monitor can name it. Errors fail open.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -181,23 +182,29 @@ function run(ctx) {
   const fresh = payload.source === 'startup' || payload.source === 'clear';
   // Only the trusted owner setting or the chat grant its chained event
   // authorizes counts. A chat grant belongs to the conversation that received
-  // it: a fresh conversation drops it, and a resume keeps it only for the same
-  // `session_id` (a payload without one cannot bind the grant). The owner's
-  // project setting always applies.
+  // it (per-session grants): a fresh conversation or another session id gets
+  // native (GRANT_OTHER_SESSION); a resume of the granted session keeps it;
+  // an unidentified session is GRANT_SESSION_UNVERIFIED. The owner's project
+  // setting always applies.
   const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null;
+  // A fresh conversation reusing an old session_id does not inherit it.
+  if (fresh) session.clearGrant(root, sessionId);
   const mode = session.effective(root, sessionId || undefined);
   const ownerOn = mode.setBy === 'owner-terminal';
   const chatOn = mode.setBy === 'owner-chat' && sessionId !== null;
   const delegation = ownerOn || (!fresh && chatOn) ? 'cli' : 'native';
+  const grantReason =
+    mode.ignored === 'GRANT_OTHER_SESSION' || mode.ignored === 'GRANT_SESSION_UNVERIFIED' ? ` (${mode.ignored})` : '';
   lines.push(
     delegation === 'cli'
       ? 'delegation: cli (the owner turned -d on: a /maestro -d grant in this conversation or the project setting); heavy tasks may go to a CLI implementer through maestro delegate. maestro session shows the mode.'
-      : 'delegation: native subagents only (no -d in this conversation yet). Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED). Only the owner turns it on: /maestro -d in the chat (the hook records the grant) or `maestro -d` in their own terminal; you never add -d yourself. maestro session shows the mode.',
+      : `delegation: native subagents only (no -d in this conversation yet)${grantReason}. Never launch an engine CLI, a relay or another delegation skill; the guard denies it (CLI_DELEGATION_DISABLED). Only the owner turns it on: /maestro -d in the chat (the hook records the grant) or \`maestro -d\` in their own terminal; you never add -d yourself. maestro session shows the mode.`,
   );
 
   // Re-read after a possible restore so restored_from written by it survives.
   const record = { ...readCurrent(root), delegation };
   if (ownerOn) record.set_by = 'owner-terminal';
+  else if (chatOn && delegation === 'cli') record.set_by = 'owner-chat';
   else if (delegation === 'native') delete record.set_by;
   // The host of this session, when the host names one: the monitor shows it.
   // An unknown host never overwrites the host a previous session recorded.
