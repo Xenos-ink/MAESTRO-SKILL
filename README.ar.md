@@ -1,19 +1,396 @@
-<div align="center">
-<h1>مايسترو (MAESTRO)</h1>
-<sub>Multi-Agent Execution, Strategy &amp; Task Routing Orchestrator</sub>
+<div dir="rtl">
+
+# مايسترو (MAESTRO)
+
+[English](README.md) · [البدء السريع](#البدء-السريع) · [المراقبة](#المراقبة) · [مرجع الأوامر](references/cli.md)
+
+مايسترو مهارة تضيفها إلى مساعدك البرمجي، ومعها أداة تعمل من الطرفية. تصف التغيير الذي تريده وتراجع الخطة، ثم يوزّع المساعد الرئيسي العمل على وكلاء آخرين. قبل قبول النتيجة، يفحص التعديلات ويشغّل الاختبارات المتفق عليها ويطلب مراجعة مستقلة من وكيل آخر.
+
+لنفترض أنك تريد إضافة زر **تصدير الطلبات إلى ملف CSV**. هل يشمل الملف كل الطلبات المطابقة للفلاتر أم الصفوف الظاهرة في الصفحة الحالية فقط؟ يسجّل مايسترو أسئلة كهذه في `QUESTIONS.md` حتى تحسمها قبل بدء البرمجة.
+
+## البدء السريع
+
+تحتاج إلى **Node.js بإصدار 18 أو أحدث** و**Git** ومساعد برمجي يدعم المهارات والوكلاء الفرعيين. نفّذ الخطوتين الأولى والثانية في الطرفية.
+
+**١. ثبّت المهارة واربط أمر التشغيل.** في هذا المثال نثبّتها لكل مشاريعك. إذا ظهرت قائمة للاختيار، اختر `maestro` وبيئة البرمجة التي تستخدمها.
+
+<div dir="ltr">
+
+```bash
+npx skills add Xenos-ink/MAESTRO-SKILL -g
+node ~/.agents/skills/maestro/bin/maestro.js link
+maestro --version
+```
+
 </div>
 
-[English](README.md)
+في PowerShell، استبدل السطر الثاني بالأمر `node "$HOME\.agents\skills\maestro\bin\maestro.js" link`. إذا استنسخت المستودع يدويًا، شغّل `node bin/maestro.js link` من مجلده.
 
-## ما هو
+**٢. افتح المجلد الرئيسي لمشروعك.** عند التشغيل الأول، يسألك مايسترو عن أداة البرمجة الافتراضية. اختر `none` إذا أردت البدء بالوكلاء المتاحين داخل بيئتك.
 
-مايسترو مهارة للوكلاء ترافقها أداة أوامر صغيرة مكتوبة بـ Node. تجعل الوكيل الرئيسي في بيئة البرمجة منسّقًا ومعماريًا ومراجعًا. الوكيل الرئيسي لا يعدّل كود المنتج بنفسه أبدًا. يخطط للعمل، ويناقش معك القرارات المفتوحة في ملف `QUESTIONS.md`، ويقسّم العمل إلى مراحل قابلة للتحقق. ويفوّض كل مهمة: إلى وكلاء فرعيين أصليين افتراضيًا، أو إلى أداة برمجة خارجية عبر سطر الأوامر مع العلم `-d`. وبدون `-d` لا تعمل أي أداة خارجية أبدًا، ومع خطافات المشروع (`-h`) يفرض الحارس ذلك. ولا يقبل أي مهمة إلا بدليل: الفرق الفعلي، وفحوص تشغّلها الأداة بنفسها، ومراجعة مستقلة.
+<div dir="ltr">
 
-## كيف يعمل
+```bash
+maestro
+maestro init
+maestro doctor
+```
 
-كل خطوة بوابة، والأداة ترفض تخطي أي بوابة. المخططات الأربعة التالية تبيّن ما يفعله الأمر، ودورة الحياة، ومسار مهمة واحدة، والخطافات.
+</div>
+
+ينشئ الأمر `maestro init` مجلد `.maestro/` داخل المشروع. تخطَّ هذا الأمر إذا سبق أن هيّأت المشروع. لتسجيل نشاط الوكلاء وتطبيق قيود الكتابة، يمكنك تثبيت الخطافات (Hooks) بالأمر `maestro -h -c` في Codex أو `maestro -h -cl` في Claude Code.
+
+**٣. اكتب طلبك في المحادثة.** إذا كان مشروعك يحتوي على صفحة طلبات، جرّب هذا المثال.
+
+<div dir="ltr">
+
+```text
+/maestro أضف زرًا لتصدير الطلبات إلى ملف CSV مع مراعاة الفلاتر الحالية.
+اعرض عليّ الخطة واشرح كيف ستختبر التصدير عندما تكون النتائج فارغة.
+```
+
+</div>
+
+أجب عن الأسئلة المفتوحة وراجع الخطة في `PLAN.md`. بعد موافقتك، يثبّت مايسترو الخطة ويوزّع المهام. يمكنك معرفة الخطوة الحالية في أي وقت بالأمر `maestro status`.
+
+## المراقبة
+
+افتح نافذة طرفية ثانية في مجلد المشروع نفسه. الواجهتان للقراءة فقط، واللقطتان تعرضان بيانات تجريبية من مشروع الطلبات `orders-app`.
+
+### من الطرفية
+
+<div dir="ltr">
+
+```bash
+maestro monitor
+```
+
+</div>
+
+اكتمل العمل على الفلاتر وتنسيق ملف التصدير، والعمل جارٍ الآن على زر التنزيل. على اليمين تظهر آخر التعديلات على الزر وملف اختبار النتائج الفارغة.
+
+![شاشة الطرفية تعرض مرحلتين مكتملتين والوكلاء النشطين وآخر الملفات التي تغيّرت](docs/images/monitor-cli.png)
+
+اضغط `4` لعرض الملفات أو `6` لعرض المهام. اختر صفًا بالأسهم واضغط `Enter` لعرض التفاصيل، ثم `Esc` للرجوع أو `q` للخروج. إذا أردت ملخصًا واحدًا، استخدم `maestro monitor --once` أو `maestro monitor --json`.
+
+### من المتصفح
+
+<div dir="ltr">
+
+```bash
+maestro monitor -web
+```
+
+</div>
+
+اختر وكيلًا من القائمة لتعرف مهمته والمرحلة التي يعمل عليها. في الصورة، يتولى Codex مهمة التنزيل في المرحلة الثالثة، وما زالت اختبارات المتصفح في المرحلة الرابعة بانتظار البدء.
+
+![واجهة الويب تعرض مراحل تصدير الطلبات وتفاصيل مهمة التنزيل المحددة على اليمين](docs/images/monitor-web.png)
+
+تعمل الواجهة محليًا على `127.0.0.1` فقط. استخدم `maestro monitor --web --no-open` لطباعة الرابط من دون فتح المتصفح، واضغط `Ctrl+C` في الطرفية لإيقاف الخادم.
+
+تعتمد الشاشة على النشاط المسجّل. إذا لم تكن الخطافات مفعّلة في بيئتك، فقد لا يظهر بعض الوكلاء حتى لو كانوا يعملون.
+
+## متى تستخدم التفويض الخارجي؟
+
+يعمل مايسترو افتراضيًا مع وكلاء بيئتك. إذا أردت إسناد مهام البرمجة إلى أداة خارجية مثبّتة على جهازك، اختر مدة التفويض المناسبة.
+
+| أين تكتب الأمر؟ | الأمر | ما الذي يتغيّر؟ |
+| --- | --- | --- |
+| في المحادثة | `/maestro -d` | يُسمح بالتفويض لهذه المحادثة فقط إذا أمكن التحقق من هوية الجلسة. |
+| في طرفيتك | `maestro -d` | يسري التفويض على كل جلسات المشروع، بما فيها الجلسات الجديدة. |
+| في طرفيتك | `maestro delegation native` | يُلغى التفويض الخارجي على مستوى المشروع. |
+
+يعرض `maestro -ls` البيئات والأدوات المدعومة، ويبيّن `maestro status` وضع التفويض الحالي.
+
+## المهارات المرافقة
+
+| ما تكتبه في المحادثة | متى تستخدمه؟ |
+| --- | --- |
+| `/maestro-review` | لمراجعة الكود والاطلاع على المشكلات قبل أن تقرر ما تريد إصلاحه. |
+| `/maestro-test` | لتحديد الاختبارات الناقصة وفصل الاختبارات الآلية عن اختبارات الواجهة والفحوص اليدوية. |
+| `/maestro-setup` | لتوثيق بنية مشروع قائم أو التخطيط لبنية مشروع جديد. |
+
+يحفظ مايسترو تسع وثائق معمارية في `.maestro/setup/`، منها `09-release-management.md` لإدارة الإصدارات. يمكنك مشاركة هذا المجلد مع فريقك عبر Git. يعرض الوضع الافتراضي `advisory` تحذيرات، بينما قد يمنع الوضع `strict` اعتماد خطوات في الخطة أو تفويض مهمة عند وجود قيود لم تُحل.
+
+إذا أظهر `maestro setup discover` أن الإعداد قديم (`outdated`)، اكتب `/maestro-setup` في المحادثة. يضيف مايسترو الوثائق الناقصة ويحدّث الفهرس ورقم الإصدار مع الاحتفاظ بوثائقك الحالية.
+
+## مراجع وتفاصيل إضافية
+
+[كل الأوامر](references/cli.md) · [عقود المهام](references/contract.md) · [خطوات المراجعة](references/review-gate.md) · [دعم الخطافات](references/hooks.md) · [سجل الإصدارات](CHANGELOG.md)
+
+<details>
+<summary>التثبيت اليدوي وربط المهارات</summary>
+
+### التثبيت لمشروع واحد
+
+شغّل الأمر التالي من المجلد الرئيسي للمشروع، ثم اربط أمر التشغيل من مجلد المهارة الذي أنشأه المثبّت.
+
+<div dir="ltr">
+
+```bash
+npx skills add Xenos-ink/MAESTRO-SKILL
+```
+
+</div>
+
+### التثبيت اليدوي
+
+استنسخ المستودع داخل مجلد المهارات في بيئتك، في مجلد اسمه `maestro`:
+
+<div dir="ltr">
+
+```bash
+# في Claude Code لكل المشاريع (ماك ولينكس و Git Bash)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
+# في Claude Code لمشروع واحد (شغّله في جذر المشروع)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
+# في Kimi Code
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
+```
+
+</div>
+
+<div dir="ltr">
+
+```powershell
+# في Claude Code لكل المشاريع (PowerShell على ويندوز)
+git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
+```
+
+</div>
+
+في Codex و OpenCode و ZCode: استنسخه داخل مجلد المهارات في البيئة إن وُجد. وإلا فاطلب من الوكيل أن يقرأ ملف `SKILL.md` من المجلد الذي استنسخته. راجع حدود دعم كل بيئة أدناه.
+
+### ربط أمر التشغيل
+
+تثبيت المهارة ينسخ المجلد فقط، ولا تضيف `maestro` إلى مسار النظام (PATH). يكفي أمر واحد تشغّله من طرفيتك أنت على مجلد المهارة المثبَّت.
+
+بعد `npx skills add ... -g` اربط من المجلد `~/.agents/skills/maestro`. هناك تحفظ أداة skills النسخة الأصلية، ومجلدات البيئات مثل `~/.claude/skills/maestro` تشير إليها. وهو موجود أيًّا كانت البيئات التي اخترتها، وهو المجلد الذي يحدّثه `npx skills update`:
+
+<div dir="ltr">
+
+```bash
+node ~/.agents/skills/maestro/bin/maestro.js link
+```
+
+</div>
+
+<div dir="ltr">
+
+```powershell
+node $HOME\.agents\skills\maestro\bin\maestro.js link
+```
+
+</div>
+
+وبعد الاستنساخ اليدوي اربط من المجلد الذي استنسخت فيه، مثلًا:
+
+<div dir="ltr">
+
+```bash
+node ~/.claude/skills/maestro/bin/maestro.js link
+```
+
+</div>
+
+الأمر `maestro link` يشغّل `npm link` داخل مجلد المهارة: فيصبح الأمر العام `maestro` رابطًا رمزيًا إلى ذلك المجلد، فيشغّل دائمًا الشيفرة الحالية فيه. ثم يتحقق من الرابط ويطبع مجلد npm الذي استقبل الأمر، ويجب أن يكون هذا المجلد ضمن مسار النظام (وهو كذلك عادةً). وتشغيل `npm link` بنفسك داخل المجلد، أو `npm install -g <skill folder>`، يؤدي النتيجة نفسها. في التثبيت لمشروع واحد يكون المجلد هو `.claude/skills/maestro` داخل المشروع، ولبيئة أخرى استخدم المجلد الذي ثبّتّ فيه المهارة. هذه الخطوة لا تحتاج اتصالًا بالشبكة ولا تضيف أي اعتماديات.
+
+وينسخ `maestro link` أيضًا كل مهارة مستقلة داخل مجلد المهارة إلى جوار `maestro` في مجلدات المهارات نفسها — `/maestro-review` و`/maestro-test` و`/maestro-setup` — كرابط junction على ويندوز، أو رابط رمزي في الأنظمة الأخرى، أو نسخة حين تُرفض الروابط. ولا يحذف `maestro unlink` إلا ما أنشأه MAESTRO، ويعرض `maestro doctor` حالتها. وتسجّل النسخة ما نُسخ منها، فيحدّث التحديث النسخة التي لم تلمسها، ويُبقي `maestro unlink` أي ملف أضفته أو غيّرته داخلها ويعرض ما أبقاه.
+
+للتحقق:
+
+<div dir="ltr">
+
+```bash
+maestro --version
+maestro --help
+```
+
+</div>
+
+وهذه الصيغة تعمل دائمًا حتى بدون مسار النظام: `node ~/.agents/skills/maestro/bin/maestro.js <command>` (أو المجلد الذي استنسخت فيه). والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد أو أعدت تثبيته فأعد تشغيل `maestro -h` في كل مشروع. والأمر `maestro unlink` يزيل الأمر العام مرة أخرى.
+
+لتشغيل الاختبارات داخل مجلد المهارة (لا يوجد شيء يلزم تثبيته قبلها):
+
+<div dir="ltr">
+
+```bash
+cd ~/.claude/skills/maestro
+npm test
+```
+
+</div>
+
+</details>
+
+<details>
+<summary>التحديث وإلغاء التثبيت وحل المشكلات</summary>
+
+### التحديث
+
+أمر واحد تشغّله من طرفيتك أنت، لا داخل جلسة وكيل أبدًا (فهناك يرفض بالرمز `OWNER_TERMINAL_REQUIRED` ولا يغيّر شيئًا). شغّله داخل مشروع ليُحدِّث خطافات ذلك المشروع أيضًا:
+
+<div dir="ltr">
+
+```bash
+maestro update            # update, relink, verify, refresh hooks, report
+maestro update --dry-run  # print what each step would do; changes nothing
+```
+
+</div>
+
+ينفّذ خمس خطوات ويطبع سطرًا واحدًا لكل خطوة (`step N: <name>: ok|skipped|failed`):
+
+١. تحديث مجلد المهارة: `git pull --ff-only` إن كان المجلد نسخة git مستنسخة (التثبيت اليدوي)، وإلا `npx -y skills update maestro -g -y` إن كانت أداة skills هي التي ثبّتته. وإن لم ينطبق أيّ منهما تفشل الخطوة وتذكر أمر إعادة التثبيت.
+٢. الربط: مثل `maestro link` تمامًا.
+٣. التحقق: يجب أن ينجح كلٌّ من `maestro --help` و `scripts/verify-delegates.js`.
+٤. تحديث الخطافات: فقط إن كان في المشروع الحالي مجلد `.maestro/`؛ يعيد تثبيت الخطافات لكل بيئة فيها خطافات MAESTRO مسبقًا. وإلا تُتخطّى.
+٥. الإبلاغ عن تغيّر الإصدار: `maestro <old> -> <new>`.
+
+أي خطوة تفشل توقف التشغيل برمز الخروج ١ وتذكر رقم الخطوة. والأمر `maestro unlink` يلغي ربط الخطوة الثانية.
+
+### إلغاء التثبيت
+
+أمر واحد يزيل المهارة وكل ما يتعلق بها. شغّله من طرفيتك أنت (داخل جلسة وكيل يرفض بالرمز `OWNER_TERMINAL_REQUIRED` ولا يغيّر شيئًا)، ويُفضَّل أن تشغّله داخل مشروع:
+
+<div dir="ltr">
+
+```bash
+maestro uninstall --dry-run   # print the plan and the steps with "would"; changes nothing
+maestro uninstall             # print the plan, ask for confirmation, then remove
+maestro uninstall --yes       # no question (needed when there is no terminal)
+```
+
+</div>
+
+يطبع أولًا الخطة: كل مشروع ستُزال خطافاته وكل مجلد سيُحذف. وبدون `--yes` يطلب التأكيد؛ وإن لم تكن هناك طرفية يرفض بالرمز `CONFIRMATION_REQUIRED` ولا يغيّر شيئًا. ثم ينفّذ خمس خطوات، سطرًا واحدًا لكل خطوة (`step N: <name>: ok|skipped|failed`):
+
+١. الخطافات: يزيل خطافات MAESTRO من كل مشروع سجّله الأمر `maestro hooks install` (في الملف `~/.maestro/projects.json`) وما زال موجودًا، ومن المشروع الحالي أيضًا. أما مدخلات الخطافات الأخرى في تلك الإعدادات فتبقى كما هي.
+٢. فك الربط: مثل `maestro unlink` تمامًا (يزيل الأمر العام `maestro`).
+٣. المهارة: `npx -y skills remove maestro -g -y` إن كانت أداة skills هي التي ثبّتتها؛ وإلا يحذف مجلد المهارة بنفسه، لكن فقط إن كان المجلد يحوي `SKILL.md` فيه `name: maestro` والملف `bin/maestro.js` (وإلا يرفض بالرمز `NOT_A_MAESTRO_FOLDER` قبل أن يغيّر أي شيء). ولا يحذف أبدًا المجلد الرئيسي للمستخدم ولا جذر نظام الملفات.
+٤. الإعدادات: يحذف `~/.maestro` (أي `MAESTRO_HOME`). والخيار `--keep-config` يُبقيه.
+٥. بيانات المشروع: يبقى مجلد `.maestro/` في كل مشروع (الخطط والسجل والأدلة والأرشيفات). والخيار `--project-data` يحذف مجلد `.maestro/` للمشروع الحالي فقط.
+
+أي خطوة تفشل توقف التشغيل برمز الخروج ١ ويذكر السطر الأخير رقم الخطوة (`maestro: uninstall stopped at step N`)؛ والتشغيل الكامل ينتهي بالسطر `maestro: uninstalled`.
+
+### حل المشكلات
+
+- الرسالة `maestro: command not found`: أعد ربط أمر التشغيل، أو افتح طرفية جديدة حتى يُعاد تحميل مسار النظام. وإن استمرت المشكلة فالمجلد الذي طبعه `maestro link` ليس ضمن مسار النظام: أضِفه إليه.
+- الرسالة `use strict: command not found`: تثبيت قديم بلا سطر shebang الخاص بـ node. حدّث المهارة (شغّل `npx skills add Xenos-ink/MAESTRO-SKILL -g` مرة أخرى) ثم أعد ربط أمر التشغيل.
+- تشغيل `maestro` يفتح الملف `bin/maestro.js` في محرّر (مثلًا VS Code) بدل أن يشغّله: الأمر رُبط من نسخة أقدم بلا سطر shebang الخاص بـ node، فصارت ملفات الربط (shims) التي كتبها npm تستدعي `maestro.js` مباشرة، فيفتحه ويندوز بالبرنامج المرتبط بامتداده. تحديث المجلد لا يعيد كتابة هذه الملفات، أما الربط من جديد فيعيدها. شغّل مرة واحدة `node ~/.agents/skills/maestro/bin/maestro.js link` (في PowerShell: `node $HOME\.agents\skills\maestro\bin\maestro.js link`، وبعد الاستنساخ اليدوي استخدم المجلد الذي استنسخت فيه)، ثم افتح طرفية جديدة وتحقّق بـ `maestro --version`. في هذه الحالة يعرض `maestro doctor` السطر `command: STALE` ومعه الإصلاح.
+- الأمر `maestro update` يتوقف عند الخطوة الأولى: نسخة git فيها تغييرات محلية أو على فرع آخر لا يمكن تقديمها مباشرة (أصلحها بـ git ثم أعد التشغيل)؛ والمجلد الذي ليس نسخة git ولا مسجَّلًا في ملف قفل أداة skills يجب إعادة تثبيته (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
+- الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
+- الأمر `maestro` يفشل برسالة `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME\.agents\skills\maestro\bin\maestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
+- الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: الأمر `maestro -d` في طرفيتك أنت يفعّل تفويض CLI للمشروع كله ويبقى مفعّلًا حتى تشغّل `maestro delegation native` في الطرفية نفسها. شخّص المسألة من جذر المشروع نفسه: الأمر `maestro status` يعرض الوضع ومن فعّله ومتى ويذكر الإعداد الذي يتجاهله، والأمر `maestro session` يطبع السجل. وإذا ذكر `maestro status` ملف `delegation.json` متجاهَلًا (أي أنه بلا حدث `DELEGATION_ENABLED` مطابق)، فشغّل `maestro -d` مرة أخرى من طرفيتك.
+- الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. قد يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات ذلك المنسّق وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
+- الأمر `maestro phase evidence` أو `maestro phase close` يرفض بـ `TESTS_CHANGED` بعد أن أضافت مهمة مُراجَعة (من المرحلة نفسها أو من مرحلة لاحقة) حالات إلى اختبار قبول عن قصد: سجّل البصمات من جديد بالأمر `maestro phase retest <NN> --by owner --note "<السبب>"`.
+- الأمر `maestro audit verify` يعرض ملفات كتبها تشغيل CLI قديم ولم يسجّلها (تشغيل انتهى بـ timeout قبل الإصدار 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner --note "<السبب>"`. معرّف التشغيل موجود في `.maestro/evidence/<NN>/<task>/run*/dispatch.json`. وبدون `--run` تُسجَّل الملفات باسمك. التسجيل يغطي محتواها الحالي فقط، فأي تعديل لاحق يظهر من جديد.
+- مهمة لا يمكن قبولها لأن عقدها نفسه خاطئ (مثلًا أمر تحقق مكتوب بعلامات تنصيص مفردة كما في bash، وهي لا يفهمها cmd.exe على Windows): `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<السبب>"`. يحافظ على معرّف المهمة والمنفّذ والنطاق (يمكنه تضييقه فقط)، ويحتفظ بالعقد القديم، ويمسح نتائج المراجعة حتى تُعاد. والعقود الجديدة التي فيها أوامر تحقق بعلامات مفردة تُرفض على Windows عند `task add`.
+- أمر من أوامر maestro يرفض بـ `CONCURRENT_UPDATE`: أمر maestro آخر غيّر حالة المشروع أثناء تشغيله. لم يضِع شيء، شغّله مرة أخرى.
+- الأمر `maestro link` يقول إن الحزمة العامة لا تشير إلى المجلد: تحقّق من `npm prefix -g`، ثم شغّل `maestro unlink` (أو `npm uninstall -g maestro-skill`) واربط من جديد من المجلد الذي تريده.
+
+</details>
+
+<details>
+<summary>الإعداد المتقدم واختيار بيئة العمل</summary>
+
+ابدأ بمعالج الإعداد لمرة واحدة: أول تشغيل للأمر `maestro` وحده (بأعلام أو بدونها) يفتح المعالج، والأمر `maestro -h` لا يثبّت الخطافات إلا بعد إتمامه. في طرفية تفاعلية يسألك `maestro` مرة واحدة عن الأداة الافتراضية. وبدون طرفية (داخل جلسة وكيل) يتوقف برمز الخروج ١ ويطبع الأمرين غير التفاعليين:
+
+<div dir="ltr">
+
+```bash
+maestro config wizard --json
+maestro config wizard --answer default-cli=<key>
+```
+
+</div>
+
+المفتاح `<key>` أحد المحركات المعروضة، أو `none`. يعرض المعالج أدوات البرمجة المدعومة المثبتة فعلًا على جهازك فقط، ولا يسأل مرة ثانية أبدًا، والأمر `maestro config --reset-wizard` يعيد ضبطه.
+
+ليس لـ OpenCode نموذج افتراضي، لذلك إذا اخترت `opencode` يسألك المعالج أيضًا عن النموذج (`provider/model` أو `provider/model#variant`). بدون طرفية أضفه إلى الإجابة، ويمكنك تغييره لاحقًا دون إعادة ضبط المعالج:
+
+<div dir="ltr">
+
+```bash
+maestro config wizard --answer default-cli=opencode --model <provider/model>
+maestro config model opencode <provider/model> [--variant <v>]
+```
+
+</div>
+
+ولتشغيل واحد فقط: `maestro delegate --contract <file> --tier heavy --model <m> [--variant <v>]`. ومع تفعيل تفويض CLI (إعداد `-d` الخاص بك) ينفّذ ذلك التشغيل عبر منفّذ CLI، وبدونه يطبع الأمر بريفًا أصليًا. والوكيل لا يضيف `-d` بنفسه أبدًا.
+
+بعد ذلك، في المشروع الذي تريد العمل عليه:
+
+<div dir="ltr">
+
+```bash
+maestro init
+maestro -h
+maestro doctor
+```
+
+</div>
+
+- الأمر `maestro init` ينشئ المجلد `.maestro/` في جذر المشروع.
+- يعرض `maestro -ls` المضيفين واختصاراتهم، والمنفّذين المدعومين، وما اكتشفه على الجهاز والمنفّذ الافتراضي.
+- بعد `maestro init` شغّل من طرفيتك `maestro -h -d -c` لتثبيت خطافات Codex وتفعيل التفويض للمشروع. اختر مع `-h` اختصارًا واحدًا من `-c` لـ Codex أو `-k` لـ Kimi أو `-a` لـ Antigravity أو `-z` لـ ZCode أو `-o` لـ OpenCode أو `-cl` لـ Claude Code.
+- يضبط `maestro --cli kimi` المنفّذ الافتراضي لجميع مشاريع المستخدم دون تشغيل مهمة أو منح التفويض. يمكن الجمع بين الخيارات في `maestro -h -d -c --cli kimi`. يبقى خيار `--cli` بعد `delegate` خاصًا بمهمة واحدة.
+- الأمر `maestro -h` يثبّت خطافات المشروع للبيئة الحالية (من المتغير `MAESTRO_HOST`، والافتراضي `claude-code`). ولبيئة أخرى استخدم `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode|antigravity>`.
+- الأمر `maestro doctor` يعرض حالة الخطافات لكل بيئة ويفحص الملفات المضمّنة.
+
+</details>
+
+<details>
+<summary>صلاحيات التفويض والتبديل بين المهمات</summary>
+
+العلم `-d` قرارك أنت، ويأتي في صورتين:
+
+- من طرفيتك، الأمر `maestro -d` يفعّل تفويض CLI للمشروع كله: يكتب الملف `.maestro/project/delegation.json` ويبقى مفعّلًا في كل محادثة قادمة وفي كل جلسة (بما فيها الجلسات الأخرى وغير المتحقَّقة)، حتى تشغّل `maestro delegation native` في الطرفية نفسها.
+- داخل جلسة الوكيل، الأمر `/maestro -d` يمنح تفويض CLI لهذه المحادثة فقط (`delegation: "cli"` و`set_by: "owner-chat"` مربوطان بـ`session_id` الخاص بها). تبدأ كل محادثة جديدة بالوضع `native`، أما ضغط المحادثة (compaction) فيبقي المنح كما هو.
+
+أذونات المحادثة محفوظة لكل جلسة على حدة في `.maestro/session/grants.json`، فالجلسات المتوازية تحتفظ كلٌّ بمنحها: المنح يسري فقط على الجلسة التي استلمته، وترى الجلسة الأخرى المتحقَّقة الوضع `native` مع الرمز `GRANT_OTHER_SESSION`، أما الجلسة التي لا تستطيع البيئة تعريفها فترى `native` مع الرمز `GRANT_SESSION_UNVERIFIED`. ويتحقق سطر الأوامر من هوية الجلسة المستدعية عبر إثبات (attestation) قصير العمر يُستخدم مرة واحدة تحت `.maestro/session/attestations/` (لأمر CLI وحده). وإعداد طرفيتك يسري على كل جلسة.
+
+الوكيل لا يفعّل `-d` ولا يعطّله أبدًا: ما دام تفويض CLI مطفأً فإن أمره `maestro -d` مرفوض بالرمز `OWNER_TERMINAL_REQUIRED` (أو `OWNER_ESCAPE` على البيئات التي لا يتحقق الحارس من علاماتها)، وأمر `maestro` المجرد من الوكيل لا يلغي إعدادك ولا منحة المحادثة. وللتحقق في أي وقت:
+
+<div dir="ltr">
+
+```bash
+maestro status    # الوضع، ومن فعّله ومتى
+maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "set_by": "owner-terminal", "set_at": "..."}
+```
+
+</div>
+
+وبدون `-d` لا تعمل أي أداة خارجية: مع الخطافات يرفض الحارس تشغيل أي محرك أو relay بالرمز `CLI_DELEGATION_DISABLED`.
+
+### تبديل المهمّات
+
+عندما توقف مهمّة في منتصفها لتعمل على شيء آخر في مجلد المشروع نفسه، ضع المهمّة كاملةً جانبًا بدل إعادة تسمية `.maestro/` أو حذفه:
+
+<div dir="ltr">
+
+```bash
+maestro mission shelve <name> --by owner --note "<كلماتك أنت>"
+maestro mission resume <name> --by owner --note "<كلماتك أنت>"
+maestro mission list
+```
+
+</div>
+
+ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. والمجلدات `.maestro/setup/` و`.maestro/review/` و`.maestro/test/` من مجلدات المشروع: لا تنتقل مع shelve أو resume وتبقى في مكانها. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
+
+العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
+
+</details>
+
+<details>
+<summary>مخططات سير العمل والمراجعة</summary>
 
 ### ما يفعله الأمر
+
+<div dir="ltr">
 
 ```mermaid
 flowchart TD
@@ -30,9 +407,13 @@ flowchart TD
   a8 --> a9
 ```
 
+</div>
+
 الأمر `maestro` وحده ينفّذ ثلاث خطوات بترتيب ثابت: فحص معالج الإعداد، ثم تسجيل الجلسة، ثم الخطافات. سجل الجلسة يُكتب في `.maestro/session/current.json`، ولا يُكتب إلا في مشروع مهيّأ. وبدون طرفية يوقف المعالج التشغيل، فلا يثبّت العلم `-h` شيئًا قبل إتمام المعالج. وتعرض الحالة الجذر، والحالة الحالية، وحالة الخطة، والحالات التالية المسموحة، والأداة الافتراضية.
 
 ### دورة الحياة والبوابات
+
+<div dir="ltr">
 
 ```mermaid
 flowchart TD
@@ -53,9 +434,13 @@ flowchart TD
   s10 -->|"FINAL-REPORT.md + clean audit"| s11["archived"]
 ```
 
+</div>
+
 يكتب الوكيل الهدف والقيود ومعايير نجاح قابلة للاختبار، ثم يحلل وكلاء فرعيون خفيفون المستودع، ثم يكتب الوكيل ملف `PLAN.md` وملفًا لكل مرحلة. القرارات التي تحتاجك تُكتب في `QUESTIONS.md`، ولكل سؤال سبب وثلاثة خيارات بمزاياها وعيوبها وخانة لإجابتك الخاصة. تجيب أنت، وتُعدَّل الخطة، ثم تعتمدها بكلماتك، وبعدها يحفظ التجميد بصمات الخطة وملفات المراحل، ولا تُضاف مرحلة بعده. ويمكن لكل حالة غير نهائية أن تنتقل إلى `suspended` ثم تعود إليها. وكل تغيير في الحالة يضيف سطرًا واحدًا مسلسلًا بالبصمات إلى السجل `.maestro/project/history.jsonl`. التفاصيل في [references/lifecycle.md](references/lifecycle.md).
 
 ### مهمة واحدة من العقد إلى القبول
+
+<div dir="ltr">
 
 ```mermaid
 flowchart TD
@@ -77,9 +462,13 @@ flowchart TD
   c14 --> c15["phase close"]
 ```
 
+</div>
+
 كل مهمة صغيرة تذهب إلى منفّذ بعقد من تسعة حقول. المهمة الأصلية تعود بالأمر `maestro task returned`، وتشغيل أداة سطر الأوامر يُعلَّم عائدًا عند انتهاء وسيط التشغيل. تحفظ الأداة الفرق الفعلي وتشغّل أوامر التحقق بنفسها، ويكتب مراجع مستقل (غير المنفّذ) تقريره. ولا تُغلق المرحلة إلا بقبول كل المهام، وتسجيل تحقق تشغّله الأداة، ونتيجة نظيفة من `maestro audit verify`. وفي النهاية يدقق مراجع مستقل النتيجة كاملة، ويكتب الوكيل ملف `FINAL-REPORT.md`، ثم تُؤرشف الجلسة ويُتحقق من الأرشيف.
 
 ### الخطافات أثناء الجلسة
+
+<div dir="ltr">
 
 ```mermaid
 flowchart TD
@@ -95,256 +484,14 @@ flowchart TD
   h5["SessionEnd"] --> h5a["final checkpoint"]
 ```
 
+</div>
+
 تعمل الحماية قبل كل استدعاء لأداة كتابة أو أداة أوامر، وتسجل كل منع في `.maestro/audit/guard.log`. وبعض الملفات التي تملكها الأداة داخل `.maestro/`، مثل ملف الحالة، ممنوعة على الجميع. وتسمح أسطر التدقيق للأمر `maestro audit verify` بتسمية كل ملف تغيّر ولا يُنسب إلى منفّذ. وخطاف التوقف يكتب أيضًا نقطة حفظ دورية. وبيئة ZCode لا تملك خطاف ما قبل الضغط ولا خطاف نهاية الجلسة، وبيئة OpenCode تحصل على الحماية والتدقيق فقط. أحداث الخطافات لكل بيئة في [references/hooks.md](references/hooks.md).
 
-## المتطلبات
+</details>
 
-- Node.js بالإصدار ١٨ أو أحدث. الأداة لا تحتاج أي اعتماديات. والأمر `npx` المستخدم في طريقة التثبيت الأولى يأتي مع npm.
-- git. بوابة التدقيق تحتاجه: في مشروع بلا git لا يمكن أن ينجح أمر التدقيق، فلا يمكن إغلاق أي مرحلة.
-- اختياري، للعلم `-d`: أداة أو أكثر من أدوات البرمجة التالية: `claude` و `codex` و `kimi` و `opencode` و `zcode`. هذه هي المحركات المدعومة وحدها، وهي مأخوذة من النسخة المضمّنة من مستودع delegate-skills بالإصدار v0.5.0.
-
-## التثبيت
-
-خطوتان، وكلتاهما مطلوبة: الخطوة الأولى تثبّت المهارة، والخطوة الثانية تجعل الأمر `maestro` يعمل.
-
-### الخطوة الأولى: تثبيت المهارة
-
-#### عبر npx (الطريقة الموصى بها)
-
-أداة `skills` تنسخ مجلد المهارة كاملًا، باسم `maestro`، إلى مجلد المهارات في بيئتك. وهي الطريقة نفسها التي يُثبَّت بها [delegate-skills](https://github.com/amElnagdy/delegate-skills).
-
-```bash
-# لكل المشاريع (على مستوى المستخدم)
-npx skills add Xenos-ink/MAESTRO-SKILL -g
-
-# لمشروع واحد (شغّله في جذر المشروع)
-npx skills add Xenos-ink/MAESTRO-SKILL
-
-# لبيئة محددة، مثلًا Claude Code
-npx skills add Xenos-ink/MAESTRO-SKILL -a claude-code
-
-# معاينة: عرض المهارات في المستودع دون تثبيت
-npx skills add Xenos-ink/MAESTRO-SKILL --list
-```
-
-شغّل `npx skills add --help` لمعرفة أسماء الوكلاء التي تدعمها أداة skills. والمعاينة تجد مهارة واحدة اسمها `maestro`. وفي Claude Code يصل التثبيت لمشروع واحد إلى المجلد `.claude/skills/maestro`.
-
-#### التثبيت اليدوي
-
-استنسخ المستودع داخل مجلد المهارات في بيئتك، في مجلد اسمه `maestro`:
-
-```bash
-# في Claude Code لكل المشاريع (ماك ولينكس و Git Bash)
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.claude/skills/maestro
-# في Claude Code لمشروع واحد (شغّله في جذر المشروع)
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git .claude/skills/maestro
-# في Kimi Code
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git ~/.kimi-code/skills/maestro
-```
-
-```powershell
-# في Claude Code لكل المشاريع (PowerShell على ويندوز)
-git clone https://github.com/Xenos-ink/MAESTRO-SKILL.git "$HOME\.claude\skills\maestro"
-```
-
-في Codex و OpenCode و ZCode: استنسخه داخل مجلد المهارات في البيئة إن وُجد. وإلا فاطلب من الوكيل أن يقرأ ملف `SKILL.md` من المجلد الذي استنسخته. راجع قسم التوافق لمعرفة حدود الاختبار لكل بيئة.
-
-### الخطوة الثانية: جعل الأمر `maestro` متاحًا
-
-الخطوة الأولى تنسخ المجلد فقط، ولا تضيف `maestro` إلى مسار النظام (PATH). يكفي أمر واحد تشغّله من طرفيتك أنت على مجلد المهارة المثبَّت.
-
-بعد `npx skills add ... -g` اربط من المجلد `~/.agents/skills/maestro`. هناك تحفظ أداة skills النسخة الأصلية، ومجلدات البيئات مثل `~/.claude/skills/maestro` تشير إليها. وهو موجود أيًّا كانت البيئات التي اخترتها، وهو المجلد الذي يحدّثه `npx skills update`:
-
-```bash
-node ~/.agents/skills/maestro/bin/maestro.js link
-```
-
-```powershell
-node $HOME\.agents\skills\maestro\bin\maestro.js link
-```
-
-وبعد الاستنساخ اليدوي اربط من المجلد الذي استنسخت فيه، مثلًا:
-
-```bash
-node ~/.claude/skills/maestro/bin/maestro.js link
-```
-
-الأمر `maestro link` يشغّل `npm link` داخل مجلد المهارة: فيصبح الأمر العام `maestro` رابطًا رمزيًا إلى ذلك المجلد، فيشغّل دائمًا الشيفرة الحالية فيه. ثم يتحقق من الرابط ويطبع مجلد npm الذي استقبل الأمر، ويجب أن يكون هذا المجلد ضمن مسار النظام (وهو كذلك عادةً). وتشغيل `npm link` بنفسك داخل المجلد، أو `npm install -g <skill folder>`، يؤدي النتيجة نفسها. في التثبيت لمشروع واحد يكون المجلد هو `.claude/skills/maestro` داخل المشروع، ولبيئة أخرى استخدم المجلد الذي ثبّتّ فيه المهارة. هذه الخطوة لا تحتاج اتصالًا بالشبكة ولا تضيف أي اعتماديات.
-
-وينسخ `maestro link` أيضًا كل مهارة مستقلة داخل مجلد المهارة إلى جوار `maestro` في مجلدات المهارات نفسها — `/maestro-review` و`/maestro-test` و`/maestro-setup` — كرابط junction على ويندوز، أو رابط رمزي في الأنظمة الأخرى، أو نسخة حين تُرفض الروابط. ولا يحذف `maestro unlink` إلا ما أنشأه MAESTRO، ويعرض `maestro doctor` حالتها. وتسجّل النسخة ما نُسخ منها، فيحدّث التحديث النسخة التي لم تلمسها، ويُبقي `maestro unlink` أي ملف أضفته أو غيّرته داخلها ويعرض ما أبقاه.
-
-للتحقق:
-
-```bash
-maestro --version
-maestro --help
-```
-
-وهذه الصيغة تعمل دائمًا حتى بدون مسار النظام: `node ~/.agents/skills/maestro/bin/maestro.js <command>` (أو المجلد الذي استنسخت فيه). والمهارة تقبل الطريقتين. الخطافات المثبتة تستدعي مجلد المهارة بمساره الكامل، فإذا نقلت المجلد أو أعدت تثبيته فأعد تشغيل `maestro -h` في كل مشروع. والأمر `maestro unlink` يزيل الأمر العام مرة أخرى.
-
-لتشغيل الاختبارات داخل مجلد المهارة (لا يوجد شيء يلزم تثبيته قبلها):
-
-```bash
-cd ~/.claude/skills/maestro
-npm test
-```
-
-### التحديث
-
-أمر واحد تشغّله من طرفيتك أنت، لا داخل جلسة وكيل أبدًا (فهناك يرفض بالرمز `OWNER_TERMINAL_REQUIRED` ولا يغيّر شيئًا). شغّله داخل مشروع ليُحدِّث خطافات ذلك المشروع أيضًا:
-
-```bash
-maestro update            # update, relink, verify, refresh hooks, report
-maestro update --dry-run  # print what each step would do; changes nothing
-```
-
-ينفّذ خمس خطوات ويطبع سطرًا واحدًا لكل خطوة (`step N: <name>: ok|skipped|failed`):
-
-١. تحديث مجلد المهارة: `git pull --ff-only` إن كان المجلد نسخة git مستنسخة (التثبيت اليدوي)، وإلا `npx -y skills update maestro -g -y` إن كانت أداة skills هي التي ثبّتته. وإن لم ينطبق أيّ منهما تفشل الخطوة وتذكر أمر إعادة التثبيت.
-٢. الربط: مثل `maestro link` تمامًا.
-٣. التحقق: يجب أن ينجح كلٌّ من `maestro --help` و `scripts/verify-delegates.js`.
-٤. تحديث الخطافات: فقط إن كان في المشروع الحالي مجلد `.maestro/`؛ يعيد تثبيت الخطافات لكل بيئة فيها خطافات MAESTRO مسبقًا. وإلا تُتخطّى.
-٥. الإبلاغ عن تغيّر الإصدار: `maestro <old> -> <new>`.
-
-أي خطوة تفشل توقف التشغيل برمز الخروج ١ وتذكر رقم الخطوة. والأمر `maestro unlink` يلغي ربط الخطوة الثانية.
-
-### إلغاء التثبيت
-
-أمر واحد يزيل المهارة وكل ما يتعلق بها. شغّله من طرفيتك أنت (داخل جلسة وكيل يرفض بالرمز `OWNER_TERMINAL_REQUIRED` ولا يغيّر شيئًا)، ويُفضَّل أن تشغّله داخل مشروع:
-
-```bash
-maestro uninstall --dry-run   # print the plan and the steps with "would"; changes nothing
-maestro uninstall             # print the plan, ask for confirmation, then remove
-maestro uninstall --yes       # no question (needed when there is no terminal)
-```
-
-يطبع أولًا الخطة: كل مشروع ستُزال خطافاته وكل مجلد سيُحذف. وبدون `--yes` يطلب التأكيد؛ وإن لم تكن هناك طرفية يرفض بالرمز `CONFIRMATION_REQUIRED` ولا يغيّر شيئًا. ثم ينفّذ خمس خطوات، سطرًا واحدًا لكل خطوة (`step N: <name>: ok|skipped|failed`):
-
-١. الخطافات: يزيل خطافات MAESTRO من كل مشروع سجّله الأمر `maestro hooks install` (في الملف `~/.maestro/projects.json`) وما زال موجودًا، ومن المشروع الحالي أيضًا. أما مدخلات الخطافات الأخرى في تلك الإعدادات فتبقى كما هي.
-٢. فك الربط: مثل `maestro unlink` تمامًا (يزيل الأمر العام `maestro`).
-٣. المهارة: `npx -y skills remove maestro -g -y` إن كانت أداة skills هي التي ثبّتتها؛ وإلا يحذف مجلد المهارة بنفسه، لكن فقط إن كان المجلد يحوي `SKILL.md` فيه `name: maestro` والملف `bin/maestro.js` (وإلا يرفض بالرمز `NOT_A_MAESTRO_FOLDER` قبل أن يغيّر أي شيء). ولا يحذف أبدًا المجلد الرئيسي للمستخدم ولا جذر نظام الملفات.
-٤. الإعدادات: يحذف `~/.maestro` (أي `MAESTRO_HOME`). والخيار `--keep-config` يُبقيه.
-٥. بيانات المشروع: يبقى مجلد `.maestro/` في كل مشروع (الخطط والسجل والأدلة والأرشيفات). والخيار `--project-data` يحذف مجلد `.maestro/` للمشروع الحالي فقط.
-
-أي خطوة تفشل توقف التشغيل برمز الخروج ١ ويذكر السطر الأخير رقم الخطوة (`maestro: uninstall stopped at step N`)؛ والتشغيل الكامل ينتهي بالسطر `maestro: uninstalled`.
-
-### حل المشكلات
-
-- الرسالة `maestro: command not found`: نفّذ الخطوة الثانية، أو افتح طرفية جديدة حتى يُعاد تحميل مسار النظام. وإن استمرت المشكلة فالمجلد الذي طبعه `maestro link` ليس ضمن مسار النظام: أضِفه إليه.
-- الرسالة `use strict: command not found`: تثبيت قديم بلا سطر shebang الخاص بـ node. حدّث المهارة (شغّل `npx skills add Xenos-ink/MAESTRO-SKILL -g` مرة أخرى) ثم أعد الخطوة الثانية.
-- تشغيل `maestro` يفتح الملف `bin/maestro.js` في محرّر (مثلًا VS Code) بدل أن يشغّله: الأمر رُبط من نسخة أقدم بلا سطر shebang الخاص بـ node، فصارت ملفات الربط (shims) التي كتبها npm تستدعي `maestro.js` مباشرة، فيفتحه ويندوز بالبرنامج المرتبط بامتداده. تحديث المجلد لا يعيد كتابة هذه الملفات، أما الربط من جديد فيعيدها. شغّل مرة واحدة `node ~/.agents/skills/maestro/bin/maestro.js link` (في PowerShell: `node $HOME\.agents\skills\maestro\bin\maestro.js link`، وبعد الاستنساخ اليدوي استخدم المجلد الذي استنسخت فيه)، ثم افتح طرفية جديدة وتحقّق بـ `maestro --version`. في هذه الحالة يعرض `maestro doctor` السطر `command: STALE` ومعه الإصلاح.
-- الأمر `maestro update` يتوقف عند الخطوة الأولى: نسخة git فيها تغييرات محلية أو على فرع آخر لا يمكن تقديمها مباشرة (أصلحها بـ git ثم أعد التشغيل)؛ والمجلد الذي ليس نسخة git ولا مسجَّلًا في ملف قفل أداة skills يجب إعادة تثبيته (`npx skills add Xenos-ink/MAESTRO-SKILL -g`).
-- الأمر `maestro update` يرفض بالرمز `OWNER_TERMINAL_REQUIRED`: شغّلته داخل جلسة وكيل. شغّله من طرفيتك أنت.
-- الأمر `maestro` يفشل برسالة `Cannot find module ...\node_modules\maestro-skill\bin\maestro.js`: الأمر العام ما زال يشير إلى مجلد مهارة حُذف أو نُقل (مثلًا بعد `npx skills remove` بدون `maestro uninstall`). اربط من جديد من المجلد المثبَّت: `node $HOME\.agents\skills\maestro\bin\maestro.js link` في PowerShell، أو `node ~/.agents/skills/maestro/bin/maestro.js link` في bash. وفي PowerShell اكتب `$HOME` لا `~`، لأن node لا يفسّر `~` هناك.
-- الوكيل يقول إن `-d` غير مفعّل مع أنك شغّلت `maestro -d` في طرفيتك: الأمر `maestro -d` في طرفيتك أنت يفعّل تفويض CLI للمشروع كله ويبقى مفعّلًا حتى تشغّل `maestro delegation native` في الطرفية نفسها. شخّص المسألة من جذر المشروع نفسه: الأمر `maestro status` يعرض الوضع ومن فعّله ومتى ويذكر الإعداد الذي يتجاهله، والأمر `maestro session` يطبع السجل. وإذا ذكر `maestro status` ملف `delegation.json` متجاهَلًا (أي أنه بلا حدث `DELEGATION_ENABLED` مطابق)، فشغّل `maestro -d` مرة أخرى من طرفيتك.
-- الوكيل يقول إنه لا يملك أداة Agent (الوكيل الفرعي)، أو لا يستطيع التفويض أصلًا: هناك منسّق آخر مثبَّت في المشروع نفسه. قد يضيف `"Agent"` إلى `permissions.deny` في `.claude/settings.json`، ويثبّت حارسه الخاص. والأمر `maestro doctor` يطبع سطر `conflict:` لكل حالة. استخدم منسّقًا واحدًا لكل مشروع: أزل خطافات ذلك المنسّق وقاعدة المنع تلك من المشروع، أو اعمل مع `-d`.
-- الأمر `maestro phase evidence` أو `maestro phase close` يرفض بـ `TESTS_CHANGED` بعد أن أضافت مهمة مُراجَعة (من المرحلة نفسها أو من مرحلة لاحقة) حالات إلى اختبار قبول عن قصد: سجّل البصمات من جديد بالأمر `maestro phase retest <NN> --by owner --note "<السبب>"`.
-- الأمر `maestro audit verify` يعرض ملفات كتبها تشغيل CLI قديم ولم يسجّلها (تشغيل انتهى بـ timeout قبل الإصدار 0.5.0): `maestro audit attribute <path>... --run <run-id> --by owner --note "<السبب>"`. معرّف التشغيل موجود في `.maestro/evidence/<NN>/<task>/run*/dispatch.json`. وبدون `--run` تُسجَّل الملفات باسمك. التسجيل يغطي محتواها الحالي فقط، فأي تعديل لاحق يظهر من جديد.
-- مهمة لا يمكن قبولها لأن عقدها نفسه خاطئ (مثلًا أمر تحقق مكتوب بعلامات تنصيص مفردة كما في bash، وهي لا يفهمها cmd.exe على Windows): `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<السبب>"`. يحافظ على معرّف المهمة والمنفّذ والنطاق (يمكنه تضييقه فقط)، ويحتفظ بالعقد القديم، ويمسح نتائج المراجعة حتى تُعاد. والعقود الجديدة التي فيها أوامر تحقق بعلامات مفردة تُرفض على Windows عند `task add`.
-- أمر من أوامر maestro يرفض بـ `CONCURRENT_UPDATE`: أمر maestro آخر غيّر حالة المشروع أثناء تشغيله. لم يضِع شيء، شغّله مرة أخرى.
-- الأمر `maestro link` يقول إن الحزمة العامة لا تشير إلى المجلد: تحقّق من `npm prefix -g`، ثم شغّل `maestro unlink` (أو `npm uninstall -g maestro-skill`) واربط من جديد من المجلد الذي تريده.
-
-## البدء السريع
-
-ابدأ بمعالج الإعداد لمرة واحدة: أول تشغيل للأمر `maestro` وحده (بأعلام أو بدونها) يفتح المعالج، والأمر `maestro -h` لا يثبّت الخطافات إلا بعد إتمامه. في طرفية تفاعلية يسألك `maestro` مرة واحدة عن الأداة الافتراضية. وبدون طرفية (داخل جلسة وكيل) يتوقف برمز الخروج ١ ويطبع الأمرين غير التفاعليين:
-
-```bash
-maestro config wizard --json
-maestro config wizard --answer default-cli=<key>
-```
-
-المفتاح `<key>` أحد المحركات المعروضة، أو `none`. يعرض المعالج أدوات البرمجة المدعومة المثبتة فعلًا على جهازك فقط، ولا يسأل مرة ثانية أبدًا، والأمر `maestro config --reset-wizard` يعيد ضبطه.
-
-ليس لـ OpenCode نموذج افتراضي، لذلك إذا اخترت `opencode` يسألك المعالج أيضًا عن النموذج (`provider/model` أو `provider/model#variant`). بدون طرفية أضفه إلى الإجابة، ويمكنك تغييره لاحقًا دون إعادة ضبط المعالج:
-
-```bash
-maestro config wizard --answer default-cli=opencode --model <provider/model>
-maestro config model opencode <provider/model> [--variant <v>]
-```
-
-ولتشغيل واحد فقط: `maestro delegate --contract <file> --tier heavy --model <m> [--variant <v>]`. ومع تفعيل تفويض CLI (إعداد `-d` الخاص بك) ينفّذ ذلك التشغيل عبر منفّذ CLI، وبدونه يطبع الأمر بريفًا أصليًا. والوكيل لا يضيف `-d` بنفسه أبدًا.
-
-بعد ذلك، في المشروع الذي تريد العمل عليه:
-
-```bash
-maestro init
-maestro -h
-maestro doctor
-```
-
-- الأمر `maestro init` ينشئ المجلد `.maestro/` في جذر المشروع.
-- يعرض `maestro -ls` المضيفين واختصاراتهم، والمنفّذين المدعومين، وما اكتشفه على الجهاز والمنفّذ الافتراضي.
-- بعد `maestro init` شغّل من طرفيتك `maestro -h -d -c` لتثبيت خطافات Codex وتفعيل التفويض للمشروع. اختر مع `-h` اختصارًا واحدًا من `-c` لـ Codex أو `-k` لـ Kimi أو `-a` لـ Antigravity أو `-z` لـ ZCode أو `-o` لـ OpenCode أو `-cl` لـ Claude Code.
-- يضبط `maestro --cli kimi` المنفّذ الافتراضي لجميع مشاريع المستخدم دون تشغيل مهمة أو منح التفويض. يمكن الجمع بين الخيارات في `maestro -h -d -c --cli kimi`. يبقى خيار `--cli` بعد `delegate` خاصًا بمهمة واحدة.
-- الأمر `maestro -h` يثبّت خطافات المشروع للبيئة الحالية (من المتغير `MAESTRO_HOST`، والافتراضي `claude-code`). ولبيئة أخرى استخدم `maestro hooks install --host <claude-code|codex|kimi-code|zcode|opencode|antigravity>`.
-- الأمر `maestro doctor` يعرض حالة الخطافات لكل بيئة ويفحص الملفات المضمّنة.
-
-أخيرًا اكتب في جلسة الوكيل `/maestro` أو `/maestro -d` أو `/maestro -h` ثم صف العمل المطلوب.
-
-| الأمر | الأثر |
-|---|---|
-| `maestro` | تنسيق عبر الوكلاء الفرعيين الأصليين |
-| `maestro -d` | المهام الثقيلة (كتابة الكود وإعادة الهيكلة وإصلاح الأخطاء والاختبارات) تذهب إلى أداة برمجة عبر سطر الأوامر؛ ومن طرفيتك يفعّل تفويض CLI للمشروع حتى تشغّل `maestro delegation native` |
-| `maestro delegation native` | إيقاف تفويض CLI للمشروع (من طرفيتك) |
-| `maestro -h` | تثبيت خطافات المشروع |
-| `maestro -d -h` | الاثنان معًا |
-| `maestro -h -d` | مثل السابق تمامًا، فالترتيب والتكرار لا يغيّران شيئًا |
-
-للمراجعة العميقة للقراءة فقط اكتب `/maestro-review`: يثبت كل نتيجة أمام الشيفرة ويكتب المجلد `.maestro/review/<YYYYMMDD-HHMM>/` (ملف `INDEX.md`، وملف `F-NNN.md` لكل نتيجة، وملف `FIX-REQUEST.md`)، ثم يطلب منك تشغيل `/maestro` لإصلاح النتائج عبر البوابات المعتادة. ويتحقق `maestro findings check <dir>` من صلاحية هذا المجلد. والمجلد من مجلدات المشروع (project-level): يبقى في مكانه عند shelve المهمة أو resume، ويستثنيه `maestro init` من Git.
-
-وللاختبار الشامل اكتب `/maestro-test`: يرسم خريطة الشيفرة، ويعطي كل نقطة قابلة للاختبار معرّفًا `S-NNN` وفئة واحدة (`Automated` أو `UI` أو `Manual`)، ويكتب الاختبارات الآلية الناقصة عبر دورة الحياة نفسها المبوَّبة والمفوَّضة والمراجَعة مراجعة مستقلة، ثم يشغّل سيناريوهات Automated وUI، ويكتب المجلد `.maestro/test/<YYYYMMDD-HHMM>/` (ملفات `TEST-PLAN.md` و`AUTOMATED.md` و`UI.md` و`MANUAL.md` و`REPORT.md`). ولكل سيناريو نتيجة متوقعة واحدة دقيقة مأخوذة من السلوك المقصود. ويتحقق `maestro testplan check .maestro/test/<stamp>/TEST-PLAN.md` من الخطة، ويرفض `TESTPLAN_INVALID` عند غياب حقل أو خروج الفئة عن الثلاث أو غموض النتيجة المتوقعة ("works" أو "ok" أو "passes"). والمجلد من مجلدات المشروع (project-level): يبقى في مكانه عند shelve المهمة أو resume، ويستثنيه `maestro init` من Git.
-
-ولإعداد المعمارية اكتب `/maestro-setup`: يبني المصدر المرجعي للمعمارية في المجلد `.maestro/setup/` — مخططًا لمشروع جديد (Greenfield) أو تحليلًا لمشروع قائم (Brownfield)، والوثائق التسع المرقّمة (معمارية النظام، حزمة التقنيات، أنماط التصميم، بنية المشروع، طبقات المعمارية، التواصل والعقود، معايير الهندسة، القيود المعمارية، و`09-release-management.md` لإدارة الإصدارات واستراتيجية التوثيق واستراتيجية النشر) وقرارات المعمارية ADR — ويتحقق من الالتزام بها. وهذا المجلد من مجلدات المشروع (project-level) فلا ينتقل مع shelve أو resume، وهو الجزء الوحيد القابل للمشاركة في Git من `.maestro/`: فأمر `maestro setup init` يعدّل قواعد الاستثناء في Git فيُتتبَّع `.maestro/setup/`، أما سائر مجلدات `.maestro/` — ومنها مجلدا المشروع `review/` و`test/` — فخاصة ويستثنيها `maestro init` في `.git/info/exclude`. وأوامر `maestro setup` هي واجهته: `maestro setup init --mode greenfield` (أو `brownfield`) و`maestro setup check` و`maestro setup discover --task <domain>` و`maestro setup verify` و`maestro setup adr new|approve|list` و`maestro setup policy advisory|strict` و`maestro setup protection status|on|off`. وكل مهارات MAESTRO تكتشف `.maestro/setup/` بالأمر `maestro setup discover` قبل التخطيط أو المراجعة أو الاختبار، وتتوقف عند أي تعارض مع المعمارية بدل تجاوزه؛ وأي تغيير معماري يُسجَّل كقرار ADR جديد. والسياسة الافتراضية `advisory` (تحذيرات ولا تمنع شيئًا، ويُنصح بتشغيل `/maestro-setup` عند غياب المجلد)، أما `strict` فاختيارية وترفض `plan submit` و`phase start` و`delegate` بالرموز `ARCHITECTURE_MISSING` و`ARCHITECTURE_PENDING_ADR` وغيرها. وحماية `.maestro/setup/` مفعّلة افتراضيًا (`SETUP_PROTECTED`)، وأنت وحدك تشغّل `maestro setup protection on` أو `maestro setup protection off` من طرفيتك. ويحفظ المجلد إصداره الخاص لمجموعة الوثائق في الملف `SETUP-VERSION`: تعرض `maestro setup discover` و`maestro setup check` و`maestro status` و`maestro doctor` الحقلين `setup_version` و`setup_state`، وعندما يكون الإعداد قديمًا (outdated) يقترح الوكيل `/maestro-setup` لتحديثه في مكانه — تضيف الوثائق الناقصة فقط وتحدّث `INDEX.md` و`SETUP-VERSION` بلا `--force` (ويرفضه `maestro setup check` بالرمز `SETUP_OUTDATED`، ويرفضه مشروع `strict` بالرمز `ARCHITECTURE_OUTDATED`، أما الإعداد الأحدث من المهارة فيرفضه الرمز `SETUP_VERSION_NEWER` ويعني أن تحدّث MAESTRO).
-
-العلم `-d` قرارك أنت، ويأتي في صورتين:
-
-- من طرفيتك، الأمر `maestro -d` يفعّل تفويض CLI للمشروع كله: يكتب الملف `.maestro/project/delegation.json` ويبقى مفعّلًا في كل محادثة قادمة وفي كل جلسة (بما فيها الجلسات الأخرى وغير المتحقَّقة)، حتى تشغّل `maestro delegation native` في الطرفية نفسها.
-- داخل جلسة الوكيل، الأمر `/maestro -d` يمنح تفويض CLI لهذه المحادثة فقط (`delegation: "cli"` و`set_by: "owner-chat"` مربوطان بـ`session_id` الخاص بها). تبدأ كل محادثة جديدة بالوضع `native`، أما ضغط المحادثة (compaction) فيبقي المنح كما هو.
-
-المنح المخاطبية محفوظة لكل جلسة على حدة في `.maestro/session/grants.json`، فالجلسات المتوازية تحتفظ كلٌّ بمنحها: المنح يسري فقط على الجلسة التي استلمته، وترى الجلسة الأخرى المتحقَّقة الوضع `native` مع الرمز `GRANT_OTHER_SESSION`، أما الجلسة التي لا تستطيع البيئة تعريفها فترى `native` مع الرمز `GRANT_SESSION_UNVERIFIED`. ويتحقق سطر الأوامر من هوية الجلسة المستدعية عبر إثبات (attestation) قصير العمر يُستخدم مرة واحدة تحت `.maestro/session/attestations/` (لأمر CLI وحده). وإعداد طرفيتك يسري على كل جلسة.
-
-الوكيل لا يفعّل `-d` ولا يعطّله أبدًا: ما دام تفويض CLI مطفأً فإن أمره `maestro -d` مرفوض بالرمز `OWNER_TERMINAL_REQUIRED` (أو `OWNER_ESCAPE` على البيئات التي لا يتحقق الحارس من علاماتها)، وأمر `maestro` المجرد من الوكيل لا يلغي إعدادك ولا منحة المحادثة. وللتحقق في أي وقت:
-
-```bash
-maestro status    # الوضع، ومن فعّله ومتى
-maestro session   # يطبع السجل، مثلًا {"delegation": "cli", "set_by": "owner-terminal", "set_at": "..."}
-```
-
-وبدون `-d` لا تعمل أي أداة خارجية: مع الخطافات يرفض الحارس تشغيل أي محرك أو relay بالرمز `CLI_DELEGATION_DISABLED`.
-
-### تبديل المهمّات
-
-عندما توقف مهمّة في منتصفها لتعمل على شيء آخر في مجلد المشروع نفسه، ضع المهمّة كاملةً جانبًا بدل إعادة تسمية `.maestro/` أو حذفه:
-
-```bash
-maestro mission shelve <name> --by owner --note "<كلماتك أنت>"
-maestro mission resume <name> --by owner --note "<كلماتك أنت>"
-maestro mission list
-```
-
-ينقل `shelve` المهمّة كاملةً إلى `.maestro/shelves/<name>/` (مع بيان يحفظ الحالة والخطة وبصمة كل ملف) ويبدأ مهمّة جديدة، أما `resume` فيعيد المهمّة المُؤرشفة كما كانت بالضبط ويضع المهمّة الجارية في جانب. والمجلدات `.maestro/setup/` و`.maestro/review/` و`.maestro/test/` من مجلدات المشروع: لا تنتقل مع shelve أو resume وتبقى في مكانها. هذان الأمران للمالك وحده: داخل جلسة وكيل يرفضان بالرمز `OWNER_TERMINAL_REQUIRED`.
-
-العلم `-h` يعني الخطافات دائمًا. المساعدة هي `maestro --help` أو `maestro help`. والعلم المجهول يُرفض برسالة واضحة. كل الأوامر في [references/cli.md](references/cli.md).
-
-### المراقبة (Monitor)
-
-`maestro monitor` يفتح عرضًا حيًا للقراءة فقط للمهمة في طرفيتك:
-
-```bash
-maestro monitor               # interactive view in a terminal; one snapshot when piped
-maestro monitor --once        # one plain summary and exit
-maestro monitor --json        # one JSON object, no ANSI, and exit
-maestro monitor --interval 500
-maestro monitor --no-mouse
-maestro monitor -web          # loopback web monitor (alias: --web); --port <n>, --no-open
-maestro monitor --help        # usage, keys, sources and limitations
-```
-
-يشغّل `maestro monitor -web` (أو `--web`) مراقب الويب التفاعلي على `127.0.0.1` فقط: الصفحة `/` و`/app.css` و`/app.js` و`/api/snapshot` (لقطة JSON حية من `readSnapshot` دون تخزين مؤقت). يحدد `--port <n>` منفذ الحلقة المحلية (`0..65535`، والافتراضي `0` لمنفذ حر)، ويتخطى `--no-open` فتح المتصفح، ويضبط `--interval <ms>` فترة الاستطلاع في العميل. كل استجابة تحمل سياسة CSP صارمة بلا `unsafe-inline`، ويُرفض ترويسة `Host` الغريبة بالرمز `403`، ويُقبل `GET`/`HEAD` فقط (`405` لغيرها)، والخادم لا يكتب أي ملف. ولا يجوز الجمع بين `-web` و`--once` أو `--json`.
-
-العروض: Overview (`1`) و Agents (`2`) و Activity (`3`) و Files (`4`) و Plan (`5`) و Tasks (`6`) و Help (`?`). يتنقل `Tab` و`Shift-Tab` بينها، والأسهم تختار صفًا أو تمرّر مستندًا، و`Enter` يفتح التفاصيل، و`Esc` يرجع، و`r` يحدّث، و`space` يوقف ويستأنف، و`f` يبدّل متابعة أحدث نشاط، و`q` أو `Ctrl-C` يخرج ويعيد الطرفية إلى حالتها. ومع الفأرة انقر على تبويب أو صف أو زر في التذييل (`Refresh` و`Pause`/`Resume` و`Follow`/`Unfollow` و`Help` و`Back` و`Quit`)، وتُمرّر العجلة الجزء الذي تحت المؤشر؛ و`--no-mouse` يعطّل تتبع الفأرة.
-
-يقرأ `.maestro/project/` (`state.json` و`phases.json` و`history.jsonl` و`delegation.json` و`PLAN.md` و`phases/PHASE-<NN>.md`)، والعقود والموجزات تحت `.maestro/evidence/`، والملف `.maestro/audit/changes.jsonl`، و`.maestro/session/` (`current.json` و`active-runs.json` و`monitor-events.jsonl`)، وسجلات التشغيل (`dispatch.json` و`result.json` و`events.jsonl`) تحت `.maestro/evidence/<phase>/<task>/run/`. وهو لا يكتب شيئًا، ولا يعرض أي رسالة أو استدلال أو وسيط أداة أو سطر أوامر أو قيمة بيئة أو رمز مميز، ويخفي النصوص الشبيهة بالبيانات السرية، ويُبقي كل مسار داخل المشروع، ويعرض الملفات الناقصة أو الجزئية أو التالفة كتحذيرات. وهو يبلّغ عمّا تقوله السجلات: في بيئة بلا خطافات لا يُسجَّل أي حدث أصلي، فالوكيل الغائب مجهول وليس خاملًا. `--interval <ms>` بين 250 و10000 (الافتراضي 1000)، و`NO_COLOR` أو `TERM=dumb` يعطّل الألوان، وخطأ الاستخدام يخرج بالرمز 2، وخارج المشروع يخرج بالرمز 1 ولا ينشئ أي ملف.
+<details>
+<summary>قيود الكتابة وحدود الحماية في كل بيئة</summary>
 
 ## ما الذي يُفرض
 
@@ -372,9 +519,16 @@ maestro monitor --help        # usage, keys, sources and limitations
 
 القائمة الكاملة في [references/prevention-layers.md](references/prevention-layers.md) و [references/integrity-limits.md](references/integrity-limits.md).
 
+</details>
+
+<details>
+<summary>بنية المشروع والاختبارات</summary>
+
 ## بنية المشروع
 
 المستودع:
+
+<div dir="ltr">
 
 ```text
 MAESTRO-SKILL/
@@ -399,7 +553,11 @@ MAESTRO-SKILL/
 └── VERSION             رقم الإصدار
 ```
 
+</div>
+
 ما ينشئه `maestro init` في مشروعك:
+
+<div dir="ltr">
 
 ```text
 .maestro/
@@ -415,13 +573,19 @@ MAESTRO-SKILL/
 └── test/       من مجلدات المشروع: خطط /maestro-test وأدلتها وتقاريرها، خاص
 ```
 
+</div>
+
 الأمر `maestro init` لا يكتب إلا `state.json` و `history.jsonl` ولقطة التدقيق، وتظهر المجلدات والملفات الأخرى مع تقدم دورة الحياة والمهارات المرافقة. ويضيف أيضًا كل مجلد `.maestro` خاص (`project/` و`session/` و`evidence/` و`archive/` و`audit/` و`host/` و`shelves/` و`review/` و`test/`) إلى `.git/info/exclude`؛ ويبقى `.maestro/setup/` وحده قابلًا للمشاركة، ومجلدات المشروع الثلاثة (`setup/` و`review/` و`test/`) لا تنتقل مع shelve أو resume.
 
 ## الاختبارات
 
+<div dir="ltr">
+
 ```bash
 npm test
 ```
+
+</div>
 
 يشغّل هذا الأمر الاختبارات بأداة الاختبار المدمجة في Node. وسجل التشغيل الحي على Claude Code موجود في [tests/live/](tests/live/).
 
@@ -445,6 +609,8 @@ npm test
 | السياق (Context) | مخرجات المنفذين تُحفظ في ملفات ولا يدخل السياق إلا ملخص ومراجع | `dispatch.test.js` و `evidence.test.js` |
 | المراقبة (Monitor) | اللقطة للقراءة فقط والتنقية واحتواء المسارات وواجهة لوحة المفاتيح والفأرة واستعادة الطرفية | `tests/acceptance/monitor.test.js` و `tests/monitor-data.test.js` و `tests/monitor-tui.test.js` و `tests/monitor-hooks.test.js` |
 
+</details>
+
 ## الشكر والمصادر
 
 - التفويض عبر سطر الأوامر يستخدم نسخة مثبتة ومتحققًا من بصماتها من [delegate-skills](https://github.com/amElnagdy/delegate-skills) (رخصة MIT، حقوق النشر (c) 2026 Ahmed Mohammed / amElnagdy؛ انظر [delegates/LICENSE](delegates/LICENSE)).
@@ -455,3 +621,5 @@ npm test
 ## الترخيص
 
 رخصة MIT، حقوق النشر (c) 2026 Ali Nasser. انظر [LICENSE](LICENSE).
+
+</div>
