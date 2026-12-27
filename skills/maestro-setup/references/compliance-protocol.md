@@ -45,6 +45,15 @@ minimal set of documents, so the task reads what it needs and no more. Read the
 returned documents, the constraints, and any ADR whose domain touches the task, before
 writing anything.
 
+The report also carries the setup version: `setup_version`, `current_setup_version`,
+`setup_state` (`current|outdated|newer|invalid`), `outdated`, `newer`, `missing_docs`
+and `update_hint`. When the setup is `outdated` — or `maestro setup check` refuses
+`SETUP_OUTDATED` — propose `/maestro-setup`: it adds only the missing documents from
+the current templates, then updates `INDEX.md` and `SETUP-VERSION`, and never
+reinitializes the folder or uses `--force`. `SETUP_VERSION_NEWER` means the setup is
+newer than the skill: update MAESTRO. `SETUP_INVALID` is a real fault in the setup, not
+a version gap.
+
 ## Compliance verification
 
 `maestro setup verify [--scope <path>] [--task <domain>]` checks the architecture
@@ -79,6 +88,13 @@ own. It follows the project policy:
 A significant architectural decision is recorded in `adrs/ADR-NNN-<slug>.md` with a
 status of `proposed` or `accepted`; the manifest keeps the ADR index in `adrs` and the
 version in `version`.
+
+**Decision file first.** Before step 1, the decision is written to
+`.maestro/setup/decisions/DECISION-NNN-<slug>.md` from `templates/DECISION.md` and
+shown to the owner: a detailed explanation, three options A/B/C with `Pros:` and
+`Cons:`, and a `**Custom:**` slot. No `adrs/ADR-*.md` file is created and no numbered
+document is filled until the owner records a choice and an explanation and the file is
+`decided`.
 
 1. **Propose.** `maestro setup adr new "<title>" --domain <domain>` creates the next
    `ADR-NNN-<slug>.md` with `**Status:** proposed` and records it in `manifest.json`. The

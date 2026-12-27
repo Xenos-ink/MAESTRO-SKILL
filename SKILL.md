@@ -218,17 +218,26 @@ Details: [references/memory.md](references/memory.md), [references/hooks.md](ref
 
 ## Architecture setup
 
-`.maestro/setup/` is the project's Architectural Source of Truth: the eight numbered
-architecture documents, `INDEX.md`, `brownfield-analysis.md` for a Brownfield project,
-`adrs/ADR-NNN-<slug>.md`, and the `cli_only` control files `manifest.json`,
-`policy.json` and `protection.json`. The folder is project-level — it stays in place
-across `shelve` and `resume` — and it is the only shareable folder of `.maestro/`: every
-other `.maestro/` folder is private and git-excluded by `maestro init`. Before planning a
-mission or delegating a task, in every project where this folder exists, discover it first:
-`maestro setup discover --task <domain|text>` prints the documents the task needs,
-pending ADRs and blocking constraints; read the documents it names. `/maestro-setup` is
-the bundled companion skill (alongside `/maestro-review` and `/maestro-test`) that
-creates and updates the folder.
+`.maestro/setup/` is the project's Architectural Source of Truth: the nine numbered
+architecture documents (the last is `09-release-management.md`), `INDEX.md`,
+`SETUP-VERSION` (the document-set version), `brownfield-analysis.md` for a Brownfield
+project, `adrs/ADR-NNN-<slug>.md`, `decisions/DECISION-NNN-<slug>.md`, and the `cli_only`
+control files `manifest.json`, `policy.json` and `protection.json`. The folder is
+project-level — it stays in place across `shelve` and `resume` — and it is the only
+shareable folder of `.maestro/`: every other `.maestro/` folder is private and git-excluded
+by `maestro init`. Before planning a mission or delegating a task, in every project where
+this folder exists, discover it first: `maestro setup discover --task <domain|text>` prints
+the documents the task needs, pending ADRs, blocking constraints and the setup version
+state (`setup_version`, `setup_state`, `missing_docs`, `update_hint`); read the documents
+it names. `/maestro-setup` is the bundled companion skill (alongside `/maestro-review`
+and `/maestro-test`) that creates and updates the folder.
+
+When `maestro setup discover`, `maestro setup check` (gate `SETUP_OUTDATED`),
+`maestro status` or `maestro doctor` reports the setup as outdated (an older
+`SETUP-VERSION` than this skill's), propose running `/maestro-setup`: it adds only the
+missing documents and aligns `INDEX.md` and `SETUP-VERSION`, never recreates the folder
+and never uses `--force`. There is no `maestro setup upgrade` command; a setup newer than
+the skill (`SETUP_VERSION_NEWER`) means the owner updates MAESTRO itself.
 
 Compliance rules:
 
@@ -250,7 +259,7 @@ assume an architecture, report that `.maestro/setup/` is missing and prompt the 
 to run `/maestro-setup`; no workflow is blocked. `strict` is an opt-in
 (`maestro setup policy strict`): only then do `maestro setup verify`, `maestro plan submit`,
 `maestro phase start` and `maestro delegate` refuse with `ARCHITECTURE_MISSING`,
-`ARCHITECTURE_INVALID`, `ARCHITECTURE_PENDING_ADR` or
+`ARCHITECTURE_INVALID`, `ARCHITECTURE_OUTDATED`, `ARCHITECTURE_PENDING_ADR` or
 `ARCHITECTURE_CONSTRAINT_BLOCKED`.
 
 `manifest.json`, `policy.json` and `protection.json` are `cli_only`: change them only

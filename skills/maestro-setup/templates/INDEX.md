@@ -4,6 +4,7 @@ Architectural Source of Truth for {{PROJECT}}.
 
 - Mode: {{MODE}}
 - Version: {{VERSION}}
+- Setup version: {{SETUP_VERSION}}
 - Written: {{DATE}}
 
 The nine numbered documents are modular: update the one document that owns a topic
@@ -26,7 +27,9 @@ headings stay verbatim so `maestro setup check` can verify coverage.
 
 - `brownfield-analysis.md` — Brownfield mode only: As-Is Architecture, Discovered Deviations, To-Be Architecture, each with `file:line` evidence.
 - `adrs/ADR-NNN-<slug>.md` — one Architecture Decision Record per significant decision.
+- `decisions/DECISION-NNN-<slug>.md` — one decision file per architectural decision, shown to the owner before any ADR or numbered document is written.
 - `manifest.json`, `policy.json`, `protection.json` — `cli_only` control files written by `maestro setup`, never edited by hand.
+- `SETUP-VERSION` — the document-set version (semver) read and updated by `/maestro-setup`.
 
 ## Reading order
 

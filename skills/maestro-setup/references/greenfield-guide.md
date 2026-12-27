@@ -25,8 +25,24 @@ before designing; an invented requirement is a defect of its own.
 
 Run `maestro setup init --mode greenfield`. It writes `manifest.json` with
 `status: "draft"`, `policy.json` with `advisory`, `protection.json` with
-`enabled: true`, `INDEX.md`, the nine numbered documents and `adrs/`. Fill those
-documents; do not create a different layout.
+`enabled: true`, `SETUP-VERSION` with the current document-set version, `INDEX.md`, the
+nine numbered documents, `adrs/` and `decisions/`. Fill those documents; do not create
+a different layout.
+
+When the project already has a `.maestro/setup/` at an older setup version —
+`maestro setup discover --json` reports `outdated` with `missing_docs` and `maestro
+setup check` refuses `SETUP_OUTDATED` — do not initialize again: propose
+`/maestro-setup`, add only the missing documents from the current templates with real
+content, then update `INDEX.md` and `SETUP-VERSION`. Never use `--force`, and never
+touch the existing documents, the ADRs or the `cli_only` control files.
+
+## Decision files first
+
+Before filling the numbered documents or creating an ADR, write one decision file per
+architectural decision at `.maestro/setup/decisions/DECISION-NNN-<slug>.md` from
+`templates/DECISION.md`, show it to the owner (detailed explanation, three options
+A/B/C with Pros and Cons, and a `Custom` slot) and wait until `**Status:**` is
+`decided`. Only the decided files become the documents and the ADRs.
 
 ## The nine domains
 
@@ -128,15 +144,18 @@ A developer must be able to place a new file correctly from this document alone.
 
 ## Write and validate
 
-1. Fill `INDEX.md` with the map of the nine documents and the topics each covers.
-2. Fill every document so it is detailed enough to build from, with the required
+1. Write the decision files under `.maestro/setup/decisions/` and collect the owner's
+   choices before any document is filled or any ADR is created.
+2. Fill `INDEX.md` with the map of the nine documents and the topics each covers.
+3. Fill every document so it is detailed enough to build from, with the required
    topic headings kept and the diagrams included.
-3. Run `maestro setup check`. Fix the documents it refuses. Exit 3 names
+4. Run `maestro setup check`. Fix the documents it refuses. Exit 3 names
    `SETUP_INVALID` (a document, topic, Mermaid or placeholder problem),
-   `SETUP_MANIFEST_INVALID` (the manifest) or `SETUP_ADR_INVALID` (an ADR).
-4. When the documents are complete and the check exits 0, run
+   `SETUP_MANIFEST_INVALID` (the manifest) or `SETUP_ADR_INVALID` (an ADR);
+   `SETUP_OUTDATED` means an older setup version to update in place, not a fault.
+5. When the documents are complete and the check exits 0, run
    `maestro setup check --finalize`; the manifest status becomes `active`.
-5. Report the folder, mode, version, status and policy, and tell the user to run
+6. Report the folder, mode, version, status and policy, and tell the user to run
    `/maestro`.
 
 ## Do not

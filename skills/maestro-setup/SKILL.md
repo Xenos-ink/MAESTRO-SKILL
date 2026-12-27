@@ -21,8 +21,10 @@ the project.
 otherwise `node <the maestro skill's directory>/bin/maestro.js`. Exit codes: 0 ok,
 1 runtime failure, 2 usage error, 3 gate refusal. A refusal names the gate:
 `SETUP_INVALID`, `SETUP_MANIFEST_INVALID` and `SETUP_ADR_INVALID` mean the setup folder
-is wrong — fix the documents, never the validator. `ARCHITECTURE_MISSING`,
-`ARCHITECTURE_INVALID`, `ARCHITECTURE_PENDING_ADR` and
+is wrong — fix the documents, never the validator. `SETUP_OUTDATED` means the setup is
+older than this skill: update it in place through `/maestro-setup`, never a new init.
+`SETUP_VERSION_NEWER` means the setup is newer than this skill: update MAESTRO itself.
+`ARCHITECTURE_MISSING`, `ARCHITECTURE_INVALID`, `ARCHITECTURE_PENDING_ADR` and
 `ARCHITECTURE_CONSTRAINT_BLOCKED` occur only when the project policy is `strict`.
 This skill's own templates are `templates/` beside this file.
 
@@ -116,24 +118,39 @@ Every subagent follows core MAESTRO's tier model; the full rules are in
    to a light native subagent with a read-only brief in
    `.maestro/session/briefs/setup-<stamp>-map.md`; the main agent reads only the map
    summary and its `file:line` pointers, never the whole codebase.
-2. **Scaffold.** Run `maestro setup init --mode greenfield` or
-   `maestro setup init --mode brownfield`. It creates `.maestro/setup/` with
-   `manifest.json`, `policy.json`, `protection.json`, `INDEX.md`, the nine numbered
-   documents, `brownfield-analysis.md` for brownfield, and `adrs/`, then makes
-   `.maestro/setup/` shareable in Git. `--force` reinitializes an existing folder.
-3. **Analyze and design.** Follow Mode 1 or Mode 2 below. Delegate the deep
+2. **Check the setup version.** When `.maestro/setup/` already exists, run
+   `maestro setup discover --json` and read `setup_version`, `setup_state` and
+   `missing_docs`. When it is `outdated` (or `setup check` refuses `SETUP_OUTDATED`),
+   propose running `/maestro-setup` and follow the in-place update below: add only the
+   missing documents, then update `INDEX.md` and `SETUP-VERSION`. Never reinitialize an
+   existing setup and never use `--force` for an update.
+3. **Scaffold.** Run `maestro setup init --mode greenfield` or
+   `maestro setup init --mode brownfield` when there is no setup yet. It creates
+   `.maestro/setup/` with `manifest.json`, `policy.json`, `protection.json`,
+   `SETUP-VERSION`, `INDEX.md`, the nine numbered documents,
+   `brownfield-analysis.md` for brownfield, `adrs/` and `decisions/`, then makes
+   `.maestro/setup/` shareable in Git. `--force` reinitializes an existing folder —
+   the update path never uses it.
+4. **Analyze and design.** Follow Mode 1 or Mode 2 below. Delegate the deep
    architecture, layer, design-pattern, deviation and security-boundary analysis to
    specialized native subagent(s) with read-only briefs; write the findings of a
    Brownfield exploration to `.maestro/session/analysis/setup-<stamp>/`. A
    subagent's report is a lead: re-open only the cited `file:line` to verify each
    piece of evidence on disk before it goes into a setup document.
-4. **Write the documents.** Fill the nine numbered documents, `INDEX.md`, and — for
-   Brownfield — `brownfield-analysis.md`, from the templates. Leave no `TODO`,
-   `TBD`, `{{...}}` or placeholder behind, and keep the required topic headings.
-5. **Validate and finalize.** Run `maestro setup check`; fix whatever it refuses and
+5. **Record the decisions first.** For every architectural decision, write one
+   decision file at `.maestro/setup/decisions/DECISION-NNN-<slug>.md` from
+   `templates/DECISION.md`, present it to the owner and wait for the owner's choice
+   and explanation: no `adrs/ADR-*.md` file is created and no numbered document is
+   filled before every decision file is `decided`.
+6. **Write the documents.** Fill the nine numbered documents, `INDEX.md`, and — for
+   Brownfield — `brownfield-analysis.md`, from the templates and the decided
+   decisions, and record every decided ADR with `maestro setup adr new` and the
+   owner's approval. Leave no `TODO`, `TBD`, `{{...}}` or placeholder behind, and
+   keep the required topic headings.
+7. **Validate and finalize.** Run `maestro setup check`; fix whatever it refuses and
    never the validator. When it exits 0 and the documents are complete, run
    `maestro setup check --finalize` to set `manifest.status` to `active`.
-6. **Report and hand off.** Report the folder path, mode, version, status and pending
+8. **Report and hand off.** Report the folder path, mode, version, status and pending
    ADRs, then tell the user to run `/maestro` to start development.
 
 ## Mode 1: Greenfield Setup
@@ -253,6 +270,7 @@ folders the other companion skills write.
   manifest.json                      status (draft|active), version, mode, docs, adrs, constraints  [cli_only]
   policy.json                        advisory (default) | strict                                   [cli_only]
   protection.json                    enabled: true|false                                           [cli_only]
+  SETUP-VERSION                      the document-set version (semver); absent = 1.0.0
   INDEX.md                           the map of the nine documents and their topics
   01-system-architecture.md          System Architecture, Architectural Diagrams
   02-technology-stack.md             Technology Stack
@@ -265,6 +283,7 @@ folders the other companion skills write.
   09-release-management.md           Release Management, Documentation Strategy, Deployment Strategy
   brownfield-analysis.md             brownfield only: As-Is Architecture, Discovered Deviations, To-Be Architecture
   adrs/ADR-NNN-<slug>.md             one Architecture Decision Record per decision
+  decisions/DECISION-NNN-<slug>.md   one decision file per architectural decision, before any ADR
 ```
 
 The nine numbered documents cover all nineteen central architectural topics —
@@ -291,16 +310,74 @@ when an ignore rule covers `.maestro/`. It reports the result as `git_share`;
 `maestro setup discover --json` reports it again. Do not hand-edit the exclude file
 when the CLI already produced the exceptions.
 
+## Version check and updating an existing setup
+
+The setup folder carries its own document-set version, separate from `manifest.version`
+(the content and ADR revision): `SETUP-VERSION` holds one semver line. A legacy setup
+with no `SETUP-VERSION` file is read as the `1.0.0` baseline; the current skill
+publishes `1.1.0`, which adds `09-release-management.md`. `maestro setup discover
+--json` and `maestro setup check` report it as `setup_version`,
+`current_setup_version`, `setup_state` (`current|outdated|newer|invalid`), `outdated`,
+`newer` and `missing_docs`.
+
+- **`outdated`** — the setup is older than the skill and `missing_docs` lists the
+  documents the version gap introduced. When `maestro setup discover`, `maestro setup
+  check` (gate `SETUP_OUTDATED`), `maestro status` or `maestro doctor` reports an
+  outdated setup, propose running `/maestro-setup` to update it in place and never run
+  an init command on it.
+- **`newer`** — the setup was written by a newer skill: `SETUP_VERSION_NEWER` means
+  update MAESTRO itself, because `/maestro-setup` only updates an older setup.
+- **`invalid`** — `SETUP-VERSION` is present but not one `MAJOR.MINOR.PATCH` line;
+  `SETUP_INVALID` is a real fault in the setup, not a version gap.
+
+**The in-place update.** When the owner runs `/maestro-setup` on an outdated setup,
+the skill adds only the missing documents named in `missing_docs` from the current
+`templates/`, filled with real project content and no placeholder, then updates
+`INDEX.md` to the nine-document map and writes the current version into
+`SETUP-VERSION`. It is surgical file work: it never reinitializes the folder, never
+uses `--force`, and never touches the existing `01`–`08` documents,
+`brownfield-analysis.md`, the ADRs, `manifest.json`, `policy.json` or
+`protection.json`. There is no `maestro setup upgrade` command: the update runs
+through this skill.
+
+**Protection during an update.** While `manifest.status` is `active` and protection
+is `on`, direct agent edits under `.maestro/setup/` are refused (`SETUP_PROTECTED`).
+Ask the owner to run `maestro setup protection off` from their own terminal first,
+make the update, then have the owner run `maestro setup protection on` again. When
+protection is off or the manifest is `draft`, the update proceeds directly.
+
+## Decision files
+
+Before the skill creates any `adrs/ADR-NNN-<slug>.md` file or fills the numbered
+architecture documents (`01`–`09`), it writes one decision file per architectural
+decision at `.maestro/setup/decisions/DECISION-NNN-<slug>.md`, from
+`templates/DECISION.md`.
+
+Each file explains the decision and the rejected alternative in detail, carries an
+`## Options` section with three options — `### A`, `### B` and `### C`, each with
+`Pros:` and `Cons:` — a `**Custom:**` slot for the owner's own option or explanation,
+and the fields `**Owner choice:**`, `**Owner explanation:**` and
+`**Status:** proposed|decided`.
+
+- **Present and wait.** Show each decision file to the owner. The owner picks `A`,
+  `B` or `C`, switches to another option, or writes their own explanation in
+  `**Custom:**` and the `**Owner explanation:**`; the skill records the choice and
+  sets `**Status:** decided`.
+- **Nothing architectural before the owner decides.** No `adrs/ADR-*.md` file is
+  created and no numbered document is filled while a decision file is still
+  `proposed`. The ADR and the affected architecture documents are written from the
+  decided choices.
+
 ## CLI workflow
 
 Use the `maestro setup` CLI for every state change of the setup folder.
 
 | Step | Command | What it does |
 |---|---|---|
-| Scaffold | `maestro setup init --mode greenfield` or `maestro setup init --mode brownfield` | creates `.maestro/setup/` with the manifest, policy, protection, `INDEX.md`, the nine numbered documents, `brownfield-analysis.md` (brownfield) and `adrs/`, then fixes Git sharing; `--force` reinitializes |
+| Scaffold | `maestro setup init --mode greenfield` or `maestro setup init --mode brownfield` | creates `.maestro/setup/` with the manifest, policy, protection, `SETUP-VERSION`, `INDEX.md`, the nine numbered documents, `brownfield-analysis.md` (brownfield), `adrs/` and `decisions/`, then fixes Git sharing; `--force` reinitializes |
 | Validate | `maestro setup check [dir]` | validates the manifest, nine documents, nineteen topics, Mermaid presence, placeholders, the Brownfield three-way sections and `file:line` evidence, and every ADR file; exit 3 names the gate |
 | Finalize | `maestro setup check [dir] --finalize` | runs the same check and sets `manifest.status` to `active` |
-| Discover | `maestro setup discover [--task <domain\|text>]` | read-only report of `configured`, path, version, mode, status, policy, protection, `git_share`, required documents for the task, pending ADRs and blocking constraints |
+| Discover | `maestro setup discover [--task <domain\|text>]` | read-only report of `configured`, path, version, `setup_version`, `setup_state`, `missing_docs`, `update_hint`, mode, status, policy, protection, `git_share`, required documents for the task, pending ADRs and blocking constraints |
 | Verify | `maestro setup verify [--scope <path>] [--task <domain>]` | compliance check: `advisory` reports warnings, `strict` exits 3 on a gate |
 | ADR | `maestro setup adr new <title> [--status proposed\|accepted] [--domain <domain>]`, `maestro setup adr approve ADR-NNN --by owner --note "<words>"`, `maestro setup adr list` | creates, accepts (bumping the manifest patch version) or lists an ADR |
 | Policy | `maestro setup policy [show\|advisory\|strict]` | shows or sets the policy; `advisory` is the default |
@@ -400,4 +477,5 @@ mission yourself and do not write product code while waiting.
   seven compliance rules, the discovery and verification mechanism, the ADR workflow,
   the advisory/strict policy and the conflict-stop escalation.
 - `templates/`: `manifest.json`, `INDEX.md`, the nine numbered architecture documents
-  (including `09-release-management.md`), `brownfield-analysis.md` and `ADR.md`.
+  (including `09-release-management.md`), `brownfield-analysis.md`, `ADR.md` and
+  `DECISION.md` (the decision file written to `.maestro/setup/decisions/`).

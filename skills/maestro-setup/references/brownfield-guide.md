@@ -110,26 +110,37 @@ check passes.
 ## Write and validate
 
 1. Run `maestro setup init --mode brownfield`. It creates `.maestro/setup/` including
-   `brownfield-analysis.md` and `adrs/`.
-2. Fill `brownfield-analysis.md` with the three sections and their evidence; fill
+   `SETUP-VERSION`, `brownfield-analysis.md`, `adrs/` and `decisions/`. When the
+   project already has a setup at an older setup version (`maestro setup discover
+   --json` reports `outdated` with `missing_docs`, and `maestro setup check` refuses
+   `SETUP_OUTDATED`), do not initialize again: propose `/maestro-setup`, add only the
+   missing documents from the current templates, then update `INDEX.md` and
+   `SETUP-VERSION` — never use `--force`, and never touch the existing documents, the
+   ADRs or the `cli_only` control files.
+2. Write one decision file per architectural decision at
+   `.maestro/setup/decisions/DECISION-NNN-<slug>.md` from `templates/DECISION.md` and
+   wait for the owner's choice and explanation before any `adrs/ADR-*.md` file is
+   created or any numbered document is filled.
+3. Fill `brownfield-analysis.md` with the three sections and their evidence; fill
    `INDEX.md` and the nine documents (including `09-release-management.md` for the
    release management, documentation strategy and deployment strategy the project
    currently follows).
-3. Document the constraints that a task can block on in
+4. Document the constraints that a task can block on in
    `08-architectural-constraints.md`. `manifest.json` is `cli_only` and currently has no
    dedicated `maestro setup` subcommand to add entries to its `constraints` array
    (`{ "id", "rule", "blocking", "scope"?, "domains"? }`), so do not edit the manifest by
    hand and do not claim a CLI command that does not exist; the constraint text in the
    document is the source the agents read.
-4. For every target change that alters an existing architectural decision, create an
+5. For every target change that alters an existing architectural decision, create an
    ADR: `maestro setup adr new "<title>" --domain <domain>`; it starts `proposed`.
    The owner accepts it with `maestro setup adr approve ADR-NNN --by owner --note
    "<words>"`.
-5. Run `maestro setup check`; fix the documents it refuses. Exit 3 names
-   `SETUP_INVALID`, `SETUP_MANIFEST_INVALID` or `SETUP_ADR_INVALID`.
-6. When it exits 0 and the documents are complete, run
+6. Run `maestro setup check`; fix the documents it refuses. Exit 3 names
+   `SETUP_INVALID`, `SETUP_MANIFEST_INVALID` or `SETUP_ADR_INVALID`; `SETUP_OUTDATED`
+   means an older setup version to update in place, not a fault.
+7. When it exits 0 and the documents are complete, run
    `maestro setup check --finalize`; the manifest status becomes `active`.
-7. Report the folder, mode, version, status, deviations count, and any pending ADRs or
+8. Report the folder, mode, version, status, deviations count, and any pending ADRs or
    blocking constraints, then tell the user to run `/maestro`.
 
 ## Do not

@@ -465,7 +465,14 @@ missing), and `strict` is an opt-in that refuses `plan submit`, `phase start` an
 `delegate` with `ARCHITECTURE_MISSING`, `ARCHITECTURE_PENDING_ADR` and the other
 architecture gates. Protection of `.maestro/setup/` is on by default
 (`SETUP_PROTECTED`); only you can run `maestro setup protection on` or `maestro setup
-protection off` from your own terminal.
+protection off` from your own terminal. The folder keeps its own document-set version in
+`SETUP-VERSION`: `maestro setup discover`, `maestro setup check`, `maestro status` and
+`maestro doctor` report `setup_version` and `setup_state`, and when the setup is outdated
+the agent proposes `/maestro-setup` to update it in place — it adds only the missing
+documents and refreshes `INDEX.md` and `SETUP-VERSION`, never with `--force` (the CLI
+refuses an outdated setup `SETUP_OUTDATED`, and a `strict` project `ARCHITECTURE_OUTDATED`;
+a setup newer than the skill is refused `SETUP_VERSION_NEWER` and means you update
+MAESTRO).
 
 `-d` is yours to give, and it comes in two forms:
 

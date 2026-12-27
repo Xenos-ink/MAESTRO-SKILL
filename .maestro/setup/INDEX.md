@@ -3,10 +3,11 @@
 Architectural Source of Truth for MAESTRO-SKILL.
 
 - Mode: brownfield
-- Version: 1.0.0
+- Version: 1.0.8
+- Setup version: 1.1.0
 - Written: 2026-12-24
 
-The eight numbered documents are modular: update the one document that owns a topic
+The nine numbered documents are modular: update the one document that owns a topic
 instead of rewriting the rest. All documents are in English; the required topic
 headings stay verbatim so `maestro setup check` can verify coverage.
 
@@ -20,6 +21,7 @@ headings stay verbatim so `maestro setup check` can verify coverage.
 | 06-communication-and-contracts.md | Component Communication, Integration Contracts, Error Handling Strategy |
 | 07-engineering-standards.md | Coding Standards, Security Guidelines, Testing Strategy |
 | 08-architectural-constraints.md | Architectural Constraints, Architecture Decision Records (ADRs) |
+| 09-release-management.md | Release Management, Documentation Strategy, Deployment Strategy |
 
 ## Related files
 
@@ -32,3 +34,4 @@ headings stay verbatim so `maestro setup check` can verify coverage.
 1. `01-system-architecture.md` then `05-layer-architecture.md` for the shape of the system.
 2. `04-project-structure.md`, `03-design-patterns.md` and `06-communication-and-contracts.md` for how the code is laid out and talks.
 3. `02-technology-stack.md`, `07-engineering-standards.md` and `08-architectural-constraints.md` for the rules every change must keep.
+4. `09-release-management.md` for how releases are versioned, documented and deployed.

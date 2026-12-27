@@ -1,6 +1,6 @@
 {
   "status": "active",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "mode": "brownfield",
   "docs": [
     {
@@ -190,6 +190,13 @@
       "status": "accepted",
       "domain": "architecture",
       "file": "adrs/ADR-007-exit-codes-a-failing-archive-or-review-exits-3-a-cancelled-u.md"
+    },
+    {
+      "id": "ADR-008",
+      "title": "Versioned setup templates and in-place updates through the maestro-setup skill",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-008-versioned-setup-templates-and-in-place-updates-through-the-m.md"
     }
   ],
   "constraints": []

@@ -5,6 +5,51 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- Setup versioning: `maestro setup init` writes `.maestro/setup/SETUP-VERSION` (`1.1.0`)
+  and creates `.maestro/setup/decisions/`. `maestro setup discover --json` reports
+  `setup_version`, `current_setup_version`, `setup_state` (`current`, `outdated` or
+  `newer`), `outdated`, `newer`, `missing_docs` and `update_hint`; `setup check` refuses
+  an outdated setup with `SETUP_OUTDATED` (naming the missing document, both versions and
+  the `maestro-setup` skill) and a newer marker with `SETUP_VERSION_NEWER`; under the
+  strict policy `setup verify` refuses `ARCHITECTURE_OUTDATED` (the advisory policy warns
+  and names `/maestro-setup`). `maestro status`, `maestro doctor` (text and `--json`) and
+  the `SessionStart` hook show the outdated setup, the missing document and
+  `/maestro-setup`. There is no `setup upgrade` subcommand.
+- Non-destructive in-place update through the `maestro-setup` skill: it checks
+  `SETUP-VERSION`, adds only the missing documents, updates `INDEX.md` and
+  `SETUP-VERSION`, never runs `--force` and points at `/maestro-setup`.
+- Decision files: one `.maestro/setup/decisions/DECISION-NNN-<slug>.md` per decision from
+  the new `skills/maestro-setup/templates/DECISION.md` (a detailed explanation, the three
+  options A, B and C with pros and cons, a Custom option and the owner's choice,
+  explanation and status); it is created and shown to the owner before any ADR and
+  numbered document.
+- `skills/maestro-setup/templates/09-release-management.md` and the release management
+  architecture document (`09-release-management.md`: Release Management, Documentation
+  Strategy, Deployment Strategy), the ninth numbered document.
+- Session identity for chat delegation grants: a `/maestro -d` chat grant is stored per
+  session in `.maestro/session/grants.json`, bound to the conversation's `session_id` and
+  trusted only while its hash-chained `DELEGATION_GRANTED` event matches; a proven other
+  session is refused `GRANT_OTHER_SESSION` and a missing or unproven one
+  `GRANT_SESSION_UNVERIFIED`. `PreToolUse` mints one command-bound, short-lived
+  attestation under `.maestro/session/attestations/` that the CLI claims to prove the
+  calling session.
+- Contract metadata `domain` (`templates/CONTRACT.md`, `references/contract.md`): the
+  contract's domain tag(s); under the strict setup policy a blocking constraint bound to
+  one of them refuses the delegation.
+- `.maestro/setup/` migrated to setup version `1.1.0`: nine numbered documents including
+  `09-release-management.md`, `SETUP-VERSION` `1.1.0`, and `ADR-008` for versioned setup
+  templates and in-place updates through the `maestro-setup` skill.
+
+### Changed
+
+- Merged `feat/session-identity-and-release-doc` into `release/0.10.0`.
+- Version 0.10.0; the release assertion in `tests/acceptance/p06-refs-license.test.js`
+  checks VERSION and `package.json`.
+
 ## [0.9.8] - 2026-12-26
 
 ### Fixed

@@ -90,8 +90,9 @@ function statusLines(items) {
   ];
 }
 
-// One concise architecture status line (D-003/D-004): configured state with
-// version/mode/policy when a manifest exists, missing state otherwise.
+// One concise architecture status line (D-003/D-004, ADR-008): configured
+// state with version/mode/policy when a manifest exists, missing state
+// otherwise, plus the setup version state (outdated/newer/invalid).
 function architectureLine(root) {
   try {
     const manifest = setup.readManifest(root);
@@ -105,7 +106,10 @@ function architectureLine(root) {
       `policy ${setup.getPolicy(root)}`,
       `protection ${setup.getProtection(root) ? 'on' : 'off'}`,
     ];
-    return clip(`architecture: configured at .maestro/setup/ (${parts.join(', ')}) — run \`maestro setup discover\``, MAX_LINE);
+    return clip(
+      `architecture: configured at .maestro/setup/ (${parts.join(', ')})${setup.setupVersionNote(setup.setupVersionState(root))} — run \`maestro setup discover\``,
+      MAX_LINE,
+    );
   } catch {
     return 'architecture: not configured (missing .maestro/setup/)';
   }
