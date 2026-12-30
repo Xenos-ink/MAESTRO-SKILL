@@ -47,4 +47,4 @@ and eight usage-error helpers to drift, and it cannot make `--json` refusals uni
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** A
+- **Approval note:** Approved

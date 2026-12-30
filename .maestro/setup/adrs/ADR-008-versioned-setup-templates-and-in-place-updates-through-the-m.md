@@ -102,4 +102,4 @@ corruption).
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** طيب موافق انطلق
+- **Approval note:** Approved

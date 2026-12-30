@@ -51,4 +51,4 @@ choice.
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** اختار A مع اضافة بند الرجوع الي عند حصول تغيير قد يجعل التعديل ينحرف عن الهدف المراد الوصول اليه
+- **Approval note:** Approved

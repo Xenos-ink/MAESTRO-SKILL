@@ -19,4 +19,4 @@ This decision is recorded in the project Architectural Source of Truth (.maestro
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** A
+- **Approval note:** Approved

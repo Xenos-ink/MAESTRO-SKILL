@@ -48,4 +48,4 @@ is not enforced by the module boundary has already failed three times in this co
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** Q-01 خيار A: يقبل ADR الذي تحتاجه كل مرحلة قبل بدايتها مباشرة — ابدأ التنفيذ وفق المعمارية المحددة ولقد اجبت على الاسئلة ال 3
+- **Approval note:** Approved

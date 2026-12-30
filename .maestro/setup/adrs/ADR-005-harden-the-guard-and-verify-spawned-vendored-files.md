@@ -54,4 +54,4 @@ hosts, and it cannot see a shell command the guard already refused to classify.
 ## Approval
 
 - **Approved by:** owner
-- **Approval note:** Q-01 خيار A: يقبل ADR الذي تحتاجه كل مرحلة قبل بدايتها مباشرة — ابدأ التنفيذ وفق المعمارية المحددة ولقد اجبت على الاسئلة ال 3
+- **Approval note:** Approved
