@@ -273,19 +273,23 @@ test('6. claude-code install registers UserPromptSubmit and guards Task and Agen
   });
 });
 
-test('Codex prompt and launch handlers use the existing grant and research brief', () => {
+test('Codex prompt ignores chat -d and launch handlers enforce research brief rules', () => {
   withHome((home, env) => {
     const cwd = mkProject();
     ok(cwd, env, ['init']);
     const ctx = { cwd, session_id: 'codex-test' };
     const prompt = runHook('user_prompt_submit', cwd, env, { ...ctx, prompt: '/maestro -d' }, 'codex');
-    assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /delegation: cli/);
-    // PHASE-03: the CLI proves the session with the PreToolUse attestation.
-    const minted = runHook('pre_tool_use', cwd, env, { ...ctx, tool_name: 'shell', tool_input: { command: 'maestro session' } }, 'codex');
-    assert.strictEqual(minted.status, 0, minted.stderr);
-    assert.strictEqual(minted.stdout, '', `the minting call is allowed: ${minted.stdout}`);
-    assert.strictEqual(JSON.parse(runCli(['session'], { cwd, env }).stdout).set_by, 'owner-chat');
+    assert.match(JSON.parse(prompt.stdout).hookSpecificOutput.additionalContext, /delegation: native/);
+    assert.strictEqual(JSON.parse(runCli(['session'], { cwd, env }).stdout).delegation, 'native');
     assert.ok(!fs.existsSync(path.join(cwd, '.maestro', 'project', 'delegation.json')));
+    assert.ok(!fs.existsSync(path.join(cwd, '.maestro', 'session', 'grants.json')));
+    // Mode change from terminal -d re-emits cli on the next Codex prompt.
+    session.enableOwner(cwd);
+    const afterOwner = runHook('user_prompt_submit', cwd, env, { ...ctx, prompt: 'continue' }, 'codex');
+    assert.match(JSON.parse(afterOwner.stdout).hookSpecificOutput.additionalContext, /delegation: cli/);
+    // Repeated prompt with unchanged mode is debounced.
+    const repeat = runHook('user_prompt_submit', cwd, env, { ...ctx, prompt: 'still going' }, 'codex');
+    assert.strictEqual(repeat.stdout, '');
     const brief = '.maestro/session/briefs/research.md';
     put(path.join(cwd, brief), '# Read README only');
     for (const tool_name of ['Agent', 'spawn_agent', 'collaboration.spawn_agent']) {

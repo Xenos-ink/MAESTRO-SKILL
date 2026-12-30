@@ -44,8 +44,8 @@ function setupProject(env) {
   const proj = mkProject();
   const res = runCli(['init'], { cwd: proj, env });
   assert.strictEqual(res.status, 0, `maestro init failed: ${res.stderr}`);
-  // D-002: a chained chat grant is what makes the record count.
-  session.grantChat(proj, 'sess-guard-regressions');
+  // ADR-009 (D-001): owner terminal setting enables CLI delegation.
+  session.enableOwner(proj);
   return proj;
 }
 

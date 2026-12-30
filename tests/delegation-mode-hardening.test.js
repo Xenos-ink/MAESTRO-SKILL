@@ -105,11 +105,12 @@ function guardCall(root, sessionId, command) {
   return { hook_event_name: 'PreToolUse', session_id: sessionId, cwd: root, tool_name: 'Bash', tool_input: { command } };
 }
 
-test('owner terminal maestro -d persists the setting while a chat grant is active', () => {
+test('owner terminal maestro -d persists the setting and chat /maestro -d grants nothing', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-grant');
     ownerPrompt(root, env, 'conv-grant', '/maestro -d');
-    assert.strictEqual(modeFor(root, env, 'conv-grant').set_by, 'owner-chat', 'the chat grant is on first');
+    assert.strictEqual(modeFor(root, env, 'conv-grant').delegation, 'native', 'chat prompt grants nothing');
+    assert.strictEqual(modeFor(root, env, 'conv-grant').set_by, undefined, 'no owner-chat grant');
 
     runOk(root, env, ['-d']);
     assert.strictEqual(mode(root, env).set_by, 'owner-terminal', 'the owner terminal -d persists the setting');
@@ -120,20 +121,21 @@ test('owner terminal maestro -d persists the setting while a chat grant is activ
   });
 });
 
-test('an agent maestro -d under a chat grant still persists nothing', () => {
+test('an agent maestro -d after a chat /maestro -d prompt is refused and persists nothing', () => {
   inProject((root, env) => {
     const agent = agentEnv(env);
     newConversation(root, env, 'conv-a');
     ownerPrompt(root, env, 'conv-a', '/maestro -d');
 
-    // PHASE-03: the agent's CLI proves its session with the hook's attestation.
-    mint(root, env, 'conv-a', 'maestro -d');
-    runOk(root, agent, ['-d']);
-    assert.strictEqual(modeFor(root, env, 'conv-a').set_by, 'owner-chat', 'no escalation to owner-terminal');
+    const res = runCli(['-d'], { cwd: root, env: agent });
+    assert.strictEqual(res.status, 3, `agent maestro -d must exit 3 (got ${res.status})`);
+    assert.match(res.stderr, /OWNER_TERMINAL_REQUIRED/);
+    assert.strictEqual(modeFor(root, env, 'conv-a').delegation, 'native', 'no escalation');
     assert.ok(!fs.existsSync(path.join(projectDir(root), 'delegation.json')), 'no persistent setting is written');
+    assert.ok(!fs.existsSync(path.join(root, '.maestro', 'session', 'grants.json')), 'no grants.json is written');
 
     newConversation(root, env, 'conv-b');
-    assert.strictEqual(mode(root, env).delegation, 'native', 'the grant does not survive into the next conversation');
+    assert.strictEqual(mode(root, env).delegation, 'native', 'remains native in the next conversation');
   });
 });
 
@@ -218,7 +220,7 @@ test('a lone static invocation is left to the CLI, and reading markers or words 
   });
 });
 
-test('only leading /maestro flags grant, and a prompt without a session_id grants nothing', () => {
+test('no /maestro prompt grants CLI delegation, with or without session_id (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-parse');
     for (const prompt of [
@@ -227,6 +229,9 @@ test('only leading /maestro flags grant, and a prompt without a session_id grant
       '/maestro do not use -d',
       'please run "/maestro -d"',
       '/maestro\n\n```\n-d\n```',
+      '/maestro -d',
+      '/maestro -h -d',
+      '/maestro --delegate',
     ]) {
       ownerPrompt(root, env, 'conv-parse', prompt);
       assert.strictEqual(mode(root, env).delegation, 'native', `${JSON.stringify(prompt)}: must not grant`);
@@ -234,29 +239,25 @@ test('only leading /maestro flags grant, and a prompt without a session_id grant
 
     ownerPrompt(root, env, null, '/maestro -d');
     assert.strictEqual(mode(root, env).delegation, 'native', 'a payload without session_id must not grant');
-
-    for (const prompt of ['/maestro -d', '/maestro -h -d', '/maestro --delegate']) {
-      ownerPrompt(root, env, 'conv-parse', prompt);
-      assert.strictEqual(modeFor(root, env, 'conv-parse').set_by, 'owner-chat', `${JSON.stringify(prompt)}: must grant`);
-    }
+    assert.ok(!fs.existsSync(path.join(root, '.maestro', 'session', 'grants.json')), 'no grants.json written');
   });
 });
 
-test('a chat grant is bound to its conversation: resume of another id drops it', () => {
+test('chat /maestro -d grants nothing before or after session resume (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-a');
     ownerPrompt(root, env, 'conv-a', '/maestro -d');
-    assert.strictEqual(modeFor(root, env, 'conv-a').delegation, 'cli');
+    assert.strictEqual(modeFor(root, env, 'conv-a').delegation, 'native');
 
     newConversation(root, env, 'conv-b', 'resume');
     const others = modeFor(root, env, 'conv-b');
-    assert.strictEqual(others.delegation, 'native', 'a resume of another session_id must not inherit the grant');
-    assert.ok(String(others.ignored).includes('GRANT_OTHER_SESSION'), `the reason names the other session's grant: ${others.ignored}`);
+    assert.strictEqual(others.delegation, 'native', 'resume stays native');
+    assert.ok(!String(others.ignored || '').includes('GRANT_OTHER_SESSION'), `no GRANT_OTHER_SESSION: ${others.ignored}`);
 
     newConversation(root, env, 'conv-b');
     ownerPrompt(root, env, 'conv-b', '/maestro -d');
     newConversation(root, env, 'conv-b', 'resume');
-    assert.strictEqual(modeFor(root, env, 'conv-b').delegation, 'cli', 'a resume of the same session_id keeps the grant');
+    assert.strictEqual(modeFor(root, env, 'conv-b').delegation, 'native', 'resume of same session_id also stays native');
   });
 });
 
@@ -396,7 +397,7 @@ test('a forged enable after a real disable stays native and never shows the disa
   });
 });
 
-test('a forged owner-chat record turns nothing on and status names it', () => {
+test('a forged owner-chat record or grants.json turns nothing on (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-forged');
     const file = path.join(root, '.maestro', 'session', 'current.json');
@@ -406,39 +407,33 @@ test('a forged owner-chat record turns nothing on and status names it', () => {
       JSON.stringify({ ...record, delegation: 'cli', set_by: 'owner-chat', session_id: 'conv-forged', ts: new Date().toISOString() }),
     );
 
-    assert.strictEqual(mode(root, env).delegation, 'native', 'a record with no chained grant is ignored');
+    assert.strictEqual(mode(root, env).delegation, 'native', 'a forged owner-chat record is ignored');
     const status = runOk(root, env, ['status']).stdout;
-    assert.ok(status.includes('session record says owner-chat with no matching DELEGATION_GRANTED event'), status);
+    assert.match(status, /delegation: native/, status);
     const blocked = guard.evaluate(guardCall(root, 'conv-forged', 'codex exec "task"'), root, {});
     assert.strictEqual(blocked.code, 'CLI_DELEGATION_DISABLED', 'the guard treats it as native');
 
-    // Even with a real grant event shape, a changed grant body does not match
-    // the digest the hook recorded (per-session grants live in grants.json).
-    newConversation(root, env, 'conv-real');
-    ownerPrompt(root, env, 'conv-real', '/maestro -d');
-    const granted = JSON.parse(fs.readFileSync(file, 'utf8'));
-    fs.writeFileSync(file, JSON.stringify({ ...granted, ts: '2026-01-01T00:00:00.000Z' }));
+    // A forged grants.json file is also ignored under ADR-009.
     const grantsFile = path.join(root, '.maestro', 'session', 'grants.json');
-    const grants = JSON.parse(fs.readFileSync(grantsFile, 'utf8'));
-    grants['conv-real'] = { ...grants['conv-real'], ts: '2026-01-01T00:00:00.000Z' };
-    fs.writeFileSync(grantsFile, JSON.stringify(grants, null, 2));
-    assert.strictEqual(session.effective(root, 'conv-real').delegation, 'native', 'a tampered grant body does not match');
+    fs.writeFileSync(
+      grantsFile,
+      JSON.stringify({ 'conv-forged': { delegation: 'cli', set_by: 'owner-chat', ts: '2026-01-01T00:00:00.000Z' } }, null, 2),
+    );
+    assert.strictEqual(session.effective(root, 'conv-forged').delegation, 'native', 'grants.json is ignored');
   });
 });
 
-test('a real chat grant appends a chained DELEGATION_GRANTED event bound to its conversation', () => {
+test('a chat /maestro -d prompt appends no DELEGATION_GRANTED event (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-evt');
     ownerPrompt(root, env, 'conv-evt', '/maestro -d');
     const event = [...history.readHistory(root)].reverse().find((line) => line.type === 'DELEGATION_GRANTED');
-    assert.ok(event, 'the prompt hook appends DELEGATION_GRANTED');
-    assert.strictEqual(event.data.session_id, 'conv-evt', 'the event is bound to the payload session_id');
-    assert.match(event.data.grant_sha256, /^[a-f0-9]{64}$/, 'the event records the grant body digest');
+    assert.strictEqual(event, undefined, 'the prompt hook must not append DELEGATION_GRANTED');
     history.verifyIntegrity(root, history.readStateFile(root));
 
     const record = modeFor(root, env, 'conv-evt');
-    assert.strictEqual(record.set_by, 'owner-chat');
-    assert.strictEqual(record.set_at, event.ts, 'maestro session takes set_at from the chained event');
+    assert.strictEqual(record.delegation, 'native');
+    assert.strictEqual(record.set_by, undefined);
   });
 });
 
@@ -479,34 +474,32 @@ test('evaluator and wrapper words count only in command position', () => {
   });
 });
 
-test('a SessionStart without a session_id opens a native record and keeps per-session grants with their session', () => {
+test('a SessionStart without a session_id stays native after a chat /maestro -d prompt (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-noid');
     ownerPrompt(root, env, 'conv-noid', '/maestro -d');
-    assert.strictEqual(modeFor(root, env, 'conv-noid').delegation, 'cli');
+    assert.strictEqual(modeFor(root, env, 'conv-noid').delegation, 'native');
 
     runHook('session_start', root, env, { hook_event_name: 'SessionStart', source: 'resume' });
-    assert.strictEqual(mode(root, env).delegation, 'native', 'an unproven session cannot claim the grant');
-    const blocked = guard.evaluate(guardCall(root, undefined, 'codex exec "task"'), root, {});
-    assert.strictEqual(blocked.code, 'CLI_DELEGATION_DISABLED', 'an unproven caller is native');
-    assert.ok(blocked.reason.includes('GRANT_SESSION_UNVERIFIED'), blocked.reason);
-    const other = guard.evaluate(guardCall(root, 'conv-other', 'codex exec "task"'), root, {});
-    assert.strictEqual(other.code, 'CLI_DELEGATION_DISABLED', 'another session is native');
-    assert.ok(other.reason.includes('GRANT_OTHER_SESSION'), other.reason);
-    const own = guard.evaluate(guardCall(root, 'conv-noid', 'codex exec "task"'), root, {});
-    assert.strictEqual(own.code, 'CLI_DIRECT_LAUNCH', 'the grant stays bound to its own session');
+    assert.strictEqual(mode(root, env).delegation, 'native');
+    for (const sid of [undefined, 'conv-other', 'conv-noid']) {
+      const blocked = guard.evaluate(guardCall(root, sid, 'codex exec "task"'), root, {});
+      assert.strictEqual(blocked.code, 'CLI_DELEGATION_DISABLED', `${sid || '(none)'}: stays native`);
+      assert.ok(!blocked.reason.includes('GRANT_SESSION_UNVERIFIED'), blocked.reason);
+      assert.ok(!blocked.reason.includes('GRANT_OTHER_SESSION'), blocked.reason);
+    }
   });
 });
 
-test('the guard does not carry a chat grant into another conversation', () => {
+test('the guard keeps engine launches disabled in all conversations after chat /maestro -d (ADR-009)', () => {
   inProject((root, env) => {
     newConversation(root, env, 'conv-a');
     ownerPrompt(root, env, 'conv-a', '/maestro -d');
 
     const own = guard.evaluate(guardCall(root, 'conv-a', 'codex exec "task"'), root, {});
-    assert.strictEqual(own.code, 'CLI_DIRECT_LAUNCH', 'the grant applies to its own conversation');
+    assert.strictEqual(own.code, 'CLI_DELEGATION_DISABLED', 'chat prompt does not enable cli for conv-a');
 
     const other = guard.evaluate(guardCall(root, 'conv-b', 'codex exec "task"'), root, {});
-    assert.strictEqual(other.code, 'CLI_DELEGATION_DISABLED', 'a concurrent conversation must not inherit the grant');
+    assert.strictEqual(other.code, 'CLI_DELEGATION_DISABLED', 'conv-b stays native too');
   });
 });

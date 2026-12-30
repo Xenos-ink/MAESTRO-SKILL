@@ -43,9 +43,11 @@ pre_tool_use hook.
   CLI-only files apply, never the enclosing project's.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
-  `project/memory.json`, `project/phases.json`, `project/audit-ignore` (what the audit's
+  `project/memory.json`, `project/phases.json`, `project/delegation.json`,
+  `project/guard-pause.json`, `project/audit-ignore` (what the audit's
   content snapshot skips is the owner's call), `session/current.json`,
-  `session/active-runs.json`, everything under `archive/`, `audit/`, `host/` and `shelves/`,
+  `session/active-runs.json`, `setup/manifest.json`, `setup/policy.json`,
+  `setup/protection.json`, everything under `archive/`, `audit/`, `host/` and `shelves/`,
   and the raw relay output: every `run*` directory under `evidence/` at any depth, so `run/`
   and the renamed earlier output `run-<id>-previous/`): `CLI_ONLY_FILE`, for every actor.
   The ancestor directories of those CLI-only paths (`.maestro/project`, `.maestro/session`,
@@ -188,8 +190,11 @@ pre_tool_use hook.
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
 - Owner-terminal commands are also refused by the CLI itself (it holds however the command
   line was spelled): `maestro -d` (and the `delegate` command with `-d`) when CLI delegation is not
-  already on, `maestro delegation native`, `maestro hooks remove`, `maestro hooks restore`,
-  `maestro hooks install --advisory`, `maestro --cli`, `maestro link` and `maestro unlink` exit 3
+  already on, `maestro delegation native`, `maestro guard pause`, `maestro guard resume`,
+  `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`,
+  `maestro setup protection on`, `maestro setup protection off`, `maestro --cli`,
+  `maestro link`, `maestro unlink`, `maestro update`, `maestro uninstall`,
+  `maestro mission shelve`, and `maestro mission resume` exit 3
   `OWNER_TERMINAL_REQUIRED` when the process
   runs inside an agent session, detected by any non-empty one of the environment markers
   `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`,
@@ -208,21 +213,30 @@ pre_tool_use hook.
   `[Environment]::SetEnvironmentVariable(...)`, and wrappers (`bash -c`, `cmd /c`,
   `Start-Process`). What remains is a script file or an interpreter the agent runs, whose
   contents the scan cannot see, and `sudo` on Linux and macOS (`env_reset` drops the
-  markers): the honest limits below. The chat grant's conversation binding is enforced
-  for hooks from the host payload `session_id` (SessionStart resets it; UserPromptSubmit
-  binds it; the guard compares it) and for the CLI from a PreToolUse attestation: the
-  grant (`session/grants.json`, chained `DELEGATION_GRANTED`) applies only to the proven
-  session that received it, a proven other session is `GRANT_OTHER_SESSION` and a missing
-  or unproven one is `GRANT_SESSION_UNVERIFIED`. Attestation layer (D-003): for an
-  allowed maestro shell command (`delegate`, `session`, `status` or bare `maestro`) with
-  a non-empty payload `session_id`, the hook mints one JSON file under
-  `.maestro/session/attestations/` (`session_id`, `subcommand`, `binding`, `cwd`,
-  `expires_at` at most 30 seconds ahead); `binding` is the sha256 of the contract file
-  for `delegate` and the sha256 of the JSON argument list otherwise. The CLI claims one
-  matching attestation atomically, so it is single-use; expired, claimed, wrong-command,
-  wrong-binding or ambiguous attestations are ignored. The directory is CLI-only
-  (`CLI_ONLY_DIRS` in `hooks/core/guard-paths.js`; `CLI_ONLY_FILE` for every actor),
-  and the owner's persistent `project/delegation.json` setting applies to every session.
+  markers): the honest limits below. CLI delegation is **terminal-only**: chat
+  `/maestro -d` grants are retired/removed. The sole switch is
+  `.maestro/project/delegation.json` (`set_by: "owner-terminal"`, backed by its chained
+  `DELEGATION_ENABLED` event recording the file's sha256), which applies to every session
+  until the owner runs `maestro delegation native` from their own terminal.
+- **Guard pause boundaries** (`maestro guard pause` / `maestro guard resume`, owner-terminal
+  only). For small standalone tweaks, the owner may pause enforcement from their own
+  terminal, writing the CLI-only file `.maestro/project/guard-pause.json` backed by a
+  hash-chained `GUARD_PAUSED` event (sha256 match). A `guard-pause.json` without a
+  matching `GUARD_PAUSED` event is ignored. While a verified pause is active:
+  - Lifted: product-write guards (`MAIN_AGENT_PRODUCT_WRITE`), `SUBAGENT_WITHOUT_BRIEF`,
+    and delegation-mode checks (`CLI_DELEGATION_REQUIRED`, `CLI_DELEGATION_DISABLED`,
+    `CLI_DIRECT_LAUNCH`).
+  - Still enforced: `CLI_ONLY_FILE` (including `project/guard-pause.json` and
+    `project/delegation.json`), `SETUP_PROTECTED`, `HARDLINK_TARGET`,
+    `HOOK_ENTRY_INVOKED`, `HOOK_SELF_REMOVE`, `GIT_TAMPER`, `OWNER_ESCAPE`, and
+    `OWNER_TERMINAL_REQUIRED` (so the agent cannot self-resume or tamper with state).
+  - Audit: `post_tool_use` records `main` writes during a verified pause with actor
+    `owner-bypass`. On `maestro guard resume`, changes since the pre-pause snapshot
+    (`.maestro/audit/guard-pause-snapshot.json`) are attributed to actor `owner`,
+    `GUARD_RESUMED` is appended, and the pause files are removed.
+  - Lifecycle gates: `phase close`, `executing -> final_audit`, `maestro audit final`,
+    `final_audit -> reporting`, and `reporting -> archived` / `archive --reason final`
+    refuse `GUARD_PAUSED` (exit 3) until the owner runs `maestro guard resume`.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.
@@ -358,19 +372,12 @@ desync makes the raw pass keep an XML tag and read it as a redirect: a command w
 holding both a `<tag>` and an apostrophe (`@'⏎<div> it's⏎'@`). Drop the comment or write
 the command another way.
 
-The session attestation is a short-lived file, not a capability. It is bound to the
-subcommand, the argument list (or the contract file's bytes for `delegate`), the
-canonical cwd and the payload `session_id`, expires after at most 30 seconds, is claimed
-atomically once, and an ambiguous or non-matching claim fails closed
-(`GRANT_SESSION_UNVERIFIED`). The guard denies visible writes into
-`.maestro/session/attestations/` (`CLI_ONLY_FILE`), but a process the agent starts can
-still write a forged attestation file for a session id it knows, or compute the binding,
-because the directory has no OS permission boundary; an interpreter can likewise edit
-`.maestro/session/grants.json` (the chained `DELEGATION_GRANTED` event still decides
-whether a grant counts, and recomputing the chain remains possible as in
-[integrity-limits.md](integrity-limits.md)). On hosts whose hook payload carries no
-verified session id, every chat grant stays unproven there and only the owner's
-persistent terminal setting applies.
+Terminal-only delegation relies on `.maestro/project/delegation.json` backed by its
+hash-chained `DELEGATION_ENABLED` event. Because the directory has no OS permission
+boundary, a process started by the agent can still edit files or recompute the hash chain
+(see [integrity-limits.md](integrity-limits.md)). Chat `/maestro -d` grants and session
+attestations are retired/removed; only the owner's persistent terminal setting turns CLI
+delegation on.
 
 The project root is chosen from the session directory by a file test, not by proof. A
 process that can write product files (a subagent while the phase is in progress, or an
@@ -413,9 +420,8 @@ interpreter does inside its own process. The owner-terminal rule — for hook re
   time, and the setting file's sha256); a setting file without a matching enable is
   ignored, and `maestro status`/`maestro session` name it as an unrecorded change.
   `enableOwner` itself writes the event, so an interpreter that calls it makes a visible
-  enable. A chat grant is likewise honoured only with its chained `DELEGATION_GRANTED`
-  event, so a directly forged `owner-chat` record is ignored and named. Recomputing the
-  whole hash chain is still possible with local code (integrity-limits.md).
+  enable. Recomputing the whole hash chain is still possible with local code
+  ([integrity-limits.md](integrity-limits.md)).
 
 MCP write verbs outside the guard list get through. An `mcp__*` tool is treated as a write
 only when its name contains a known verb as a substring (write, edit, create, update,
@@ -462,16 +468,20 @@ implementer can act as the executor while its run is active. The main agent neve
 token (it is not printed, nor written to the brief or the evidence), but this separates the
 main agent from the implementer, not the implementer from its own tools.
 
-An active-run record is left behind if the maestro process is killed hard. `maestro
-delegate` removes its record from `.maestro/session/active-runs.json` in a finally block,
-which does not run when the process is killed (SIGKILL, a closed terminal, a crash of
-Node itself). The record's token then stays valid, and any process holding it is judged
-as that CLI executor, until the record is removed from the file.
+An active-run record is pruned by parent-PID liveness and expiry (`pid` and `expires_at`).
+`maestro delegate` writes its own `pid` (`process.pid`) and an `expires_at` bound into
+`.maestro/session/active-runs.json` under the project lock and removes the record in a
+`finally` block. If the `maestro` process is killed hard (SIGKILL, closed terminal, Node
+crash), `maestro run cleanup` (and live-run gates such as `guard pause`, `recontract`, and
+`rework` from `delegated`) prune records whose parent `pid` is no longer alive or whose
+`expires_at` has passed. Honest limits of parent-PID liveness: if the OS reuses a dead
+parent's PID, a stale record can look live until `expires_at`; if a relay child survives
+its killed parent as an orphan, the record is treated as stale even though the child may
+still write; and legacy records without `pid` and `expires_at` stay treated as live until
+removed manually.
 
-Concurrent dispatches update `active-runs.json` without a lock. Each `maestro delegate`
-reads the file, adds or removes its record and writes it back, so two dispatches running
-at the same time can overwrite each other's change: a live run can lose its record (its
-writes are then judged as the main agent's) or a finished run's record can come back.
+Updates to `active-runs.json` run under the project lock (`withLock`), preventing lost
+updates between concurrent `maestro delegate` / `maestro run cleanup` calls.
 
 Kimi Code 2.5.3 does not load project hooks (live-verified 2026-11-18). It reads hooks
 only from the user config `~/.kimi-code/config.toml`; the `.kimi-code/local.toml` that

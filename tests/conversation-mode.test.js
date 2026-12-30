@@ -125,13 +125,14 @@ test('4b. a shelved cli does not come back on resume', () => {
   });
 });
 
-test('4c. a chat grant survives shelve and resume for its conversation only', () => {
+test('4c. chat /maestro -d grants nothing across shelve and resume (ADR-009)', () => {
   withHome((home, env) => {
     const root = mkProject();
     assert.strictEqual(runCli(['config', 'wizard', '--answer', 'default-cli=none'], { cwd: root, env }).status, 0);
     assert.strictEqual(runCli(['init'], { cwd: root, env }).status, 0);
     prompt(root, env, 'conv-X', '/maestro -d');
-    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), true, 'the grant is on first');
+    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), false, 'chat prompt never grants');
+    assert.strictEqual(fs.existsSync(path.join(root, '.maestro', 'session', 'grants.json')), false, 'no grants.json written');
 
     const grantEvents = () =>
       fs.readFileSync(path.join(root, '.maestro', 'project', 'history.jsonl'), 'utf8').trim().split('\n')
@@ -139,17 +140,15 @@ test('4c. a chat grant survives shelve and resume for its conversation only', ()
         .filter((l) => l.type === 'DELEGATION_GRANTED');
 
     assert.strictEqual(runCli(['mission', 'shelve', 'first', '--by', 'owner', '--note', 'switch'], { cwd: root, env }).status, 0);
-    assert.strictEqual(grantEvents().at(-1).data.carried_by, 'mission shelve', 'the carried grant names its origin');
-    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), true, 'shelve keeps the grant for its conversation');
-    assert.strictEqual(session.delegationEnabled(root, 'conv-Y'), false, 'the grant does not spread on shelve');
+    assert.strictEqual(grantEvents().length, 0, 'no DELEGATION_GRANTED event after shelve');
+    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), false);
 
     assert.strictEqual(
       runCli(['mission', 'resume', 'first', '--by', 'owner', '--note', 'back', '--shelve-as', 'second'], { cwd: root, env }).status,
       0,
     );
-    assert.strictEqual(grantEvents().at(-1).data.carried_by, 'mission resume', 'the restored grant names its origin');
-    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), true, 'resume keeps the grant for its conversation');
-    assert.strictEqual(session.delegationEnabled(root, 'conv-Y'), false, 'the grant does not spread on resume');
+    assert.strictEqual(grantEvents().length, 0, 'no DELEGATION_GRANTED event after resume');
+    assert.strictEqual(session.delegationEnabled(root, 'conv-X'), false);
   });
 });
 

@@ -16,6 +16,7 @@
 const fs = require('node:fs');
 
 const audit = require('../../../lib/core/audit.js');
+const guardPause = require('../../../lib/core/guard-pause.js');
 const paths = require('../../../lib/core/paths.js');
 const guard = require('../guard.js');
 const monitor = require('./monitor_activity.js');
@@ -57,7 +58,8 @@ function run(ctx) {
   } catch {
     changed = []; // malformed tool_input: still record that the tool ran
   }
-  const actor = guard.resolveActor(payload, root, ctx.env).label;
+  const resolvedActor = guard.resolveActor(payload, root, ctx.env).label;
+  const actor = resolvedActor === 'main' && guardPause.isPaused(root) ? 'owner-bypass' : resolvedActor;
   const ok = ctx.event !== 'post_tool_use_failure' && !payload.error;
   audit.appendChange(root, {
     tool: payload.tool_name,

@@ -144,7 +144,7 @@ test('R2-2: a redundant -d while the owner setting is on writes nothing and stay
   });
 });
 
-test('R2-3: a bare maestro run does not drop the chat grant of the conversation', () => {
+test('R2-3: chat /maestro -d grants nothing, and a bare maestro run preserves the owner setting', () => {
   inProject((root, env) => {
     const agent = { ...env, CLAUDECODE: '1' };
     runHook('session_start', root, agent, { hook_event_name: 'SessionStart', session_id: 'conv-grant', source: 'startup' });
@@ -153,19 +153,18 @@ test('R2-3: a bare maestro run does not drop the chat grant of the conversation'
       session_id: 'conv-grant',
       prompt: '/maestro -d',
     });
-    assert.strictEqual(record(root).set_by, 'owner-chat', 'the chat grant is on first');
+    assert.strictEqual(record(root).delegation, 'native', 'chat prompt grants nothing');
+    assert.strictEqual(record(root).set_by, undefined, 'no owner-chat grant is recorded');
+    assert.strictEqual(fs.existsSync(path.join(root, '.maestro', 'session', 'grants.json')), false);
 
-    // A bare run in an environment without any session marker (antigravity):
-    // the hook attests the call for the conversation, and the bare run must not
-    // drop the grant.
-    mint(root, env, 'conv-grant', 'maestro');
-    runOk(root, env, []);
-    assert.strictEqual(record(root).delegation, 'cli', 'the grant survives the bare run');
-    assert.strictEqual(record(root).set_by, 'owner-chat', 'the grant is still the owner chat');
+    // Enable from the owner's terminal, then run bare maestro inside an agent session.
+    runOk(root, env, ['-d']);
+    runOk(root, agent, []);
+    assert.strictEqual(record(root).delegation, 'cli', 'the owner setting survives the bare run');
+    assert.strictEqual(record(root).set_by, 'owner-terminal', 'still set by owner-terminal');
 
-    mint(root, env, 'conv-grant', 'maestro session');
-    const shown = JSON.parse(runOk(root, env, ['session']).stdout);
+    const shown = JSON.parse(runOk(root, agent, ['session']).stdout);
     assert.strictEqual(shown.delegation, 'cli');
-    assert.strictEqual(shown.set_by, 'owner-chat');
+    assert.strictEqual(shown.set_by, 'owner-terminal');
   });
 });

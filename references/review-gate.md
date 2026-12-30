@@ -2,14 +2,15 @@
 
 You never accept an executor's claim that it ran the tests, that the build passes or that it
 stayed in scope. You check the real artifacts and run the project gates yourself. Source:
-`lib/core/review.js`, `lib/commands/review.js`, `lib/commands/task.js`.
+`lib/core/review.js`, `lib/commands/review.js`, `lib/commands/task.js`, `lib/core/evidence.js`.
 
 ## The three records
 
 | Step | Command | What the CLI does itself |
 |---|---|---|
-| Actual diff | `maestro review diff <task-id>` | runs `git diff` in the project root, adds a new-file hunk per untracked file inside the contract scope, lists by name the paths the delegated runs touched outside the scope (the task record's `out_of_scope` set) and the untracked paths outside the scope that a run touched and that no owner attribution or accepted task explains; stores `diff.patch` and its sha256 |
-| Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd; stores `verify.log` (one `exit <code> <command>` line each, then `exit <overall>`); exit 1 and `VERIFY_FAILED` lines when any command fails |
+| Actual diff | `maestro review diff <task-id> [--against-head]` | when the task has a captured `baseline_tree` (and `--against-head` is not passed), diffs `baseline_tree` against a temporary `git write-tree` snapshot of the current state (excluding `.maestro/` and out-of-scope untracked files) so staged, committed, working-tree and in-scope untracked edits are isolated to this task; with `--against-head` (or no `baseline_tree`), diffs against `HEAD` (or the index) plus in-scope untracked hunks; lists by name the paths the delegated runs touched outside the scope (the task record's `out_of_scope` set) and unexplained out-of-scope untracked paths; stores `diff.patch` and its sha256 |
+| Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd using `verification_shell` (`"default"` uses the system shell; `"pwsh"` runs `pwsh -NoProfile -NonInteractive -Command`, falling back to `powershell.exe` on Windows when `pwsh` is missing); stores `verify.log` with each command's `exit <code> <command>`, full `stdout:` and `stderr:` output (capped at 1 MiB combined per command, preserving the smaller stream intact when only one overflows), and a final `exit <overall>`; exit 1 and `VERIFY_FAILED` when any command fails |
+| Diff + Verify combined | `maestro review gate <task-id> [--against-head]` | runs `review diff` then `review verify` in one call, recording both artifacts even if verify fails |
 | Independent review | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the reviewer's report as `review.md`; refuses `REVIEWER_NOT_INDEPENDENT` when the reviewer equals the contract's `implementer` |
 
 Every review step, and `maestro task accept`, runs only while the mission is `executing`
@@ -30,22 +31,22 @@ When all three are recorded the task moves to `reviewed`. Then:
   that path's flag, so a later run that does not touch the path, a missing or an edited
   `dispatch.json` cannot clear the gate and a run that touches a resolved path flags it
   again. An `out_of_scope` path stays unresolved until `maestro task rework <task-id>`
-  (which clears the set) or an owner `maestro task recontract` that changes the contract
-  and leaves the path inside the new scope: a path outside the scope needs the recontract
-  to add that flagged path (a recontract adds flagged paths only, so any other widening
-  is refused), while a `--mode read-only` flag on a path already inside the scope is
-  resolved by any owner recontract, even one that only rewords the objective; the
-  refusal names them. A task comes back
-  from a delegation only through
+  (which clears the set and `baseline_tree`) or an owner `maestro task recontract` that
+  changes the contract and leaves the path inside the new scope: a path outside the scope
+  needs the recontract to add that flagged path (a recontract adds flagged paths only, so
+  any other widening is refused), while a `--mode read-only` flag on a path already inside
+  the scope is resolved by any owner recontract, even one that only rewords the objective;
+  the refusal names them. A task comes back from a delegation only through
   `maestro delegate`: the CLI route marks it `returned` when the relay completes; on the
   native route you run `maestro task returned <task-id> --report <the report path the
   brief names>` once the subagent has written that report (refused `NOT_DELEGATED` without
   the delegation and its brief, `REPORT_INVALID` for any other path). Reviewing a task you
   never delegated is possible, accepting it is not.
-- `maestro task rework <task-id> --reason "<what failed>"`: clears the review records and
-  records which evidence caused this round's rework (`review.md`, `verify.log`,
-  `diff.patch`); the next delegate brief cites exactly that evidence, never a stale review.
-  The task must be delegated and reviewed again.
+- `maestro task rework <task-id> --reason "<what failed>"`: clears the review records,
+  `returned`, `out_of_scope`, and `baseline_tree`, and records which evidence caused this
+  round's rework (`review.md`, `verify.log`, `diff.patch`); allowed from `reviewed` or
+  from `delegated` when no live run exists for the task (`RUN_IN_FLIGHT`). The next
+  delegate brief cites exactly that evidence, never a stale review.
 
 ## What you check, in order
 
@@ -59,12 +60,15 @@ When all three are recorded the task moves to `reviewed`. Then:
    path outside the scope (or any path touched by a `--mode read-only` run) blocks `task
    accept` with `OUT_OF_SCOPE` until rework or an owner recontract that leaves the path
    inside the new scope (a path outside the scope needs the recontract to add it). A file
-   no run touched (the owner's own notes) is not listed and is not the
-   executor's business; on the native route no run exists, so the files the subagent wrote
-   are the ones `maestro audit verify` reports as `UNATTRIBUTED`.
-2. **The gates, run by you.** `maestro review verify` runs field 7. Also run the project's
-   build or full test command yourself when the task could affect it, and keep its exit
-   code. Read the real logs (`verify.log`, `run/stderr.txt`), not the executor's summary.
+   no run touched (the owner's own notes) is not listed and is not the executor's
+   business; on the native route no run exists, so the files the subagent wrote are the
+   ones `maestro audit verify` reports as `UNATTRIBUTED`.
+2. **The gates, run by you.** `maestro review verify` (or `maestro review gate`) runs
+   field 7 with the contract's `verification_shell` (`"default"` or `"pwsh"`). Also run
+   the project's build or full test command yourself when the task could affect it, and
+   keep its exit code. Read the real logs (`verify.log` — which holds each command's full
+   stdout and stderr up to 1 MiB combined — and `run/stderr.txt`), not the executor's
+   summary.
 3. **Attribution.** `maestro audit verify` lists changed paths whose current content no
    audit line attributes (`UNATTRIBUTED <path>`): changes committed since `maestro init`,
    the working tree, and git-ignored files modified since then. A file rewritten after its
@@ -107,7 +111,10 @@ otherwise. Source: `lib/core/gates-final.js`, `lib/commands/audit.js`.
 
 ## Git note
 
-`maestro review diff` stores the whole working-tree diff against the index. Review one
+When a task has a captured `baseline_tree` (written by `maestro delegate` via a temporary
+`GIT_INDEX_FILE` without touching the real index or working tree), `maestro review diff`
+isolates that task's changes even if other commits or staged changes happened before or
+during it. Pass `--against-head` to diff against `HEAD` (or the index) instead. Review one
 task before the next task changes the tree; if a task's diff mixes other changes, say so in
 the review. When `git diff` fails (no git, not a repository) `maestro review diff` exits 1
 with the reason, and the task cannot be accepted.

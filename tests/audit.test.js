@@ -220,3 +220,76 @@ test('audit verify exits 0 when every change is attributed', () => {
     );
   });
 });
+
+test('audit attribute records a deleted baseline file with sha256 null and still rejects unknown nonexistent paths', () => {
+  withHome((home, env) => {
+    const proj = mkProject();
+    writeSrcFile(proj, 'old.js', 'const old = 1;\n');
+    gitBaseline(proj);
+    const init = runCli(['init'], { cwd: proj, env });
+    assert.strictEqual(init.status, 0, `maestro init failed: ${init.stderr}`);
+
+    fs.unlinkSync(path.join(proj, 'src', 'old.js'));
+
+    const before = runCli(['audit', 'verify'], { cwd: proj, env });
+    assert.strictEqual(before.status, 1, `deleted file must be unattributed before owner attribute: ${before.stdout}${before.stderr}`);
+    assert.match(`${before.stdout}\n${before.stderr}`, /UNATTRIBUTED src\/old\.js/);
+
+    const unknown = runCli(['audit', 'attribute', 'src/does-not-exist.js', '--by', 'owner', '--note', 'bogus'], { cwd: proj, env });
+    assert.strictEqual(unknown.status, 3, `unknown nonexistent path must fail with exit 3: ${unknown.stdout}${unknown.stderr}`);
+    assert.match(`${unknown.stdout}\n${unknown.stderr}`, /INVALID_PATH/);
+
+    const attr = runCli(['audit', 'attribute', 'src/old.js', '--by', 'owner', '--note', 'removed obsolete file'], { cwd: proj, env });
+    assert.strictEqual(attr.status, 0, `audit attribute must accept deleted baseline file: ${attr.stdout}${attr.stderr}`);
+
+    const lines = fs
+      .readFileSync(path.join(proj, '.maestro', 'audit', 'changes.jsonl'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map(JSON.parse);
+    const rec = lines.find((l) => l.tool === 'owner-attribute' && Array.isArray(l.paths) && l.paths.includes('src/old.js'));
+    assert.ok(rec, `changes.jsonl must contain owner-attribute line for src/old.js: ${JSON.stringify(lines)}`);
+    assert.strictEqual(rec.actor, 'owner');
+    assert.strictEqual(rec.sha256['src/old.js'], null);
+
+    const after = runCli(['audit', 'verify'], { cwd: proj, env });
+    assert.strictEqual(after.status, 0, `audit verify must exit 0 after attributing deletion: ${after.stdout}${after.stderr}`);
+  });
+});
+
+test('audit attribute accepts a deleted file present only in git HEAD or staged index and keeps MAIN_WRITE refusal', () => {
+  withHome((home, env) => {
+    const proj = setupProject(env);
+
+    // File committed after `maestro init` (not in snapshot.json), then deleted along with its dir.
+    writeSrcFile(proj, 'later.js', 'const later = 1;\n');
+    gitBaseline(proj);
+    fs.rmSync(path.join(proj, 'src'), { recursive: true });
+
+    // Deleted directory (a tree in HEAD, not a blob or exact deleted file path).
+    const dirRes = runCli(['audit', 'attribute', 'src', '--by', 'owner', '--note', 'dir check'], { cwd: proj, env });
+    assert.strictEqual(dirRes.status, 3, `missing directory must stay rejected: ${dirRes.stdout}${dirRes.stderr}`);
+    assert.match(`${dirRes.stdout}\n${dirRes.stderr}`, /INVALID_PATH/);
+
+    const attrLater = runCli(['audit', 'attribute', 'src/later.js', '--by', 'owner', '--note', 'removed after commit'], { cwd: proj, env });
+    assert.strictEqual(attrLater.status, 0, `audit attribute must accept deleted git HEAD file: ${attrLater.stdout}${attrLater.stderr}`);
+
+    // File staged in git index (not in HEAD or snapshot.json), then deleted from disk.
+    writeSrcFile(proj, 'staged.js', 'const staged = 1;\n');
+    const add = spawnSync('git', ['add', 'src/staged.js'], { cwd: proj, encoding: 'utf8' });
+    assert.strictEqual(add.status, 0, `git add failed: ${add.stderr}`);
+    fs.unlinkSync(path.join(proj, 'src', 'staged.js'));
+    const attrStaged = runCli(['audit', 'attribute', 'src/staged.js', '--by', 'owner', '--note', 'removed staged file'], { cwd: proj, env });
+    assert.strictEqual(attrStaged.status, 0, `audit attribute must accept deleted staged file: ${attrStaged.stdout}${attrStaged.stderr}`);
+
+    // MAIN_WRITE check still applies to a deleted file written by main.
+    writeSrcFile(proj, 'main.js', 'const m = 1;\n');
+    gitBaseline(proj);
+    const mainHook = postToolUseWrite(proj, env, 'src/main.js');
+    assert.strictEqual(mainHook.status, 0, `post_tool_use failed: ${mainHook.stderr}`);
+    fs.unlinkSync(path.join(proj, 'src', 'main.js'));
+    const mainRefusal = runCli(['audit', 'attribute', 'src/main.js', '--by', 'owner', '--note', 'try reassign'], { cwd: proj, env });
+    assert.strictEqual(mainRefusal.status, 3, `MAIN_WRITE must still refuse deleted main-written file: ${mainRefusal.stdout}${mainRefusal.stderr}`);
+    assert.match(`${mainRefusal.stdout}\n${mainRefusal.stderr}`, /MAIN_WRITE/);
+  });
+});

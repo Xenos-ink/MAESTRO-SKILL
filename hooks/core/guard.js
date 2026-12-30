@@ -63,13 +63,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { appendJsonl, sha256 } = require('../../lib/core/fsx.js');
+const guardPause = require('../../lib/core/guard-pause.js');
 const paths = require('../../lib/core/paths.js');
 const state = require('../../lib/core/state.js');
 const os = require('node:os');
 const { readActiveRuns, canonical, projectRelative } = require('../../lib/core/audit.js');
 const { classify, pathForms, inputPaths, patchPaths } = require('./guard-paths.js');
 const { scanShell, ownerModeMaestro, ownerModeInvocation, invocationWords } = require('./guard-shell.js');
-const { delegationEnabled, effective, settingEnabled } = require('../../lib/commands/session.js');
+const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 const { GLOBAL_FLAGS } = require('../../lib/cli/args.js');
 
@@ -360,8 +361,9 @@ function namedBriefs(root, input) {
 // A subagent launch (both modes) needs a maestro brief; with -d a heavy
 // (coding) brief belongs to a CLI implementer, never to a subagent.
 function judgeSubagentLaunch(payload, root, host) {
+  const paused = guardPause.isPaused(root);
   const briefs = namedBriefs(root, payload.tool_input);
-  if (briefs.length === 0) {
+  if (briefs.length === 0 && !paused) {
     return deny(
       'SUBAGENT_WITHOUT_BRIEF',
       'launch a subagent only with a maestro brief: run `maestro delegate --contract <file> --tier light|specialized|heavy` and pass the brief path it prints (.maestro/evidence/<NN>/<task>/brief.md), or for pre-plan research write a short brief under .maestro/session/briefs/ and pass that path.',
@@ -369,7 +371,7 @@ function judgeSubagentLaunch(payload, root, host) {
     );
   }
   const heavy = briefs.filter((b) => b.heavy).map((b) => b.rel);
-  if (heavy.length && delegationEnabled(root, payload.session_id)) {
+  if (!paused && heavy.length && delegationEnabled(root)) {
     return deny(
       'CLI_DELEGATION_REQUIRED',
       `${heavy.join(', ')} is a heavy (coding) task and CLI delegation is on (-d): it runs on a CLI implementer through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself; the owner has turned CLI delegation on), not on a subagent.`,
@@ -418,7 +420,7 @@ function evaluate(payload, root, env = process.env, opts = {}) {
 // HOOK_SELF_REMOVE, not by OWNER_ONLY.
 const GLOBAL_FLAG_GROUP = GLOBAL_FLAGS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const OWNER_ONLY = new RegExp(
-  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
+  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|guard\\s+(?:pause|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
   'i',
 );
 // The command line read the way a shell reads it: the words of the command,
@@ -498,7 +500,7 @@ function judge(payload, root, env, actor, opts = {}) {
     if (ownerModeMaestro(command, cwd)) {
       return deny(
         'OWNER_ESCAPE',
-        'CLI delegation is the owner\'s: run `maestro -d` and `maestro delegation native` only as one plain command from the owner\'s terminal (the CLI refuses them inside a session), or ask the owner to invoke `/maestro -d` in the chat. Do not clear a session marker or wrap the invocation in another command. A script or an interpreter the agent starts is a documented limit (prevention-layers.md).',
+        'CLI delegation is the owner\'s: run `maestro -d` and `maestro delegation native` only as one plain command from the owner\'s terminal (the CLI refuses them inside a session). Do not clear a session marker or wrap the invocation in another command. A script or an interpreter the agent starts is a documented limit (prevention-layers.md).',
         [],
       );
     }
@@ -509,16 +511,6 @@ function judge(payload, root, env, actor, opts = {}) {
     if (opts.host && !MARKER_HOSTS.has(opts.host)) {
       const kind = ownerModeInvocation(command);
       if (kind === 'disable' || (kind === 'enable' && !settingEnabled(root))) {
-        // R3-1: under an owner grant the CLI delegation is already on, so
-        // the command works without -d. The agent is told to drop the
-        // switch, not to ask the owner for it.
-        if (kind === 'enable' && delegationEnabled(root, payload.session_id)) {
-          return deny(
-            'OWNER_ESCAPE',
-            'CLI delegation is already on for this conversation: run the command without -d (`maestro delegate --contract <file> --tier heavy`); you never turn -d on or off yourself.',
-            [],
-          );
-        }
         return deny(
           'OWNER_ESCAPE',
           'On this host the CLI has no verified session marker to refuse `maestro -d` / `maestro delegation native` itself: CLI delegation is the owner\'s, so ask the owner to run it from their own terminal. You never turn -d on or off yourself.',
@@ -533,7 +525,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (shell && OWNER_ONLY.test(ownerOnlyCommand(String(shellCommand(payload.tool_input || {}) || '')))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
-      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume` and `maestro setup protection on|off` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
+      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume`, `maestro guard pause|resume` and `maestro setup protection on|off` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }
@@ -558,22 +550,19 @@ function judge(payload, root, env, actor, opts = {}) {
       [],
     );
   }
-  const cliMode = delegationEnabled(root, payload.session_id);
-  if (engineRun && actor.kind !== 'executor' && cliMode) {
+  const paused = guardPause.isPaused(root);
+  const cliMode = delegationEnabled(root);
+  if (!paused && engineRun && actor.kind !== 'executor' && cliMode) {
     return deny(
       'CLI_DIRECT_LAUNCH',
       `${engineRun} launches an engine CLI directly; with -d a CLI implementer runs only through \`maestro delegate --contract <file> --tier heavy\` (never add -d yourself), which renders the contract, runs the vendored relay and records the evidence.`,
       [],
     );
   }
-  if (engineRun && actor.kind !== 'executor' && !cliMode) {
-    // D-002: name why a valid chat grant does not apply to this caller.
-    const mode = effective(root, payload.session_id);
-    const why =
-      mode.ignored === 'GRANT_OTHER_SESSION' || mode.ignored === 'GRANT_SESSION_UNVERIFIED' ? ` (${mode.ignored})` : '';
+  if (!paused && engineRun && actor.kind !== 'executor' && !cliMode) {
     return deny(
       'CLI_DELEGATION_DISABLED',
-      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on: \`/maestro -d\` in the chat (the prompt hook records the grant) or \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.${why}`,
+      `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on with \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.`,
       [],
     );
   }
@@ -605,6 +594,7 @@ function judge(payload, root, env, actor, opts = {}) {
   }
   const product = kinds.filter((t) => t.kind === 'product').map((t) => t.label);
   if (product.length === 0) return { decision: 'allow' };
+  if (paused) return { decision: 'allow' };
 
   if (actor.kind === 'subagent' && cliMode) {
     const code = kinds

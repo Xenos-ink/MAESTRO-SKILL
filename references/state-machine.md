@@ -17,17 +17,17 @@ PHASE-NN.md. Source: `lib/core/state.js`, `lib/core/gates-*.js`, `lib/core/phase
 | discussing | questions_open, plan_approved | plan_approved only through `maestro plan approve --by owner --note "..."`, with zero open questions (`QUESTIONS_OPEN`) |
 | plan_approved | plan_frozen, planning | plan_frozen only through `maestro plan freeze` |
 | plan_frozen | executing, planning | executing: PLAN.md and every PHASE-NN.md still match the freeze hashes (`PLAN_CHANGED_AFTER_FREEZE`); a registered PHASE-NN.md lists at least one acceptance test (`NO_PHASES`). planning: only through `maestro plan revise` |
-| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`) and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit). planning: only through `maestro plan revise` |
-| final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`), and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
-| reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`), and `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit); performed by `maestro archive --reason final` |
+| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`). planning: only through `maestro plan revise` |
+| final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
+| reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`); performed by `maestro archive --reason final` |
 | archived | (none, terminal) | |
 | any non-terminal | suspended | a reason |
 | suspended | the recorded previous state only | `state.json` `previous_state` must equal the `from` of the history transition into suspended, else `TAMPER_DETECTED` |
 
 A refused gate is `ILLEGAL_TRANSITION` (exit 3) with the gate reason in the message;
-`PLAN_CHANGED_AFTER_FREEZE` is raised under its own code. Each accepted transition appends
-exactly one line `{seq, ts, from, to, actor, reason, prev_sha, sha}` to `history.jsonl`;
-`state.json.history_head` must equal the last `sha`.
+`PLAN_CHANGED_AFTER_FREEZE` and `GUARD_PAUSED` are raised under their own codes. Each
+accepted transition appends exactly one line `{seq, ts, from, to, actor, reason, prev_sha,
+sha}` to `history.jsonl`; `state.json.history_head` must equal the last `sha`.
 
 Integrity: every CLI write of `phases.json` records the sha256 of the bytes it wrote in
 `state.json` (`phases_sha256`) and in the `data.phases_sha256` of its own history event.
@@ -78,7 +78,7 @@ pending -> tests_defined -> in_progress -> evidence_collected -> under_review ->
 | `maestro phase new NN --file <f>` | (none) -> pending | `PHASE_INVALID` (a section missing), `PHASE_EXISTS` (registered, or an unregistered PHASE-NN.md with other bytes; the same bytes, left by an interrupted `phase new`, are copied again), `PLAN_FROZEN` |
 | `maestro phase start NN` | pending -> tests_defined -> in_progress (or rework -> in_progress); a start interrupted at tests_defined (crash or `CONCURRENT_UPDATE`) is run again and continues from there through every gate | `ILLEGAL_TRANSITION` (state not executing), `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_MISSING`, `TESTS_INVALID` (a test under `.maestro/`) |
 | `maestro phase evidence NN --verify-log <f> --report <f>` | in_progress -> evidence_collected | `PLAN_CHANGED_AFTER_FREEZE`, `EVIDENCE_MISSING` (empty report), `VERIFY_FAILED` (a verification command of the PHASE file, run by the CLI, failed; the caller's log is only an attachment) |
-| `maestro phase close NN` | evidence_collected -> under_review -> accepted; a close interrupted at under_review is run again and continues from there through every gate | `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_CHANGED` (an acceptance test changed since start), `EVIDENCE_MISSING` (a task not accepted, or no intact CLI-run evidence), `NO_TASKS` (no task at all), `AUDIT_NOT_CLEAN` (a change with no clean `maestro audit verify`) |
+| `maestro phase close NN` | evidence_collected -> under_review -> accepted; a close interrupted at under_review is run again and continues from there through every gate | `GUARD_PAUSED`, `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_CHANGED` (an acceptance test changed since start), `EVIDENCE_MISSING` (a task not accepted, or no intact CLI-run evidence), `NO_TASKS` (no task at all), `AUDIT_NOT_CLEAN` (a change with no clean `maestro audit verify`) |
 
 Each phase status change appends a `PHASE_STATUS` event to the history chain.
 
@@ -87,19 +87,29 @@ Each phase status change appends a `PHASE_STATUS` event to the history chain.
 ```
 open -> delegated -> returned -> reviewed -> accepted
   \          \______________/       |
-   \______________________________ rework -> delegated | reviewed
+   \          +--> rework <---------+
+    \_______________________> rework -> delegated | reviewed
 ```
 
 | Command | Moves | Refused with |
 |---|---|---|
 | `maestro task add NN <id> --contract <f>` | (none) -> open | `PLAN_NOT_APPROVED` (state not executing, or phase NN not in_progress), `CONTRACT_INVALID`, `TASK_EXISTS`, `TASK_ID_CONFLICT` (the id differs only in case from a registered one), `ILLEGAL_TRANSITION` (phase accepted) |
-| `maestro delegate --contract <f> --tier <t>` | open or rework -> delegated | `CONTRACT_INVALID`, `PLAN_NOT_APPROVED`, `READ_ONLY_UNSUPPORTED`, `UNSUPPORTED_ENGINE`, `RELAY_ROOT_INSIDE_PROJECT`, `RELAY_UNVERIFIED` |
+| `maestro delegate --contract <f> --tier <t>` | open or rework (or reviewed) -> delegated | `CONTRACT_INVALID`, `PLAN_NOT_APPROVED`, `READ_ONLY_UNSUPPORTED`, `UNSUPPORTED_ENGINE`, `RELAY_ROOT_INSIDE_PROJECT`, `RELAY_UNVERIFIED` |
 | CLI dispatch success | delegated -> returned | exit 1 on failure; the task stays delegated |
 | the third of review diff / verify / independent | -> reviewed | `PLAN_NOT_APPROVED` (checked before the task lookup) |
-| `maestro task accept <id>` | reviewed -> accepted | `PLAN_NOT_APPROVED`, `REVIEW_INCOMPLETE`, `VERIFY_FAILED` |
-| `maestro task rework <id> --reason "..."` | reviewed -> rework (review records cleared) | `ILLEGAL_TRANSITION` |
-| `maestro task recontract <id> --contract <f> --by owner --note "..."` | open, returned, reviewed or rework -> same status (contract replaced; old one kept as `contract.rev-<n>.json`; review records cleared) | `PLAN_NOT_APPROVED` (state not executing, or the task's phase not in_progress), `ILLEGAL_TRANSITION` (task delegated or accepted), `TAMPER_DETECTED` (registered contract changed), `CONTRACT_INVALID` |
+| `maestro task accept <id>` | reviewed -> accepted | `PLAN_NOT_APPROVED`, `REVIEW_INCOMPLETE`, `VERIFY_FAILED`, `NOT_DELEGATED`, `OUT_OF_SCOPE` |
+| `maestro task rework <id> --reason "..."` | reviewed -> rework, or delegated -> rework when no live run exists for the task (review records, `returned`, `out_of_scope`, and `baseline_tree` cleared) | `ILLEGAL_TRANSITION`, `RUN_IN_FLIGHT` (live run for this task) |
+| `maestro task recontract <id> --contract <f> --by owner --note "..."` | open, delegated (when no live run exists for the task), returned, reviewed or rework -> same status (contract replaced; old one kept as `contract.rev-<n>.json`; review records cleared) | `PLAN_NOT_APPROVED` (state not executing, or the task's phase not in_progress), `ILLEGAL_TRANSITION` (task accepted), `RUN_IN_FLIGHT` (live run for a delegated task), `TAMPER_DETECTED` (registered contract changed), `CONTRACT_INVALID` |
 
-A native delegation stays `delegated` until the review records move it to `reviewed`. Each
-task status change appends a `TASK_STATUS` event, and each stored review record a
-`TASK_REVIEW` event, to the history chain.
+A native delegation stays `delegated` until `maestro task returned` (or the review
+records) moves it forward. Each task status change appends a `TASK_STATUS` event, and each
+stored review record a `TASK_REVIEW` event, to the history chain.
+
+## Guard-pause gate
+
+While `.maestro/project/guard-pause.json` is active (backed by its chained
+`GUARD_PAUSED` event), the CLI refuses `GUARD_PAUSED` (exit 3) on `maestro phase close`,
+`executing -> final_audit`, `maestro audit final`, `final_audit -> reporting`, and
+`reporting -> archived` / `maestro archive --reason final`. Run `maestro guard resume`
+from the owner's terminal before closing a phase or advancing through final audit and
+archive.

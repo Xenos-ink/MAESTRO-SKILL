@@ -5,10 +5,11 @@
 //
 //   F-04: on a host whose session markers are not verified (codex, zcode,
 //         antigravity, unknown) the guard refuses the agent's own `maestro -d`
-//         itself, because the CLI would not refuse it there. When the owner
-//         has already granted CLI delegation for the conversation, the
-//         refusal must say so and point at the command without `-d` (it runs
-//         in CLI mode under the grant) instead of asking the owner.
+//         and `maestro delegation native` itself, because the CLI would not
+//         refuse them there. Under ADR-009 (terminal-only -d), when the owner
+//         has already enabled CLI delegation from their terminal, a redundant
+//         `-d` writes nothing and stays allowed while `delegation native` is
+//         still denied OWNER_ESCAPE.
 //   F-05: `maestro testplan check` must refuse a scenario whose last field is
 //         empty: a trailing `---`, a heading or another field is not a value.
 //   N2:   the same rule must not refuse a legitimate value: a paragraph after
@@ -16,7 +17,7 @@
 //         or a `---` line inside a fenced code block belongs to the value.
 //
 // Channels: a temp project with a temp MAESTRO_HOME (tests/helpers.js); the
-// chat grant is the one the prompt hook writes (lib/commands/session.js).
+// owner terminal setting is enabled via lib/commands/session.js.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -50,20 +51,21 @@ const guardCall = (root, command, sessionId = CONVERSATION) => ({
 const DELEGATE = 'maestro -d delegate --contract .maestro/notes/c.json --tier heavy';
 
 for (const host of ['codex', 'zcode', 'antigravity', 'unknown-host']) {
-  test(`F-04: on ${host} the refusal under an owner grant says to run it without -d`, () => {
+  test(`F-04: on ${host} a redundant -d under the owner setting is allowed and delegation native stays denied`, () => {
     inProject((root) => {
-      session.grantChat(root, CONVERSATION);
-      const v = guard.evaluate(guardCall(root, DELEGATE), root, {}, { host });
-      assert.strictEqual(v.decision, 'deny', 'the agent still may not turn -d on');
-      assert.strictEqual(v.code, 'OWNER_ESCAPE', `the refusal must name OWNER_ESCAPE, got ${v.code}`);
-      assert.match(v.reason, /already on for this conversation/, `the reason names the grant: ${v.reason}`);
-      assert.match(v.reason, /without -d/, `the reason points at the command without -d: ${v.reason}`);
-      assert.doesNotMatch(v.reason, /ask the owner/, `the agent must not be sent back to the owner: ${v.reason}`);
+      session.enableOwner(root);
+      const redundant = guard.evaluate(guardCall(root, DELEGATE), root, {}, { host });
+      assert.strictEqual(redundant.decision, 'allow', 'redundant -d writes nothing while owner setting is on');
+
+      const disable = guard.evaluate(guardCall(root, 'maestro delegation native'), root, {}, { host });
+      assert.strictEqual(disable.decision, 'deny', 'the agent still may not turn -d off');
+      assert.strictEqual(disable.code, 'OWNER_ESCAPE', `the refusal must name OWNER_ESCAPE, got ${disable.code}`);
+      assert.match(disable.reason, /ask the owner/, `the owner is the one who runs it: ${disable.reason}`);
     });
   });
 }
 
-test('F-04: without a grant the same refusal still asks the owner', () => {
+test('F-04: without the owner setting the refusal still asks the owner', () => {
   inProject((root) => {
     const v = guard.evaluate(guardCall(root, DELEGATE), root, {}, { host: 'codex' });
     assert.strictEqual(v.decision, 'deny');
@@ -72,9 +74,9 @@ test('F-04: without a grant the same refusal still asks the owner', () => {
   });
 });
 
-test('F-04: the command without -d is allowed, and the grant is bound to its conversation', () => {
+test('F-04: the command without -d is allowed, and the owner setting applies across sessions', () => {
   inProject((root) => {
-    session.grantChat(root, CONVERSATION);
+    session.enableOwner(root);
     const allowed = guard.evaluate(
       guardCall(root, 'maestro delegate --contract .maestro/notes/c.json --tier heavy'),
       root,
@@ -83,11 +85,10 @@ test('F-04: the command without -d is allowed, and the grant is bound to its con
     );
     assert.strictEqual(allowed.decision, 'allow', `the guard must allow it (${allowed.code || ''})`);
 
-    // A grant is bound to the conversation that received it: another one does
-    // not inherit it, so the refusal is the owner's again.
+    // ADR-009: the owner terminal setting applies across every session, so a
+    // redundant -d in another session writes nothing and stays allowed too.
     const other = guard.evaluate(guardCall(root, DELEGATE, 'conv-other'), root, {}, { host: 'codex' });
-    assert.strictEqual(other.decision, 'deny');
-    assert.match(other.reason, /ask the owner/, `another conversation has no grant: ${other.reason}`);
+    assert.strictEqual(other.decision, 'allow', `owner setting covers other sessions (${other.code || ''})`);
   });
 });
 

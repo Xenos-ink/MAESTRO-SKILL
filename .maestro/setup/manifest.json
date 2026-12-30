@@ -1,6 +1,6 @@
 {
   "status": "active",
-  "version": "1.0.8",
+  "version": "1.0.11",
   "mode": "brownfield",
   "docs": [
     {
@@ -197,6 +197,27 @@
       "status": "accepted",
       "domain": "architecture",
       "file": "adrs/ADR-008-versioned-setup-templates-and-in-place-updates-through-the-m.md"
+    },
+    {
+      "id": "ADR-009",
+      "title": "Terminal-only CLI delegation and hook prompt debouncing",
+      "status": "accepted",
+      "domain": "security",
+      "file": "adrs/ADR-009-terminal-only-cli-delegation-and-hook-prompt-debouncing.md"
+    },
+    {
+      "id": "ADR-010",
+      "title": "Owner-terminal guard pause and resume with audit continuity",
+      "status": "accepted",
+      "domain": "security",
+      "file": "adrs/ADR-010-owner-terminal-guard-pause-and-resume-with-audit-continuity.md"
+    },
+    {
+      "id": "ADR-011",
+      "title": "Verification shell control, full verify logs, per-task diff baselines, and liveness-checked execution recovery",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-011-verification-shell-control-full-verify-logs-per-task-diff-ba.md"
     }
   ],
   "constraints": []

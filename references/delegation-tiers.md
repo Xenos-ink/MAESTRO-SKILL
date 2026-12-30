@@ -37,7 +37,9 @@ Enforcement:
   heavy brief under `-d` (`CLI_DELEGATION_REQUIRED`), a subagent write to a non-test product
   file under `-d` (`CLI_DELEGATION_REQUIRED`), and a direct engine or relay launch
   (`CLI_DIRECT_LAUNCH` under `-d`; `CLI_DELEGATION_DISABLED` without).
-- On Claude Code and Codex a UserPromptSubmit hook adds one line naming the mode on every prompt.
+- On hosts with a prompt hook, `UserPromptSubmit` / `PreInvocation` emits a debounced
+  reminder naming the mode once per conversation, on mode or pause-state change, or after
+  compaction/archive restore.
 
 Hooks cannot make an agent call a tool; they deny the other paths and remind it of the
 mode. Kimi does not load project hooks, so there only the CLI checks apply.
@@ -64,9 +66,9 @@ do not pick a CLI because a task is hard, and do not pick a tier because a CLI i
 
 Without `-d` no CLI runs at all: not through `maestro delegate`, not by launching an engine
 (claude, codex, kimi, opencode, zcode) or a relay yourself, and not through another
-delegation skill. Only the user enables `-d`; a saved preference such as `coding_cli`
-chooses the engine for when `-d` is on and never turns it on. With hooks installed the
-guard denies such a launch with `CLI_DELEGATION_DISABLED`
+delegation skill. Only the owner enables `-d` (from their own terminal); a saved preference
+such as `coding_cli` chooses the engine for when `-d` is on and never turns it on. With
+hooks installed the guard denies such a launch with `CLI_DELEGATION_DISABLED`
 ([prevention-layers.md](prevention-layers.md)).
 
 Choosing a CLI engine is also separate from its permissions. The wizard records which
@@ -98,7 +100,7 @@ contract -> maestro contract check -> maestro task add -> maestro delegate
           then maestro task returned <task-id> --report <the report the brief names>
   CLI:    relay runs the engine, run/ evidence written, task returned on completion
 -> executor's working tree changes + report
--> maestro review diff / maestro review verify (you run them) -> independent review
+-> maestro review gate (or review diff + review verify) -> independent review
 -> failed: maestro task rework + delegate the correction
 -> passed: maestro task accept
 ```
@@ -111,11 +113,13 @@ attributed to a delegated executor (a subagent or a CLI run), so a change you ma
 through a shell blocks the phase.
 
 `maestro delegate --contract <file> --tier light|specialized|heavy [--mode write|read-only]
-[--cli <key>] [--model <m>] [--variant <v>] [--timeout <t>] [--accept-limitation]` checks, in order: the history chain,
-the contract for the tier (`CONTRACT_INVALID`), that the task is registered and its contract
-unchanged, the plan gate (`PLAN_NOT_APPROVED`), the route, the CLI pre-checks. Only then it
-writes `.maestro/evidence/<NN>/<task>/brief.md` and `contract.json` and moves the task to
-`delegated`.
+[--cli <key>] [--model <m>] [--variant <v>] [--timeout <duration|seconds>]
+[--retry-note <text> | --retry-note-file <path>] [--resume] [--accept-limitation]`
+checks, in order: the history chain, the contract for the tier (`CONTRACT_INVALID`), that
+the task is registered and its contract unchanged, the plan gate (`PLAN_NOT_APPROVED`),
+the route, the CLI pre-checks. Only then it writes
+`.maestro/evidence/<NN>/<task>/brief.md` and `contract.json`, captures `baseline_tree` on
+the task record (when in a git repo) and moves the task to `delegated`.
 
 ### Native subagent (default)
 
@@ -140,48 +144,39 @@ missing, `REPORT_INVALID` for any path other than the one the brief named, and
 `EVIDENCE_MISSING` for a missing or empty report. Without this step the task can be
 reviewed but never accepted.
 
-### CLI implementer (`-d`)
+### CLI implementer (`-d`, terminal-only)
 
-Enabled only by the owner: `/maestro -d` in the chat (the UserPromptSubmit hook records a
-grant for that conversation in `.maestro/session/current.json`, `set_by: "owner-chat"`,
-and appends the chained `DELEGATION_GRANTED` event bound to its `session_id`) or
-`maestro -d` in the owner's own terminal (`.maestro/project/delegation.json`, `set_by:
-"owner-terminal"`, until the owner runs `maestro delegation native` there). Only the
-matching chained event makes either count: `DELEGATION_ENABLED` records the setting
-file's sha256, and `DELEGATION_GRANTED` records the grant body's digest. A setting file
-or session record without it is ignored and named by `maestro status`. An agent that
-tries to turn CLI delegation on itself (`maestro -d`, or the `delegate` command with
-`-d`) is refused `OWNER_TERMINAL_REQUIRED` when neither is
-on, and the agent has no route to either file: the guard denies its write and shell
-spellings (`CLI_ONLY_FILE`) and any shell command that runs the real `maestro` with
-`-d`/`--delegate`/`delegation native` other than as one plain command, or that sets
-`MAESTRO_OWNER_TERMINAL` (`OWNER_ESCAPE`); a lone plain invocation of the real CLI
-inherits the session markers, so the CLI refuses it. The gate catches the common spellings only. It decodes a
-PowerShell `-EncodedCommand`, reads the common evaluators (`eval`, `source`, `.`,
-`dash`/`zsh`/`ksh`/`fish`, `iex`/`Invoke-Expression`, `[scriptblock]::Create`), and
-denies `git -c alias.x='!…'` and a computed command word or argument together with a
-recognized marker-clearing form. Still a documented limit: a script the agent starts, an
-unrecognized computed-word or marker-clearing spelling, a program merely named `maestro`,
-a planted shell profile or settings `env`, and `sudo` on Linux/macOS. Every persistent
-enable or disable through the CLI appends a hash-chained
-`DELEGATION_ENABLED`/`DELEGATION_DISABLED` event, and `maestro status`/`maestro session`
-show when and how it was set; only an enable whose event records the setting's sha256
-counts, so a file written without the CLI is ignored and named there. A chat grant is
-likewise trusted only with its `DELEGATION_GRANTED` event. See the
-honest limits in [prevention-layers.md](prevention-layers.md#honest-limits). Only heavy
-tasks are dispatched. The engine
-is `--cli <key>` or the wizard's default CLI. The vendored relay is run directly by Node,
-with no shell:
+CLI delegation (`-d`) is **terminal-only** (chat `/maestro -d` grants are retired/removed).
+It is enabled only when the owner runs `maestro -d` in their own terminal, which writes
+`.maestro/project/delegation.json` (`set_by: "owner-terminal"`) and appends a hash-chained
+`DELEGATION_ENABLED` event recording the setting file's sha256; it applies to every
+session until the owner runs `maestro delegation native` there. A setting file without a
+matching `DELEGATION_ENABLED` event is ignored and named by `maestro status` and
+`maestro session`. An agent that tries to turn CLI delegation on itself (`maestro -d`, or
+`delegate` with `-d`) is refused `OWNER_TERMINAL_REQUIRED` when not already on, and has no
+route to the setting file (`CLI_ONLY_FILE`, `OWNER_ESCAPE`). See the threat model and
+honest limits in [prevention-layers.md](prevention-layers.md#honest-limits).
+
+Only heavy tasks are dispatched to a CLI implementer. The engine is `--cli <key>` or the
+wizard's default CLI. The vendored relay is run directly by Node, with no shell:
 
 ```
-node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run --timeout <t> [--read-only]
+node <relay.mjs> --brief <brief.md> --cd <project root> --out-dir <task>/run --timeout <t> [--session <id>] [--read-only]
 ```
 
-The time bound is always there: without `--timeout` on the command line `<t>` is 60
-minutes (`3600s`), and an explicit `--timeout <t>` wins. The CLI kills the relay a
-few seconds after that bound, so a stalled engine cannot block the command until the
-host kills it: the run still writes `dispatch.json` and the delegate audit line,
-clears its active-run record, and the command exits 1 with the status.
+Options for retries and timeouts:
+
+- `--timeout <duration|seconds>`: duration like `30m`, `1h`, `1800s`, or bare positive
+  seconds like `1800` (normalized to `1800s`). Without `--timeout` the bound is 60 minutes
+  (`3600s`). Invalid values exit 2. The CLI kills the relay a few seconds after that
+  bound, writes `dispatch.json` and the delegate audit line, clears its active-run record,
+  and exits 1 with status `timeout`.
+- `--retry-note <text>` or `--retry-note-file <path>`: appends the retry note and prior
+  run context (status, touched files, stderr tail from the latest `run/` or
+  `run-*-previous/`) to `brief.md`. Empty notes or missing/empty files exit 2.
+- `--resume`: resumes the prior engine session by reading `sessionId` (or `threadId` for
+  codex) from the latest previous `result.json` and passing `--session <id>` to the relay.
+  Exits 1 when no previous `result.json` or session/thread id is available.
 
 The relay is the vendored `delegates/skills/<key>-delegate/scripts/relay.mjs`; before any
 file is written its sha256 is checked against `delegates/UPSTREAM.json` (`RELAY_UNVERIFIED`,
@@ -197,24 +192,30 @@ Evidence in `.maestro/evidence/<NN>/<task>/run/`: `result.json` (the relay's), `
 `stderr.txt`, `dispatch.json` (run id, engine, argv, git HEAD before and after, exit code,
 limitation). A previous run is kept as `run-<id>-previous`.
 
-- Success: the task moves to `returned` (no `maestro task returned` needed); an audit line is written with actor
-  `cli:<key>:<run-id>`; the printed summary is at most 20 lines and names the evidence path.
-- Any status other than `completed`, or no `result.json` (`INTERRUPTED`, or `timeout` when the
-  run hit its bound): exit 1, with the status, the exit code, the last 10 stderr lines and the
-  run path. The task stays
-  `delegated`. Report the failure to the user; never swallow it. Fix the brief or the
-  engine, then delegate again. Switch engine only if the user's preference allows it (for
-  example "no other CLI unless the current one fails").
+- Success: the task moves to `returned` (no `maestro task returned` needed); an audit line
+  is written with actor `cli:<key>:<run-id>`; the printed summary is at most 20 lines and
+  names the evidence path.
+- Any status other than `completed`, or no `result.json` (`INTERRUPTED`, or `timeout` when
+  the run hit its bound): exit 1, with the status, the exit code, the last 10 stderr
+  lines and the run path. The task stays `delegated` (and may be sent to `rework` or
+  recontracted by the owner once no live run remains). Report the failure to the user;
+  never swallow it. Fix the brief or the engine, then delegate again. Switch engine only
+  if the user's preference allows it.
 
 Executor identity. A CLI implementer runs its own host session in the project, so if
 MAESTRO hooks for that host are installed there, its tool calls reach the guard with no
 subagent id. To tell it apart from you, each dispatch creates a random run token (128 bits).
 Before the relay starts, the CLI adds a record `{token_sha256, run_id, engine, task_id, phase,
-started_at}` to `.maestro/session/active-runs.json`: only the token's sha256 is stored, so
-reading the file does not reveal the token. The relay, the implementer and every hook
-process it spawns inherit the token as `MAESTRO_EXECUTOR_TOKEN`. The relay child environment drops `MAESTRO_OWNER_TERMINAL`, `MAESTRO_HOOK_DISABLE` and `MAESTRO_ALLOW_MAIN_WRITE`, and an executor token is refused `OWNER_TERMINAL_REQUIRED` whatever those escapes say. When the relay returns
-(completed, failed or interrupted) the record is removed. The guard treats a call whose
-token hashes to a record's `token_sha256` as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
+started_at, pid, expires_at}` to `.maestro/session/active-runs.json` under the project
+lock: only the token's sha256 is stored, so reading the file does not reveal the token.
+The relay, the implementer and every hook process it spawns inherit the token as
+`MAESTRO_EXECUTOR_TOKEN`. The relay child environment drops `MAESTRO_OWNER_TERMINAL`,
+`MAESTRO_HOOK_DISABLE` and `MAESTRO_ALLOW_MAIN_WRITE`, and an executor token is refused
+`OWNER_TERMINAL_REQUIRED` whatever those escapes say. When the relay returns (completed,
+failed or interrupted) the record is removed under the project lock. Stale records left by
+a killed parent process (dead `pid` or past `expires_at`) can be pruned with
+`maestro run cleanup`. The guard treats a call whose token hashes to a record's
+`token_sha256` as the executor `cli:<engine>:<run_id>`: CLI-only files stay denied
 (`CLI_ONLY_FILE`), and product writes are allowed only while the mission is `executing` and
 that run's phase is `in_progress` (otherwise `PLAN_NOT_APPROVED`). The audit line carries
 the same actor. A token that matches no record is ignored, the call is judged as the main
@@ -226,8 +227,9 @@ The limit: the token lives in the implementer's process environment for the run,
 tool or process inside that implementer can act as the executor. It separates you from the
 implementer; it does not separate the implementer from its own tools. Any other process
 that writes in the project while a run is in flight is attributed to that run
-([integrity-limits.md](integrity-limits.md)). Do not set `MAESTRO_ALLOW_MAIN_WRITE`
-yourself; it is the owner's escape hatch.
+([integrity-limits.md](integrity-limits.md)). See the parent-PID liveness limits in
+[prevention-layers.md](prevention-layers.md#honest-limits). Do not set
+`MAESTRO_ALLOW_MAIN_WRITE` yourself; it is the owner's escape hatch.
 
 ## Small units
 

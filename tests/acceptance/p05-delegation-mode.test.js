@@ -245,7 +245,7 @@ test('D-002: inside a session with no owner setting or grant, maestro -d and mae
 });
 
 for (const prompt of ['/maestro -d', '/maestro -h -d']) {
-  test(`D-002: the owner's prompt "${prompt}" grants -d for that conversation only`, () => {
+  test(`D-002 (ADR-009): the prompt "${prompt}" grants nothing and agent maestro -d stays refused OWNER_TERMINAL_REQUIRED`, () => {
     inProject((root, env) => {
       const agent = agentEnv(env);
       newConversation(root, env, 'conv-p05-a');
@@ -253,10 +253,10 @@ for (const prompt of ['/maestro -d', '/maestro -h -d']) {
       expectOwnerTerminal(runCli(['-d'], { cwd: root, env: agent }), 'agent maestro -d after a prompt without -d');
 
       ownerPrompt(root, env, 'conv-p05-a', prompt);
-      mint(root, env, 'conv-p05-a', 'maestro -d');
-      runOk(root, agent, ['-d']);
-      mint(root, env, 'conv-p05-a', 'maestro session');
-      expectSessionShows(root, agent, 'owner-chat', `after the prompt ${prompt}`);
+      expectOwnerTerminal(runCli(['-d'], { cwd: root, env: agent }), `agent maestro -d after chat prompt ${prompt}`);
+      assert.strictEqual(JSON.parse(runOk(root, agent, ['session']).stdout).delegation, 'native');
+      assert.strictEqual(fs.existsSync(path.join(root, '.maestro', 'session', 'grants.json')), false, 'no grants.json written');
+      assert.strictEqual(fs.existsSync(path.join(projectDir(root), 'delegation.json')), false, 'no delegation.json written');
 
       newConversation(root, env, 'conv-p05-b');
       expectOwnerTerminal(runCli(['-d'], { cwd: root, env: agent }), 'agent maestro -d in the next conversation');

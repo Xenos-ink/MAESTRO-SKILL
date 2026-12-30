@@ -291,10 +291,11 @@ test('antigravity refuses the owner-only delegation switches on run_command', ()
   });
 });
 
-test('antigravity grants /maestro -d only on the first model call', () => {
+test('antigravity PreInvocation ignores /maestro -d on all invocationNum values (ADR-009)', () => {
   withHome((_home, env) => {
     const proj = initProject(env);
     const historyFile = path.join(proj, '.maestro', 'project', 'history.jsonl');
+    const grantsFile = path.join(proj, '.maestro', 'session', 'grants.json');
     const grants = () => {
       if (!fs.existsSync(historyFile)) return 0;
       return fs.readFileSync(historyFile, 'utf8').split('\n').filter((l) => l.includes('DELEGATION_GRANTED')).length;
@@ -302,7 +303,7 @@ test('antigravity grants /maestro -d only on the first model call', () => {
     const prompt = (payload) =>
       runHook('user_prompt_submit', { conversationId: 'conv-1', cwd: proj, prompt: '/maestro -d', ...payload }, proj, env);
 
-    // A follow-up model call carries model-influenced text: never a grant.
+    // Chat /maestro -d never grants CLI delegation regardless of invocationNum.
     assert.strictEqual(prompt({ invocationNum: '1' }).status, 0);
     assert.strictEqual(grants(), 0, 'a string follow-up never grants');
     assert.strictEqual(prompt({}).status, 0);
@@ -310,9 +311,12 @@ test('antigravity grants /maestro -d only on the first model call', () => {
     assert.strictEqual(prompt({ invocationNum: 1 }).status, 0);
     assert.strictEqual(grants(), 0, 'a numeric follow-up never grants');
 
-    // The owner's first call does.
     const first = prompt({ invocationNum: 0 });
     assert.strictEqual(first.status, 0, first.stderr);
-    assert.strictEqual(grants(), 1, 'the first call records the grant');
+    assert.strictEqual(grants(), 0, 'invocationNum 0 never records a chat grant');
+    assert.strictEqual(fs.existsSync(grantsFile), false, 'grants.json must not be created');
+    const sessionRes = runCli(['session'], { cwd: proj, env });
+    assert.strictEqual(sessionRes.status, 0, sessionRes.stderr);
+    assert.strictEqual(JSON.parse(sessionRes.stdout).delegation, 'native');
   });
 });

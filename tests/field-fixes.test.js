@@ -161,7 +161,7 @@ test('4. guard: literal shell variables are expanded and temp scratch writes are
   withHome((home, env) => {
     const proj = mkProject();
     assert.strictEqual(runCli(['init'], { cwd: proj, env }).status, 0);
-    session.grantChat(proj, 's');
+    session.enableOwner(proj);
     let tmp = os.tmpdir().split(path.sep).join('/');
     if (process.platform === 'win32') tmp = tmp.replace(/^([A-Za-z]):/, (m, d) => `/${d.toLowerCase()}`);
     const verdict = (command, agent) =>

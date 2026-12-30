@@ -1,8 +1,9 @@
 # The delegation contract
 
 Every delegation has a contract. It is a JSON file with exactly nine keys plus the optional
-metadata keys `implementer` and `domain`. Template: `templates/CONTRACT.md`. Validator:
-`lib/core/contract.js`. Any violation is refused with `CONTRACT_INVALID` naming the field.
+metadata keys `implementer`, `domain` and `verification_shell`. Template:
+`templates/CONTRACT.md`. Validator: `lib/core/contract.js`. Any violation is refused with
+`CONTRACT_INVALID` naming the field.
 
 ## The nine fields
 
@@ -14,14 +15,15 @@ metadata keys `implementer` and `domain`. Template: `templates/CONTRACT.md`. Val
 | 4 | `scope` | array of strings | the only files the executor may write; `[]` for the light tier |
 | 5 | `constraints` | string | non-goals, files and areas that must not be touched, and the Karpathy rules (simplest code that passes the tests; surgical changes only; no speculative features; match the existing style) |
 | 6 | `assumptions` | string | stated explicitly; `none — <reason>` is allowed, an empty value or a bare `none` is not |
-| 7 | `verification` | array of strings | runnable commands; at least one must be runnable; `maestro review verify` runs all of them itself |
+| 7 | `verification` | array of strings | runnable commands; at least one must be runnable (or non-empty when `verification_shell` is `"pwsh"`); `maestro review verify` runs all of them itself |
 | 8 | `expected_output` | string | the required artifacts and their format: full report in `report.md`, at most 20-line `summary.md`, both in `.maestro/evidence/<NN>/<task>/` |
 | 9 | `completion_criteria` | array of strings | must contain a runnable command (for example `npm test exits 0`) |
 | meta | `implementer` | string | the executor's id (CLI key or subagent name); required in practice, because `maestro review independent` refuses a reviewer equal to it |
 | meta | `domain` | string or array of strings | optional; the contract's domain tag(s), e.g. `"database"` or `["database", "backend"]`; under strict setup policy a blocking constraint bound to one of these domains refuses the delegation |
+| meta | `verification_shell` | `"default"` or `"pwsh"` | optional; selects the shell used to execute field 7 `verification` commands. `"default"` (the default when omitted) uses the system shell (`cmd.exe` on Windows, requiring double quotes). `"pwsh"` runs each command with `pwsh -NoProfile -NonInteractive -Command` (falling back to `powershell.exe` on Windows if `pwsh` is not found) and skips the Windows `cmd.exe` single-quote portability refusal |
 
-Tier, mode, implementer and domain are dispatch metadata, not contract fields: the tier and
-mode are passed to `maestro delegate`; any other extra key is refused.
+Tier, mode, implementer, domain and verification_shell are dispatch metadata, not contract
+fields: the tier and mode are passed to `maestro delegate`; any other extra key is refused.
 
 "Runnable" is a heuristic: the item contains a backticked command, or its first word is a
 known runner (`node`, `npm`, `npx`, `git`, `python`, `pytest`, `go`, `cargo`, `make`,
@@ -61,7 +63,8 @@ Format share `expected_output`.
   "expected_output": "Full report in .maestro/evidence/01/t1/report.md; summary of at most 20 lines in .maestro/evidence/01/t1/summary.md.",
   "completion_criteria": ["node --test tests/http/retry.test.js exits 0", "npm test exits 0"],
   "implementer": "codex",
-  "domain": "backend"
+  "domain": "backend",
+  "verification_shell": "default"
 }
 ```
 
@@ -77,10 +80,12 @@ Format share `expected_output`.
 Get the contract right before `maestro task add`: `maestro phase close` needs every task
 of the phase accepted, and the CLI has no command to drop a task. If a registered contract
 turns out to be wrong, the owner runs `maestro task recontract <task-id> --contract <file>
---by owner --note "<owner words>"` (task open, returned, reviewed or rework; same `task_id`
-and `implementer`; the scope may only shrink, except that it may add paths already flagged `out_of_scope` for that task; valid and shell-portable). The old contract is kept
-as `contract.rev-<n>.json` in the task's evidence dir and every review record is cleared, so
-diff, verify and the independent review run again before `task accept`.
+--by owner --note "<owner words>"` (task open, delegated with no live run, returned,
+reviewed or rework; same `task_id` and `implementer`; the scope may only shrink, except
+that it may add paths already flagged `out_of_scope` for that task; valid and
+shell-portable). The old contract is kept as `contract.rev-<n>.json` in the task's evidence
+dir and every review record is cleared, so diff, verify and the independent review run
+again before `task accept`.
 
 Keep each contract small: one objective, a few files. The brief the CLI renders from it
 adds why the task exists (the phase objective, its goal criteria and the GOAL.md path), the

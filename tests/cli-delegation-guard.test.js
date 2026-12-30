@@ -38,11 +38,11 @@ const repoRoot = path.resolve(__dirname, '..');
 const HOOK_ENTRY = path.join(repoRoot, 'hooks', 'core', 'maestro-hook.js');
 const guard = require('../hooks/core/guard.js');
 
-function setupProject(env, delegation, sessionId = 'sess-cli-delegation') {
+function setupProject(env, delegation) {
   const proj = mkProject();
   const res = runCli(['init'], { cwd: proj, env });
   assert.strictEqual(res.status, 0, `maestro init failed: ${res.stderr}`);
-  if (delegation === 'cli') session.grantChat(proj, sessionId);
+  if (delegation === 'cli') session.enableOwner(proj);
   return proj;
 }
 
@@ -124,22 +124,20 @@ test('with -d: the rule does not deny engine runs', () => {
   });
 });
 
-// Session start names the mode. -d belongs to the conversation that gave
-// it: a new conversation (source startup or clear) starts native even when
-// an older one recorded cli; compact and resume keep the recorded mode.
-test('session start names the mode and resets -d for a new conversation', () => {
+// Session start names the mode. Under ADR-009, the owner's persistent
+// terminal setting survives across all SessionStart sources and sessions.
+test('session start names the mode and preserves owner-terminal -d across sessions', () => {
   withHome((home, env) => {
     const cases = [
       ['native', 'startup', /native subagents only/, 'native'],
-      ['cli', 'startup', /native subagents only/, 'native'],
-      ['cli', 'clear', /native subagents only/, 'native'],
+      ['cli', 'startup', /delegation: cli/, 'cli'],
+      ['cli', 'clear', /delegation: cli/, 'cli'],
       ['cli', 'compact', /delegation: cli/, 'cli'],
       ['cli', 'resume', /delegation: cli/, 'cli'],
-      // 0.8.1: a resumed conversation does not inherit another one's -d.
-      ['cli', 'resume', /native subagents only/, 'native', 'another-conversation'],
+      ['cli', 'resume', /delegation: cli/, 'cli', 'another-conversation'],
     ];
-    for (const [recorded, source, expected, after, by = 's1'] of cases) {
-      const proj = setupProject(env, recorded, by);
+    for (const [recorded, source, expected, after] of cases) {
+      const proj = setupProject(env, recorded);
       const res = spawnSync(process.execPath, [HOOK_ENTRY, '--host', 'claude-code', '--event', 'session_start'], {
         cwd: proj,
         env: { ...process.env, ...env },
@@ -152,7 +150,10 @@ test('session start names the mode and resets -d for a new conversation', () => 
       assert.strictEqual(rec.delegation, after, `${recorded}/${source}: recorded mode`);
       if (after === 'native') {
         const v = guard.evaluate(shell(proj, 'Bash', 'codex exec "task"'), proj, {});
-        assert.strictEqual(v.code, 'CLI_DELEGATION_DISABLED', `${recorded}/${source}: guard follows the reset`);
+        assert.strictEqual(v.code, 'CLI_DELEGATION_DISABLED', `${recorded}/${source}: guard stays native`);
+      } else {
+        const v = guard.evaluate(shell(proj, 'Bash', 'codex exec "task"'), proj, {});
+        assert.strictEqual(v.code, 'CLI_DIRECT_LAUNCH', `${recorded}/${source}: guard stays cli`);
       }
     }
   });

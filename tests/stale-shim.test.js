@@ -138,17 +138,20 @@ function rmTemp(dir) {
 // Copy every git-tracked file of the repo into dest, preserving relative
 // paths — the file set a user installs (the tests/bin-shim.test.js pattern).
 function copyTrackedFiles(dest) {
-  const ls = spawnSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'buffer' });
+  const ls = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: repoRoot, encoding: 'buffer' });
   assert.ok(
     ls.status === 0 && !ls.error,
     `git ls-files failed (status ${ls.status}): ${tail(ls.stderr && ls.stderr.toString())}`,
   );
-  const files = ls.stdout.toString('utf8').split('\0').filter(Boolean);
+  const files = [...new Set(ls.stdout.toString('utf8').split('\0').filter(Boolean))];
   assert.ok(files.length > 0, 'git ls-files listed no files to copy');
   for (const rel of files) {
+    if (rel === '.maestro' || rel.startsWith('.maestro/')) continue;
+    const src = path.join(repoRoot, rel);
+    if (!fs.existsSync(src)) continue;
     const target = path.join(dest, rel);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, rel), target);
+    fs.copyFileSync(src, target);
   }
 }
 

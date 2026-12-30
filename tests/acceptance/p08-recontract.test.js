@@ -238,13 +238,25 @@ test('PHASE-08: recontract needs state executing with the task phase in_progress
   });
 });
 
-test('PHASE-08: recontract of a delegated or an accepted task is refused ILLEGAL_TRANSITION', () => {
+test('PHASE-08: recontract of a delegated task with a live run is refused RUN_IN_FLIGHT; an accepted task is refused ILLEGAL_TRANSITION', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
     const oldFile = addTask(root, env);
     const newFile = contractFile(root, 'contract-new', NEW_OBJECTIVE);
     runOk(root, env, ['delegate', '--contract', oldFile, '--tier', 'heavy']);
-    expectRefused(root, env, recontractArgs(newFile), 'ILLEGAL_TRANSITION');
+    const activeRunsFile = path.join(root, '.maestro', 'session', 'active-runs.json');
+    writeFile(activeRunsFile, `${JSON.stringify([{
+      token_sha256: '0'.repeat(64),
+      run_id: 'run-live-1',
+      engine: 'codex',
+      task_id: 't1',
+      phase: '01',
+      started_at: new Date().toISOString(),
+      pid: process.pid,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    }], null, 2)}\n`);
+    expectRefused(root, env, recontractArgs(newFile), 'RUN_IN_FLIGHT');
+    fs.unlinkSync(activeRunsFile);
     returnTask(root, env);
     reviewAll(root, env);
     runOk(root, env, ['task', 'accept', 't1']);

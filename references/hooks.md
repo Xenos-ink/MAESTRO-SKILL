@@ -36,11 +36,11 @@ Limits per host:
   SessionStart has no compact source; hooks run through Git Bash on Windows.
 - kimi-code exports no project hooks, but Kimi Code 2.10.0 does put `KIMI_CODE_SESSION_ID`
   and `KIMI_CODE_WORKSPACE_ID` into every Bash tool child (verified statically in the spawn
-  code of the installed binary; a live env check is still pending), so the
-  CLI's own owner-terminal check still refuses `maestro -d` and `maestro delegation native`
-  in a Kimi session. The guard's host rule covers the hosts whose markers are not verified
-  (antigravity, codex, zcode); claude-code is live-verified, opencode and kimi-code are
-  verified statically.
+  code of the installed binary; a live env check is still pending), so the CLI's own
+  owner-terminal check still refuses `maestro -d`, `maestro delegation native`,
+  `maestro guard pause`, and `maestro guard resume` in a Kimi session. The guard's host
+  rule covers the hosts whose markers are not verified (antigravity, codex, zcode);
+  claude-code is live-verified, opencode and kimi-code are verified statically.
 - codex has no PostToolUseFailure. Its hooks run only after two manual steps the installer
   prints: set `features.hooks = true` in the Codex config, then run `/hooks` in a Codex
   session and trust the project hooks.
@@ -52,26 +52,23 @@ Limits per host:
   payloads are normalized in `hooks/core/maestro-hook.js`.
 - A native PostCompact event is not wired on any host; restore runs at SessionStart.
 - On a host whose session markers are not verified (antigravity, codex, zcode), the guard
-  refuses the agent's own `maestro -d` itself (`OWNER_ESCAPE`). When the owner has already
-  turned CLI delegation on for the conversation (a `/maestro -d` grant), the refusal says
-  so and points at the command without `-d` (`maestro delegate --contract <file> --tier
-  heavy`), which runs in CLI mode under the grant; otherwise it names the owner as the one
-  who runs it from their own terminal.
-- Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro`
-  write allow, SessionStart context; the caveats above), ZCode could not be
-  started on the test machine, and Codex and OpenCode are not installed. The
-  Claude Code record lives in tests/live/; the Kimi record was withdrawn with
-  its transcripts (D-003), pending a new 0.9.0 run.
+  refuses the agent's own `maestro -d` and `maestro delegation native` itself
+  (`OWNER_ESCAPE`), and refuses `maestro guard pause|resume` with
+  `OWNER_TERMINAL_REQUIRED`.
+- Live runs of 2026-11-18: Claude Code live-verified (guard deny, `.maestro` write allow,
+  SessionStart context; the caveats above), ZCode could not be started on the test machine,
+  and Codex and OpenCode are not installed. The Claude Code record lives in tests/live/; the
+  Kimi record was withdrawn with its transcripts (D-003), pending a new 0.9.0 run.
 
 ## What each event does
 
 | Normalized event | Behaviour |
 |---|---|
-| session_start | after a compaction (source compact, or a newer archive on kimi-code, antigravity and Codex without a source): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Opens the session record; a new conversation starts `delegation: native` (an owner chat grant does not carry over; a fresh conversation that reuses a `session_id` also clears that session's grant), the owner's `project/delegation.json` setting still applies when its `DELEGATION_ENABLED` event records the file's sha256. A chat grant for another session is named `GRANT_OTHER_SESSION` and a missing session id `GRANT_SESSION_UNVERIFIED`. |
-| user_prompt_submit | names the effective delegation mode (cli/native) in a project. A prompt that invokes `/maestro` with `-d` or `--delegate` in its leading flags (`/maestro -d`, `/maestro -h -d`, `/maestro --delegate`) is the owner's chat grant: it writes `delegation: "cli"`, `set_by: "owner-chat"` into the per-session grant file `.maestro/session/grants.json` and mirrors it in the session record for the payload's `session_id`, and appends the chained `DELEGATION_GRANTED` event (session id and the grant body's sha256) the grant is trusted by. A `-d` later in the text (a question about `-d`, or an instruction not to use it), a prompt merely mentioning `-d`, and a payload without a `session_id` grant nothing; a prompt without a session id where a valid grant exists is told `GRANT_SESSION_UNVERIFIED`, and a session that is not the grant's is told `GRANT_OTHER_SESSION`. Grants are stored per session, so concurrent conversations hold their own. The grant is bound to that conversation: a new conversation resets it and `SessionStart` `resume` keeps it only for the same `session_id`. |
+| session_start | after a compaction (source compact, or a newer archive on kimi-code, antigravity and Codex without a source): restore the newest valid archive and inject the 9 items (bounded) plus file references. Otherwise: status, next action, and every `HOOK_ARCHIVE_FAILED` since the last restore. Clears this session's prompt-hook debounce entry on compact, archive restore, or fresh `startup`/`clear` so the next prompt re-emits once. Reports `guard: PAUSED by owner ...` when `project/guard-pause.json` is active (verified by its chained `GUARD_PAUSED` event); otherwise reports the terminal-only delegation mode from `project/delegation.json` (backed by `DELEGATION_ENABLED`). |
+| user_prompt_submit | silent outside a project (no `.maestro/project/state.json`) and **silent when the mission state is `archived`**. Debounced via `.maestro/session/prompt-state.json` keyed by `session_id` (or `_default`): emits context only on the first prompt of a conversation, when delegation mode changes, when guard-pause state changes, or after compaction/archive restore/fresh `startup`/`clear`. When `project/guard-pause.json` is active, emits a `MAESTRO guard: PAUSED by owner ...` notice explaining that product-write and delegation guards are lifted while CLI-only, setup, and owner protections stay enforced. Otherwise emits a short reminder of the terminal-only delegation mode (`cli` or `native`). Chat `/maestro -d` prompts are ignored: CLI delegation is terminal-only. |
 | pre_compact | write the 9-item archive and verify its hash. On failure: exit non-zero, `ARCHIVE_FAILED` with the reason on stderr, `HOOK_ARCHIVE_FAILED` in the history |
-| pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)). An allowed shell command that runs a maestro command with a non-empty payload `session_id` also mints one command-bound attestation the CLI claims to prove the calling session (see Session identity and attestations below). |
-| post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok, sha256}` in `.maestro/audit/changes.jsonl`; `sha256` is the content sha256 of each path right after the call (`null` when absent) |
+| pre_tool_use | the product-code guard (see [prevention-layers.md](prevention-layers.md)). During a verified `maestro guard pause` (`project/guard-pause.json`), product-write, `SUBAGENT_WITHOUT_BRIEF`, and delegation-mode guards are lifted while `CLI_ONLY_FILE`, `SETUP_PROTECTED`, `HARDLINK_TARGET`, `HOOK_ENTRY_INVOKED`, `HOOK_SELF_REMOVE`, `GIT_TAMPER`, `OWNER_ESCAPE`, and `OWNER_TERMINAL_REQUIRED` stay enforced. |
+| post_tool_use, post_tool_use_failure | one audit line `{ts, tool, paths, actor: main or subagent:<id>, ok, sha256}` in `.maestro/audit/changes.jsonl`; `sha256` is the content sha256 of each path right after the call (`null` when absent). When the resolved actor is `main` and a verified guard pause is active (`project/guard-pause.json`), `actor` is recorded as `owner-bypass`. |
 | stop | rolling checkpoint (the same 9-item archive, kind checkpoint); respects `stop_hook_active`; never asks to continue |
 | session_end | close the session record, final checkpoint |
 
@@ -81,49 +78,34 @@ payload, or a tool whose classification throws, fails closed (`GUARD_ERROR`, den
 logged); a tool the guard knows is none of the three fails open. Kill switch for the owner:
 `MAESTRO_HOOK_DISABLE=1`, logged to `.maestro/audit/guard.log`.
 
-## Session identity and attestations
+## Terminal-only delegation
 
-Delegation decisions for a caller's session (D-002, D-003):
+CLI delegation (`-d`) is **terminal-only**: chat `/maestro -d` grants are retired/removed.
+The sole switch is `.maestro/project/delegation.json` written by the owner running
+`maestro -d` or `maestro delegation native` from their own terminal, trusted only when
+backed by its matching hash-chained `DELEGATION_ENABLED` event (sha256 match). It applies
+to every session in the project; there is no per-conversation chat grant, no session
+attestation mechanism, and no `session_id`-bound grant enforcement.
 
-- The owner's terminal setting `.maestro/project/delegation.json`, backed by its
-  chained `DELEGATION_ENABLED` event, applies to every session, including other and
-  unproven ones.
-- A chat grant (`set_by: "owner-chat"`, chained `DELEGATION_GRANTED`) is stored per
-  session in `.maestro/session/grants.json` (mirrored in `session/current.json`) so
-  concurrent conversations keep their own grants. It applies only when the caller's
-  session is proven equal to the grant's `session_id`: a proven other session is
-  native with `GRANT_OTHER_SESSION`, a missing or unproven session is native with
-  `GRANT_SESSION_UNVERIFIED`.
-- The session id is read only from the host payload (`payload.session_id`;
-  antigravity's `conversationId` is normalized to it). No host environment variable
-  is assumed to carry the session identity, so a shell child of the host is not
-  trusted on its own.
-- PreToolUse mints the attestation: when the guard allows a shell command whose tool
-  input runs a maestro command (`delegate`, `session`, `status` or bare `maestro`)
-  and the payload carries a non-empty `session_id`, the hook writes one JSON file
-  under `.maestro/session/attestations/`: `{session_id, subcommand, binding, cwd,
-  expires_at}`. `binding` is the sha256 of the contract file's bytes for `delegate`
-  and the sha256 of the JSON argument list otherwise; `cwd` is the canonical working
-  directory; `expires_at` is an ISO time at most 30 seconds ahead. A call with no
-  `session_id`, an empty one, a denied command or a non-maestro command mints
-  nothing.
-- The CLI (`delegate`, `session`, `status`, bare `maestro`) claims one matching
-  unexpired attestation atomically. It is single-use: a replay, expiry, wrong
-  subcommand, wrong binding, wrong cwd or several unclaimed matches from different
-  session ids yields no session (`GRANT_SESSION_UNVERIFIED`).
-- Protection: `.maestro/session/attestations` is a CLI-only directory
-  (`hooks/core/guard-paths.js` `CLI_ONLY_DIRS`), and `session/grants.json` and
-  `project/delegation.json` are CLI-only files; an agent write or shell write into
-  them is denied `CLI_ONLY_FILE`.
+## Owner-terminal guard pause
 
-Per-host session id evidence:
+The owner may temporarily pause product-write and delegation guards from their own
+terminal with `maestro guard pause [--note <text>]` and restore them with
+`maestro guard resume [--note <text>]`. Pause state lives in the CLI-only file
+`.maestro/project/guard-pause.json`, trusted only when backed by its matching
+hash-chained `GUARD_PAUSED` event (sha256 match). While paused:
 
-| Host | Session id source | Status |
-|---|---|---|
-| claude-code | `session_id` in the hook payload | the host always sends it (live-verified) |
-| antigravity | `conversationId` in the payload, normalized to `session_id` | contract-tested; PreInvocation documents no prompt field, so the chat grant is normally inert there |
-| opencode | `session_id` forwarded by the generated plugin from `input.sessionID` | experimental; payload mapping assumed, contract-tested only |
-| codex, kimi-code, zcode | no verified `session_id` field in the hook payloads | unproven (`GRANT_SESSION_UNVERIFIED`); the owner's terminal setting and its persistent `project/delegation.json` remain the reliable switch (kimi-code also does not load project hooks) |
+- `session_start` and `user_prompt_submit` report the paused notice (debounced per
+  session on `user_prompt_submit`).
+- `pre_tool_use` lifts product-write and delegation-mode checks (including
+  `SUBAGENT_WITHOUT_BRIEF`), while keeping `CLI_ONLY_FILE`, `SETUP_PROTECTED`,
+  `HARDLINK_TARGET`, `HOOK_ENTRY_INVOKED`, `HOOK_SELF_REMOVE`, `GIT_TAMPER`,
+  `OWNER_ESCAPE`, and `OWNER_TERMINAL_REQUIRED` enforced.
+- `post_tool_use` and `post_tool_use_failure` rewrite actor `main` to `owner-bypass` in
+  `.maestro/audit/changes.jsonl`.
+- `maestro guard resume` diffs the pre-pause snapshot
+  (`.maestro/audit/guard-pause-snapshot.json`) against the working tree, attributes those
+  changes to actor `owner`, appends `GUARD_RESUMED`, and removes the pause files.
 
 The owner's hook list, and where each item lives:
 
@@ -131,9 +113,11 @@ The owner's hook list, and where each item lives:
 - PreCompact, archive important context: pre_compact (zcode: Stop checkpoint).
 - PostCompact or SessionStart after compaction, restore and check integrity: session_start
   with hash-verified restore.
-- UserPromptSubmit, name the delegation mode and record a `/maestro -d` chat grant: user_prompt_submit.
+- UserPromptSubmit, debounced reminder of terminal-only delegation mode or guard-pause
+  notice (silent when `archived`): user_prompt_submit.
 - PreToolUse, block the main agent from editing project code: pre_tool_use guard.
-- PostToolUse, document important tool results: post_tool_use audit line.
+- PostToolUse, document important tool results (with `owner-bypass` during guard pause):
+  post_tool_use audit line.
 - Stop, check the session state was saved: stop checkpoint.
 - SessionEnd, close and archive the session: session_end.
 
