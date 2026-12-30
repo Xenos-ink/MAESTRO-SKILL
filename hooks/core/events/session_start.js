@@ -173,6 +173,7 @@ function run(ctx) {
   const root = ctx.root();
   if (!fs.existsSync(paths.statePath(root))) return { decision: 'allow' };
   const payload = ctx.payload || {};
+  const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null;
   const before = readCurrent(root);
   const lastRestore = before.restored_from || null;
 
@@ -183,7 +184,7 @@ function run(ctx) {
 
   let lines;
   if (wantRestore) {
-    const res = archive.restoreLatest(root);
+    const res = archive.restoreLatest(root, { sessionId });
     lines = res.ok
       ? restoreLines(res)
       : [`MAESTRO restore failed (${res.code}): ${clip(res.reason, MAX_LINE)}`, ...statusLines(archive.buildItems(root))];
@@ -203,7 +204,6 @@ function run(ctx) {
   // ADR-009 (D-001): only the trusted owner terminal setting turns CLI
   // delegation on. Clear this session's prompt debounce entry on compact,
   // archive restore, or fresh startup/clear so the next prompt re-emits once.
-  const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null;
   if (wantRestore || payload.source === 'compact' || fresh) {
     clearPromptState(root, sessionId || '_default');
   }

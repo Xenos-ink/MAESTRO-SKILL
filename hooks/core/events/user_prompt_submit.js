@@ -41,9 +41,15 @@ function readMissionState(root) {
   return readObject(paths.statePath(root)).state || null;
 }
 
-function restoredMarker(record) {
+function restoredMarker(record, sessionKey, prevMarker) {
   const rf = record && record.restored_from;
   if (!rf || typeof rf !== 'object' || Array.isArray(rf)) return null;
+  // A restore recorded by another session's SessionStart (e.g. a subagent or
+  // parallel conversation) belongs to that session, not this one. Keep this
+  // session's previous marker so unrelated restores do not break debouncing.
+  if (typeof rf.session_id === 'string' && rf.session_id !== '' && rf.session_id !== sessionKey) {
+    return prevMarker;
+  }
   return `${rf.path || ''}|${rf.ts || ''}`;
 }
 
@@ -57,17 +63,18 @@ function run(ctx) {
     const sessionKey = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : '_default';
     const mode = session.effective(root);
     const delegation = mode.delegation;
-    const restoredFrom = restoredMarker(session.read(root));
     const gp = guardPause.status(root);
     const paused = Boolean(gp.paused);
 
     const stateFile = promptStatePath(root);
     const promptState = readObject(stateFile);
     const prev = Object.prototype.hasOwnProperty.call(promptState, sessionKey) ? promptState[sessionKey] : null;
+    const prevMarker = prev ? (prev.restored_from ?? null) : null;
+    const restoredFrom = restoredMarker(session.read(root), sessionKey, prevMarker);
     if (
       prev &&
       prev.delegation === delegation &&
-      (prev.restored_from ?? null) === restoredFrom &&
+      prevMarker === restoredFrom &&
       Boolean(prev.paused) === paused
     ) {
       return { decision: 'allow' };

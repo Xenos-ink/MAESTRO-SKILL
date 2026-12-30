@@ -447,3 +447,102 @@ test('SessionStart keeps injecting status and compact restore on every session a
     assert.match(hookContextText(restored), /restored after compaction/i, 'SessionStart compact must inject restore summary');
   });
 });
+
+test('other sessions or subagents restoring an archive do not break prompt debouncing on antigravity, claude-code, or codex', () => {
+  inProject((root, env) => {
+    // --- Antigravity: subagent SessionStart restores a Stop checkpoint ---
+    runOk(root, env, ['-d']);
+    runHook('antigravity', 'session_start', root, env, { conversationId: 'ag-main' });
+    const agMainFirst = runHook('antigravity', 'user_prompt_submit', root, env, {
+      conversationId: 'ag-main',
+      invocationNum: 0,
+      prompt: 'start task',
+    });
+    assert.match(hookContextText(agMainFirst), /MAESTRO delegation:\s*cli/);
+
+    // Subagent finishes (Stop writes checkpoint) and another subagent starts (SessionStart restores it).
+    runHook('antigravity', 'stop', root, env, { conversationId: 'ag-sub-1', continuationActive: false });
+    runHook('antigravity', 'session_start', root, env, { conversationId: 'ag-sub-2' });
+
+    // Main conversation's next PreInvocation must stay debounced (silent).
+    const agMainAfterSub = runHook('antigravity', 'user_prompt_submit', root, env, {
+      conversationId: 'ag-main',
+      invocationNum: 0,
+      prompt: 'continue after subagent',
+    });
+    assert.strictEqual(
+      agMainAfterSub.stdout.trim(),
+      '',
+      'antigravity main conversation must stay debounced after a subagent SessionStart restore',
+    );
+
+    // Manual CLI `maestro restore` (no session_id) still invalidates and re-emits once.
+    runOk(root, env, ['restore']);
+    const agMainAfterManualRestore = runHook('antigravity', 'user_prompt_submit', root, env, {
+      conversationId: 'ag-main',
+      invocationNum: 0,
+      prompt: 'after manual restore',
+    });
+    assert.match(
+      hookContextText(agMainAfterManualRestore),
+      /MAESTRO delegation:\s*cli/,
+      'manual maestro restore must still trigger one re-emission',
+    );
+
+    // --- Claude Code & Codex: parallel session B compacting does not break session A debounce ---
+    for (const host of ['claude-code', 'codex']) {
+      const sA = `${host}-sess-A`;
+      const sB = `${host}-sess-B`;
+      const a1 = runHook(host, 'user_prompt_submit', root, env, {
+        hook_event_name: 'UserPromptSubmit',
+        session_id: sA,
+        prompt: 'first A',
+      });
+      assert.match(hookContextText(a1), /MAESTRO delegation:\s*cli/, `${host} A first prompt emits`);
+
+      const b1 = runHook(host, 'user_prompt_submit', root, env, {
+        hook_event_name: 'UserPromptSubmit',
+        session_id: sB,
+        prompt: 'first B',
+      });
+      assert.match(hookContextText(b1), /MAESTRO delegation:\s*cli/, `${host} B first prompt emits`);
+
+      // Session B compacts and restores.
+      runOk(root, env, ['archive', '--reason', 'compact']);
+      runHook(host, 'session_start', root, env, {
+        hook_event_name: 'SessionStart',
+        session_id: sB,
+        source: 'compact',
+      });
+
+      // Session A did NOT compact: must remain silent.
+      const a2 = runHook(host, 'user_prompt_submit', root, env, {
+        hook_event_name: 'UserPromptSubmit',
+        session_id: sA,
+        prompt: 'second A while B compacted',
+      });
+      assert.strictEqual(a2.stdout.trim(), '', `${host} session A must stay debounced when session B compacts`);
+
+      // Session B DID compact: must re-emit once.
+      const b2 = runHook(host, 'user_prompt_submit', root, env, {
+        hook_event_name: 'UserPromptSubmit',
+        session_id: sB,
+        prompt: 'B after compact',
+      });
+      assert.match(hookContextText(b2), /MAESTRO delegation:\s*cli/, `${host} session B must re-emit after its own compact`);
+
+      // When Session A itself compacts, Session A MUST re-emit once.
+      runHook(host, 'session_start', root, env, {
+        hook_event_name: 'SessionStart',
+        session_id: sA,
+        source: 'compact',
+      });
+      const a3 = runHook(host, 'user_prompt_submit', root, env, {
+        hook_event_name: 'UserPromptSubmit',
+        session_id: sA,
+        prompt: 'A after its own compact',
+      });
+      assert.match(hookContextText(a3), /MAESTRO delegation:\s*cli/, `${host} session A must re-emit after its own compact`);
+    }
+  });
+});
