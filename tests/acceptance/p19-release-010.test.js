@@ -18,16 +18,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
-const RELEASE_VERSION = '0.10.0';
+const RELEASE_VERSION = '0.10.1';
 
 function readOrFail(file) {
   assert.ok(fs.existsSync(file), `${path.relative(repoRoot, file)} must exist`);
   return fs.readFileSync(file, 'utf8');
 }
 
-test('VERSION and package.json are 0.10.0', () => {
+test('VERSION and package.json are 0.10.1', () => {
   const version = readOrFail(path.join(repoRoot, 'VERSION'));
-  assert.strictEqual(version.trim(), RELEASE_VERSION, 'VERSION must be 0.10.0');
+  assert.strictEqual(version.trim(), RELEASE_VERSION, 'VERSION must be 0.10.1');
 
   let pkg;
   try {
@@ -35,7 +35,13 @@ test('VERSION and package.json are 0.10.0', () => {
   } catch (err) {
     assert.fail(`package.json must be valid JSON (${err.message})`);
   }
-  assert.strictEqual(pkg.version, RELEASE_VERSION, `package.json version must be 0.10.0: ${JSON.stringify(pkg.version)}`);
+  assert.strictEqual(pkg.version, RELEASE_VERSION, `package.json version must be 0.10.1: ${JSON.stringify(pkg.version)}`);
+});
+
+test('CHANGELOG.md carries a ## [0.10.1] section', () => {
+  const text = readOrFail(path.join(repoRoot, 'CHANGELOG.md'));
+  const heading = /^##\s+\[0\.10\.1\][^\n]*$/m.exec(text);
+  assert.ok(heading, 'CHANGELOG.md must carry a "## [0.10.1]" heading');
 });
 
 test('CHANGELOG.md carries a ## [0.10.0] section that describes the setup version system', () => {

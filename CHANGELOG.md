@@ -5,6 +5,61 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-30
+
+### Added
+
+- Owner-terminal guard pause (`ADR-010`): `maestro guard pause [--note <text>]`,
+  `maestro guard resume [--note <text>]`, and `maestro guard status [--json]`. Pause state
+  lives in `.maestro/project/guard-pause.json` backed by hash-chained `GUARD_PAUSED` and
+  `GUARD_RESUMED` events. While paused, product-write and delegation guards are lifted
+  while `CLI_ONLY_FILE`, `SETUP_PROTECTED`, `HARDLINK_TARGET`, `HOOK_ENTRY_INVOKED`,
+  `HOOK_SELF_REMOVE`, `GIT_TAMPER`, `OWNER_ESCAPE`, and `OWNER_TERMINAL_REQUIRED` stay
+  enforced; `PostToolUse` records `main` writes as `owner-bypass`, `guard resume`
+  attributes pre-pause snapshot diffs to `owner`, and close/archive gates refuse
+  `GUARD_PAUSED`.
+- Stale active-run liveness and cleanup: `.maestro/session/active-runs.json` records `pid`
+  and `expires_at` under the project lock; dead or expired runs are pruned automatically
+  by `maestro run cleanup` and liveness checks, and `maestro monitor` flags stale runs
+  read-only.
+- Execution recovery and retry flags (`ADR-011`): `maestro delegate` accepts
+  `--retry-note <text>`, `--retry-note-file <path>`, `--resume` (forwarding the prior
+  run's `sessionId` or Codex `threadId` via `--session <id>`), and bare numeric
+  `--timeout <seconds>` values (normalized to `<seconds>s`).
+- Review and verification upgrades (`ADR-011`): `maestro review gate <task-id> [--against-head]`
+  runs `diff` and `verify` in one command; `maestro review diff` isolates each task using
+  its captured `baseline_tree` (written with a temporary `GIT_INDEX_FILE`, with
+  `--against-head` fallback); `maestro review verify` stores full UTF-8-safe bounded
+  `stdout` and `stderr` (up to 1 MiB combined per command) in `verify.log`; contracts
+  accept optional `"verification_shell": "pwsh"` (using `pwsh`, falling back to
+  `powershell.exe` on Windows); and review saves use atomic locked `phases.mutate()`.
+- Prompt-hook debouncing (`ADR-009`): `user_prompt_submit` (`PreInvocation` on
+  Antigravity) debounces reminders per session in `.maestro/session/prompt-state.json`
+  and stays silent when the mission state is `archived`.
+
+### Changed
+
+- Terminal-only CLI delegation (`ADR-009`): removed chat `/maestro -d` grants and the
+  session attestation layer (`lib/core/attest.js`, `.maestro/session/grants.json`,
+  `.maestro/session/attestations/`, `DELEGATION_GRANTED`, `GRANT_OTHER_SESSION`,
+  `GRANT_SESSION_UNVERIFIED`). Only owner-terminal `maestro -d` /
+  `maestro delegation native` toggles CLI delegation via `.maestro/project/delegation.json`
+  backed by hash-chained `DELEGATION_ENABLED` / `DELEGATION_DISABLED` events.
+- `maestro task rework` and `maestro task recontract` are now allowed from `delegated`
+  when no live run exists for the task (otherwise refused `RUN_IN_FLIGHT`).
+- Streamlined `SKILL.md` (< 420 lines) with an optional advisory hint for owner-terminal
+  `maestro guard pause` on tiny standalone tweaks, and synchronized `README.md`,
+  `README.ar.md`, `references/*.md`, and adapter READMEs.
+- Version `0.10.1`; updated release version assertions in
+  `tests/acceptance/p06-refs-license.test.js` and
+  `tests/acceptance/p19-release-010.test.js`.
+
+### Fixed
+
+- `maestro audit attribute` now allows attributing deleted baseline or git-tracked files
+  (`sha256: null`) while still rejecting nonexistent paths, deleted directories, and
+  deleted `MAIN_WRITE` files.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added

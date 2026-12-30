@@ -73,15 +73,16 @@ The monitor can only show recorded activity. If your host has no active hooks, s
 
 ## Choosing how to delegate
 
-By default, the host’s subagents do the work. To send implementation tasks to an installed coding CLI, choose how long the permission should last.
+By default, the host’s subagents do the work. CLI delegation (`-d`) is **terminal-only** (chat `/maestro -d` grants are removed); run these commands in your own terminal to change the mode for the project.
 
 | Where you type it | Command | Scope |
 | --- | --- | --- |
-| Coding chat | `/maestro -d` | This conversation, when the host can verify the session |
-| Your terminal | `maestro -d` | All sessions in this project |
+| Your terminal | `maestro -d` | Enable CLI delegation for all sessions in this project |
 | Your terminal | `maestro delegation native` | Turn off project-wide CLI delegation |
+| Your terminal | `maestro guard pause [--note "..."]` | Temporarily pause product-write and delegation guards for quick standalone tweaks |
+| Your terminal | `maestro guard resume [--note "..."]` | Restore guards and attribute edits made during the pause to `owner` |
 
-Run `maestro -ls` to see supported hosts and engines. Use `maestro status` to check which mode is active.
+Run `maestro -ls` to see supported hosts and engines. Use `maestro status` (or `maestro guard status`) to check the active delegation mode and guard state.
 
 ## Other skills
 
@@ -301,9 +302,15 @@ A failed step stops the run with exit 1 and the last line names the step
 - A task cannot be accepted because its own contract is wrong (for example a verification
   command written with bash single quotes, which cmd.exe on Windows does not understand):
   `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<why>"`. It
-  keeps the task id, implementer and scope (it can only narrow it), keeps the old contract,
-  and clears the review so it runs again. New contracts with single-quoted verification
-  commands are refused on Windows at `task add`.
+  keeps the task id, implementer and scope (it can only shrink it or add paths already
+  flagged `out_of_scope`), keeps the old contract, and clears the review so it runs again.
+  On Windows, use double quotes for default `cmd.exe` commands or set
+  `"verification_shell": "pwsh"` in the contract; single-quoted commands under the default
+  shell are refused at `task add`. Recontract and rework are also allowed from `delegated`
+  when no live run is active (`RUN_IN_FLIGHT` otherwise).
+- A command refuses `RUN_IN_FLIGHT` after a crashed or interrupted CLI executor left a
+  stale entry in `.maestro/session/active-runs.json`: run `maestro run cleanup` to prune
+  dead-PID or expired entries (live runs are untouched).
 - A maestro command refuses `CONCURRENT_UPDATE`: another maestro command changed the
   project state while it ran. Nothing was lost; run it again.
 - `maestro link` says the global package does not resolve to the folder: check
@@ -366,39 +373,44 @@ overrides the saved default for that task only.
 </details>
 
 <details>
-<summary>Delegation permissions and switching missions</summary>
+<summary>Delegation permissions, guard pause and switching missions</summary>
 
-`-d` is yours to give, and it comes in two forms:
+`-d` is yours to give, and it is **terminal-only** (chat `/maestro -d` grants are removed):
 
 - From your own terminal, `maestro -d` turns CLI delegation on for the project: it writes
-  `.maestro/project/delegation.json` and stays on for every later conversation and every
-  session (other and unproven ones included), until you run `maestro delegation native`
+  `.maestro/project/delegation.json` backed by a hash-chained `DELEGATION_ENABLED` event
+  and stays on for every session in the project until you run `maestro delegation native`
   in the same terminal.
-- In the agent session, `/maestro -d` grants CLI delegation for that conversation only
-  (`delegation: "cli"`, `set_by: "owner-chat"`, bound to its `session_id`). A new
-  conversation starts as `native`; a compaction keeps the grant.
-
-Conversation grants are stored per session (`.maestro/session/grants.json`), so parallel
-sessions keep their own: a grant applies only to the session that received it, and
-another proven session sees `native` with `GRANT_OTHER_SESSION`; a session the host cannot
-identify sees `native` with `GRANT_SESSION_UNVERIFIED`. The CLI proves the calling session
-with a short-lived, single-use PreToolUse attestation under
-`.maestro/session/attestations/` (CLI-only). Your terminal setting applies to every
-session.
 
 The agent never turns `-d` on or off: while CLI delegation is off, its own `maestro -d`
 is refused `OWNER_TERMINAL_REQUIRED` (and `OWNER_ESCAPE` on the hosts whose session markers
-the guard cannot verify), and the agent's bare `maestro` never
-resets your setting or your grant. Check the mode, and how and when it was turned on, at
-any time:
+the guard cannot verify), and the agent's bare `maestro` never resets your setting. Check
+the mode, and how and when it was turned on, at any time:
 
 ```bash
-maestro status    # the mode, and who turned it on and when
+maestro status    # the mode, guard state, and who turned it on and when
 maestro session   # prints the record, for example {"delegation": "cli", "set_by": "owner-terminal", "set_at": "..."}
 ```
 
 Without `-d` no external CLI runs: with hooks the guard denies any launch of an engine
 CLI or a delegate relay (`CLI_DELEGATION_DISABLED`).
+
+### Temporarily pausing the guard
+
+For quick standalone edits outside the full mission flow (such as a label or typo fix),
+you can pause enforcement from your own terminal and restore it when done:
+
+```bash
+maestro guard pause --note "<why>"
+maestro guard status
+maestro guard resume --note "<why>"
+```
+
+While paused, product-write and delegation guards are lifted while `CLI_ONLY_FILE`,
+`SETUP_PROTECTED`, `HARDLINK_TARGET`, hook/git tamper, and owner-only protections stay
+enforced. `maestro guard resume` attributes edits made during the pause to `owner`, and
+mission close/archive gates refuse `GUARD_PAUSED` until you resume. `guard pause` and
+`guard resume` are owner-terminal only (`OWNER_TERMINAL_REQUIRED` inside an agent session).
 
 ### Switching missions
 
@@ -501,12 +513,16 @@ flowchart TD
   c14 --> c15["phase close"]
 ```
 
-Each atomic task goes to an executor under a 9-field contract. A native task comes back
-with `maestro task returned`; a CLI run is marked returned when the relay finishes. The
-CLI stores the real diff and runs the verification commands itself; an independent
-reviewer, not the implementer, writes a report. A phase closes only when every task is
-accepted, the verification run by the CLI is recorded, and `maestro audit verify` is
-clean. At the end an independent reviewer audits the whole result, the agent writes
+Each atomic task goes to an executor under a 9-field contract (with optional `domain` and
+`verification_shell`: `"default"` or `"pwsh"`). A native task comes back with
+`maestro task returned`; a CLI run is marked returned when the relay finishes (and failed
+runs can retry with `--retry-note` or `--resume`). The CLI stores the per-task diff
+(isolated against the task's `baseline_tree`, or `--against-head`) and runs the
+verification commands itself (`maestro review gate <task>` runs both in one call, storing
+full bounded `stdout`/`stderr` in `verify.log`); an independent reviewer, not the
+implementer, writes a report. A phase closes only when every task is accepted, the
+verification run by the CLI is recorded, the guard is not paused, and `maestro audit verify`
+is clean. At the end an independent reviewer audits the whole result, the agent writes
 `FINAL-REPORT.md`, and the session is archived and the archive is verified.
 
 ### Hooks in a session
@@ -553,8 +569,9 @@ per host: [references/hooks.md](references/hooks.md).
   - any direct engine launch (`CLI_DIRECT_LAUNCH` with `-d`, `CLI_DELEGATION_DISABLED`
     without).
 
-  Without `-d` every task runs on native subagents. On Claude Code and Codex with active hooks each of your prompts
-  also carries a one-line reminder of the mode.
+  Without `-d` every task runs on native subagents. On hosts with active prompt hooks
+  (Claude Code, Codex, Antigravity), mode and guard-pause reminders are debounced per
+  conversation and stay silent when the mission is `archived`.
 - Gates: no product-code work before the plan is approved and frozen, no phase without
   acceptance tests on disk, no plan change after the freeze. A refused step exits with
   code 3.
