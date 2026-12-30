@@ -225,9 +225,9 @@ parses them. Full rule: step 2 of [references/lifecycle.md](references/lifecycle
 | 11 | Create atomic tasks | One 9-field JSON contract per task | `maestro contract check <file> --tier heavy`, `maestro task add 01 t1 --contract <file>` |
 | 12 | Delegate | Route by tier (below); native route records return | `maestro delegate --contract <file> --tier light\|specialized\|heavy`; native: `maestro task returned t1 --report <report path>` |
 | 13 | Collect results | Read summary and paths only | `maestro evidence show t1` |
-| 14 | Main agent review | Run diff/verify (or `review gate`) and delegate independent review | `maestro review gate t1` (or `review diff` + `review verify`), `maestro review independent t1 --reviewer <id> --report <file>` |
-| 15 | Evidence passed? | Accept (needs `returned` and clean review) or rework and re-delegate | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
-| 16 | Record phase completion | Write `PHASE-REPORT`; CLI runs phase verification; needs clean audit and unpaused guard | `maestro audit verify`, `maestro phase evidence 01 --verify-log <f> --report <f>`, `maestro phase close 01` |
+| 14 | Main agent review | Run diff/verify (or `review gate`); delegate per-task independent review when effort is `max` (deferred on `high`/`medium`/`low`) | `maestro review gate t1` (or `review diff` + `review verify`); `max`: `maestro review independent t1 --reviewer <id> --report <file>` |
+| 15 | Evidence passed? | Accept (needs `returned` and clean review for active effort) or rework and re-delegate | `maestro task accept t1`, `maestro task rework t1 --reason "..."` |
+| 16 | Record phase completion | Write `PHASE-REPORT`; CLI runs phase verification; run `review phase` (`high`/ungrouped `medium`) or `review group` (last phase of a `medium` group) before `close` (`low` holds `under_review` for step 18); needs clean audit and unpaused guard | `maestro audit verify`, `maestro phase evidence 01 --verify-log <f> --report <f>`, `[maestro review phase 01 \| review group <g>]`, `maestro phase close 01` |
 | 17 | All phases done? | Next phase (step 10) or final audit (needs clean audit, unpaused guard) | `maestro state transition final_audit --reason "..."` |
 | 18 | Final independent audit | Independent reviewer report; 0 open critical, clean audit, unpaused guard | `maestro audit final --report <file> --reviewer <id> --open-critical <n>`, `maestro state transition reporting --reason "..."` |
 | 19 | Final report | Write `.maestro/project/FINAL-REPORT.md` from `templates/FINAL-REPORT.md` | (written in state reporting) |
@@ -302,14 +302,27 @@ Details: [references/delegation-tiers.md](references/delegation-tiers.md).
 Never accept an executor's claim that tests passed. Run `maestro review gate <task-id>`
 (or `maestro review diff` + `maestro review verify`) to store the real diff (using each
 task's `baseline_tree` when captured, or `--against-head`) and full `verify.log` stdout/stderr.
-Then delegate an independent review using `templates/REVIEW-BRIEF.md` and record it with
-`maestro review independent`. Never write the review report yourself.
+Match independent review cadence to the active effort (`maestro effort status`):
+- **`max`:** delegate a per-task independent review using `templates/REVIEW-BRIEF.md` and
+  record it with `maestro review independent <task-id> --reviewer <id> --report <file>`.
+- **`high`** (and ungrouped phases in `medium`): skip per-task independent review; run one
+  phase-level review with `maestro review phase <NN>` before `maestro phase close <NN>`.
+- **`medium`** (grouped phases): hold earlier group phases in `under_review` via
+  `maestro phase close`; run one group review with `maestro review group <name>` on the
+  group's final phase.
+- **`low`:** skip per-task/phase reviewers; close phases into `under_review` and perform
+  the mandatory independent review at `final_audit` (`maestro audit final`).
+
+Never write any independent review report yourself. If a phase, group, or final review
+finds a defect in an `under_review` phase, run `maestro phase rework <NN> --reason "..."`,
+restart the phase, fix, and re-review before acceptance.
 
 If a contract is wrong, ask the owner and run
 `maestro task recontract <task-id> --contract <fixed.json> --by owner --note "<owner words>"`
 (keeps the same `task_id` and `implementer`; scope may only shrink, or add paths already
 flagged `out_of_scope` for that task; allowed while `open`, `delegated` with no live run,
-`returned`, `reviewed`, or `rework`). Then re-run review diff, verify, and independent.
+`returned`, `reviewed`, or `rework`). Then re-run review diff and verify (plus
+`review independent` when effort is `max`).
 On Windows, use double quotes for default `cmd.exe` verification commands, or set
 `"verification_shell": "pwsh"`. Passed: `maestro task accept` (`NOT_DELEGATED`,
 `OUT_OF_SCOPE`, `VERIFY_FAILED`). Details: [references/review-gate.md](references/review-gate.md).

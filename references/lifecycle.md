@@ -184,8 +184,12 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
      task was not delegated or has no brief, `REPORT_INVALID` for any other path and
      `EVIDENCE_MISSING` for an empty report.
 4. `maestro evidence show <task-id>` (summary and paths only).
-5. `maestro review diff <task-id>`, `maestro review verify <task-id>`, independent reviewer,
-   `maestro review independent <task-id> --reviewer <id> --report <file>`.
+5. `maestro review gate <task-id>` (or `maestro review diff <task-id>` and
+   `maestro review verify <task-id>`). When active effort (`maestro effort status`) is
+   `max`, also delegate an independent reviewer and record
+   `maestro review independent <task-id> --reviewer <id> --report <file>`; under `high`,
+   `medium`, and `low`, per-task independent review is optional and handled at the phase,
+   group, or `final_audit` boundary instead.
 6. `maestro task accept <task-id>` (refused `NOT_DELEGATED` when the task never came back
    from a delegation), or `maestro task rework <task-id> --reason "..."` and delegate again (rework clears the task's `returned` record, so accept refuses `NOT_DELEGATED` until it came back from a new delegation).
 7. All tasks accepted: write the PHASE-REPORT, then
@@ -194,11 +198,16 @@ Detailed in [phases.md](phases.md), [delegation-tiers.md](delegation-tiers.md),
    itself, re-checks the hashes again, and stores that log as
    `.maestro/evidence/NN/verify.log`, the only log the gate reads; any non-zero exit refuses
    `VERIFY_FAILED` and records no evidence. The `--verify-log` you pass is still required but
-   kept only as the attachment `verify.caller.log`. Then run `maestro audit verify` and
-   `maestro phase close NN`: it needs at least one task registered for the phase
-   (`NO_TASKS`), every one of them accepted (`EVIDENCE_MISSING`), so a phase never closes
-   with zero accepted tasks, and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: an
-   `UNATTRIBUTED`, `MAIN_WRITE`, `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding).
+   kept only as the attachment `verify.caller.log`. Then run `maestro audit verify`, record
+   the required effort-level independent review if applicable (`maestro review phase NN`
+   for `high` or ungrouped `medium`, or `maestro review group <name>` on the final phase
+   of a `medium` group), and run `maestro phase close NN`: it needs at least one task
+   registered for the phase (`NO_TASKS`), every one of them accepted (`EVIDENCE_MISSING`),
+   and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: an `UNATTRIBUTED`, `MAIN_WRITE`,
+   `HIDDEN_FROM_GIT` or `SNAPSHOT_INVALID` finding). Earlier phases in a `medium` group
+   and all phases in `low` hold in `under_review` until the group review or `final_audit`
+   promotes them to `accepted`; if a review fails, run
+   `maestro phase rework NN --reason "..."` before fixing and re-reviewing.
 
 State in every contract's `constraints` that product files change only with the executor's
 Edit/Write tools, never with a shell redirect, `tee`, `cp` or a script: a shell write

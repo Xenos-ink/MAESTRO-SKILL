@@ -107,15 +107,19 @@ When all required artifacts are recorded (`diff`, `verify`, and `independent` in
    `HIDDEN_FROM_GIT <path>`. An unexplained change blocks acceptance, and the CLI enforces it
    where it matters most: `maestro phase close` and `executing -> final_audit` run the same
    check and refuse `AUDIT_NOT_CLEAN` on any finding.
-4. **The independent review, through a delegation.** Obtain it as a review task, never by
-   writing it yourself: fill in `templates/REVIEW-BRIEF.md` (the contract, `diff.patch`,
-   `verify.log`, the PHASE file and the executor's report) and delegate it to a reviewer
-   that is not the implementer (a specialized native subagent, read-only, or a different
-   CLI engine in read-only mode), asking it to write its findings to a file, for example
-   `.maestro/session/reviews/<task-id>.md`. The template fixes the `Verdict:` line, the
+4. **The independent review, through a delegation (at the active effort's boundary).**
+   Follow the effort table above (`max`: per-task via `maestro review independent <task-id>`;
+   `high` or ungrouped `medium`: per-phase via `maestro review phase <NN>`; grouped `medium`:
+   per-group via `maestro review group <name>` on the group's final phase; `low`: deferred
+   to `final_audit` via `maestro audit final`). Never write the review yourself: fill in
+   `templates/REVIEW-BRIEF.md` (the contract(s), `diff.patch`, `verify.log`, the PHASE
+   file(s) and executor report(s)) and delegate it to a reviewer that is not an implementer
+   (a specialized native subagent, read-only, or a different CLI engine in read-only mode),
+   asking it to write its findings to a file, for example
+   `.maestro/session/reviews/<id>.md`. The template fixes the `Verdict:` line, the
    severity/blocking findings table (a `critical` finding blocks acceptance) and the
-   final-audit table keyed by `SC-NN`. Record it with
-   `maestro review independent <task-id> --reviewer <its id> --report <that file>`.
+   final-audit table keyed by `SC-NN`. Record it with the matching command (`review
+   independent`, `review phase`, `review group`, or `audit final`).
    Reviewer ids are self-declared: the CLI only enforces reviewer != implementer, so the
    report counts as evidence only because another executor produced it
    ([integrity-limits.md](integrity-limits.md)).
