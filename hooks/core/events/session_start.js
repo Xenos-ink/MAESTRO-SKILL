@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const archive = require('../../../lib/core/archive.js');
+const effort = require('../../../lib/core/effort.js');
 const { writeJson } = require('../../../lib/core/fsx.js');
 const guardPause = require('../../../lib/core/guard-pause.js');
 const history = require('../../../lib/core/history.js');
@@ -192,6 +193,10 @@ function run(ctx) {
     lines = [`MAESTRO status`, ...statusLines(archive.buildItems(root))];
   }
   lines.push(architectureLine(root));
+  const eff = effort.status(root);
+  lines.push(
+    clip(`effort: ${eff.effort} (${eff.source})${eff.ignored ? ` — ${eff.ignored}` : ''}`, MAX_LINE),
+  );
   lines.push(...failuresSince(root, lastRestore));
   try {
     for (const l of conflicts.lines(conflicts.check(root))) {

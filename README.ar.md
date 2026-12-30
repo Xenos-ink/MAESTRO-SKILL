@@ -99,10 +99,13 @@ maestro monitor -web
 | --- | --- | --- |
 | في طرفيتك | `maestro -d` | يُفعَّل التفويض الخارجي لكل جلسات المشروع، بما فيها الجلسات الجديدة. |
 | في طرفيتك | `maestro delegation native` | يُلغى التفويض الخارجي على مستوى المشروع. |
+| في طرفيتك | `maestro effort <low\|medium\|high\|max> [--global]` | يضبط مستوى MAESTRO Effort للمشروع (أو عالميًا)؛ ويُقرأ بالأمر `maestro effort [status]` |
 | في طرفيتك | `maestro guard pause [--note "..."]` | يعلّق قيود كتابة الكود والتفويض مؤقتًا لتعديل صغير مستقل. |
 | في طرفيتك | `maestro guard resume [--note "..."]` | يعيد تفعيل الحارس وينسب تعديلات فترة التعليق إلى `owner`. |
 
-يعرض `maestro -ls` البيئات والأدوات المدعومة، ويبيّن `maestro status` (و`maestro guard status`) وضع التفويض وحالة الحارس الحالية.
+يتحكم **MAESTRO Effort** في وتيرة المراجعة المستقلة مع إبقاء التحقق الآلي (`diff`/`verify`) وحارس `PreToolUse` وتجميد الخطة والتدقيق النهائي (`final_audit`) صارمة في كل المستويات. الافتراضي هو `medium`، والمستويات هي: `low` (تدقيق نهائي قبل التسليم فقط)، `medium` (لكل مجموعة `## Review group` أو لكل مرحلة)، `high` (لكل مرحلة)، و`max` (لكل مهمة). يُضبط من طرفيتك بالأمر `maestro effort <level>` (للمشروع، ويُحفظ عبر `shelve`/`resume`) أو مع `--global`.
+
+يعرض `maestro -ls` البيئات والأدوات المدعومة، ويبيّن `maestro status` (و`maestro guard status`) وضع التفويض ومستوى الجهد وحالة الحارس الحالية.
 
 ## المهارات المرافقة
 

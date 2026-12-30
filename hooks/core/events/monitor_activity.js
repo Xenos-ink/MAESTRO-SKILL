@@ -86,6 +86,7 @@ const INIT_FILES = new Set([
   'project/history.jsonl',
   'project/audit-ignore',
   'project/delegation.json',
+  'project/effort.json',
   'audit/snapshot.json',
   'audit/guard.log',
   'session/current.json',

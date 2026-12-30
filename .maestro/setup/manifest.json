@@ -1,6 +1,6 @@
 {
   "status": "active",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "mode": "brownfield",
   "docs": [
     {
@@ -218,6 +218,13 @@
       "status": "accepted",
       "domain": "architecture",
       "file": "adrs/ADR-011-verification-shell-control-full-verify-logs-per-task-diff-ba.md"
+    },
+    {
+      "id": "ADR-012",
+      "title": "Configurable MAESTRO Effort levels for review and analyst cadence",
+      "status": "accepted",
+      "domain": "architecture",
+      "file": "adrs/ADR-012-configurable-maestro-effort-levels-for-review-and-analyst-ca.md"
     }
   ],
   "constraints": []

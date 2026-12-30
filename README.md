@@ -79,10 +79,13 @@ By default, the host’s subagents do the work. CLI delegation (`-d`) is **termi
 | --- | --- | --- |
 | Your terminal | `maestro -d` | Enable CLI delegation for all sessions in this project |
 | Your terminal | `maestro delegation native` | Turn off project-wide CLI delegation |
+| Your terminal | `maestro effort <low\|medium\|high\|max> [--global]` | Set MAESTRO Effort for this project (or globally); read with `maestro effort [status]` |
 | Your terminal | `maestro guard pause [--note "..."]` | Temporarily pause product-write and delegation guards for quick standalone tweaks |
 | Your terminal | `maestro guard resume [--note "..."]` | Restore guards and attribute edits made during the pause to `owner` |
 
-Run `maestro -ls` to see supported hosts and engines. Use `maestro status` (or `maestro guard status`) to check the active delegation mode and guard state.
+**MAESTRO Effort** controls independent-review cadence while keeping automated `diff`/`verify`, `PreToolUse` guards, plan freeze, and `final_audit` strict at every level. The default is `medium`. Levels: `low` (pre-delivery `final_audit` only), `medium` (per-group on `## Review group`, else per-phase), `high` (per-phase), and `max` (per-task). Set it from your terminal with `maestro effort <level>` (project, preserved across `shelve`/`resume`) or `--global`.
+
+Run `maestro -ls` to see supported hosts and engines. Use `maestro status` (or `maestro guard status`) to check the active delegation mode, effort level, and guard state.
 
 ## Other skills
 

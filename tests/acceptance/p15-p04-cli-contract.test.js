@@ -29,7 +29,7 @@
 //     temporary folder, in an environment whose HOME, APPDATA and npm prefix
 //     are temporary too and whose PATH starts with stub programs, so a
 //     command that ignored --help could reach neither the owner's machine
-//     nor the global npm state. The sweep covers all 31 user commands,
+//     nor the global npm state. The sweep covers all 32 user commands,
 //     update, link and unlink included: ADR-001's Decision requires every
 //     command module to honour --help.
 //
@@ -452,7 +452,7 @@ test('deviation 8 — every command honours --help: it prints its usage on stdou
     'init', 'doctor', 'review', 'archive', 'restore', 'setup', 'uninstall', 'monitor', 'session',
     'state', 'status', 'config', 'version', 'task', 'phase', 'memory',
     'questions', 'mission', 'audit', 'evidence', 'goal', 'plan', 'contract',
-    'findings', 'testplan', 'delegation', 'delegate', 'hooks',
+    'findings', 'testplan', 'delegation', 'delegate', 'effort', 'hooks',
     'link', 'unlink', 'update',
   ];
 

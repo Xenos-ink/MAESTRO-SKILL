@@ -25,7 +25,10 @@ later phase.
 
 Template `templates/PHASE.md`. Required `##` sections (the CLI refuses a file missing one
 with `PHASE_INVALID`): Objective, Scope, Out of scope, Owned files, Acceptance tests,
-Verification commands, Atomic tasks, Evidence. The status is kept by the CLI in
+Verification commands, Atomic tasks, Evidence. An optional `## Review group` section (or
+`--group <name>` on `maestro phase new` / `maestro phase revise`) assigns the phase to a
+multi-phase review group used in `medium` effort; group names start with a letter or digit
+and contain only letters, digits, `.`, `_`, or `-`. The status is kept by the CLI in
 `.maestro/project/phases.json`, never in the markdown; checked boxes mean nothing to a gate.
 
 Every phase also has a `## Goal criteria` section citing at least one `SC-NN` id from
@@ -34,8 +37,8 @@ refuses `GOAL_UNTRACED` when a criterion is cited by no phase, or when a non-acc
 phase cites an unknown id or has no such section.
 
 Register every phase during planning, before the freeze:
-`maestro phase new NN --file <draft>`. After `maestro plan freeze` it is refused with
-`PLAN_FROZEN`.
+`maestro phase new NN --file <draft> [--group <name>]`. After `maestro plan freeze` it is
+refused with `PLAN_FROZEN`.
 
 ## Acceptance tests come first
 
@@ -104,10 +107,35 @@ The tests are product files, so an executor writes them, never you. Plan it this
 6. `maestro audit verify`, then `maestro phase close NN`; the close requires the freeze
    intact, the acceptance tests unchanged (`TESTS_CHANGED`), every task of the phase
    accepted and the intact CLI-run evidence (`EVIDENCE_MISSING`), at least one task
-   (`NO_TASKS`), and a clean `maestro audit verify` (`AUDIT_NOT_CLEAN`: any
-   `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path, or verify could not run). The
-   acceptance tests themselves are product files, so their audit lines must come from the
-   executor that wrote them.
+   (`NO_TASKS`), an unpaused guard (`GUARD_PAUSED`), and a clean `maestro audit verify`
+   (`AUDIT_NOT_CLEAN`: any `UNATTRIBUTED`, `MAIN_WRITE` or `HIDDEN_FROM_GIT` path, or
+   verify could not run). The acceptance tests themselves are product files, so their audit
+   lines must come from the executor that wrote them.
+
+## Effort-aware closing and rework
+
+`accepted` strictly means reviewed-and-passed. How `maestro phase close NN` transitions
+from `evidence_collected` depends on the effective MAESTRO Effort level (`maestro effort`,
+`.maestro/project/effort.json`, default `medium`):
+
+- `max`: promotes `under_review -> accepted` once all tasks already passed per-task
+  `maestro review independent`.
+- `high`: requires an intact `maestro review phase NN` (or per-task `independent` review on
+  every task) before promoting to `accepted`.
+- `medium`: phases sharing a `Review group` (`--group <name>`) hold in `under_review`
+  until the final phase in the group closes; that close requires an intact
+  `maestro review group <name>` (or per-task reviews on every task in the group),
+  re-verifies waiting siblings' tests and evidence, and promotes the whole group to
+  `accepted`. Ungrouped phases act as single-phase groups requiring
+  `maestro review phase NN` (D-002).
+- `low`: holds the phase in `under_review` until `maestro audit final` passes with zero
+  open critical findings, which promotes pending `under_review` phases to `accepted`
+  atomically.
+
+If an independent phase/group review fails while a phase is held in `under_review`, run
+`maestro phase rework NN --reason "<why>"`. It clears phase evidence, phase review, and any
+enclosing group review atomically and moves `under_review -> rework`, ready for
+`maestro phase start NN` to re-enter `in_progress`.
 
 A closed checklist proves nothing, and neither does a log you wrote; only the verification
 the CLI re-ran does.

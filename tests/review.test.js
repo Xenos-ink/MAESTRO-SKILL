@@ -246,6 +246,7 @@ test('task accept without review verify exits 3 REVIEW_INCOMPLETE naming verify'
 test('task accept without review independent exits 3 REVIEW_INCOMPLETE naming independent', () => {
   inProject((root, env) => {
     walkToPhaseStarted(root, env);
+    runOk(root, env, ['effort', 'max'], 'maestro effort max');
     addTask(root, env, 't1');
     reviewTask(root, env, 't1', { independent: false });
     const res = runCli(['task', 'accept', 't1'], { cwd: root, env });

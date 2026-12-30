@@ -44,7 +44,7 @@ pre_tool_use hook.
 - Inside `.maestro/` writes are allowed, except the files only the CLI and the hooks write
   (`project/state.json`, `project/history.jsonl`, `project/decisions.jsonl`,
   `project/memory.json`, `project/phases.json`, `project/delegation.json`,
-  `project/guard-pause.json`, `project/audit-ignore` (what the audit's
+  `project/effort.json`, `project/guard-pause.json`, `project/audit-ignore` (what the audit's
   content snapshot skips is the owner's call), `session/current.json`,
   `session/active-runs.json`, `setup/manifest.json`, `setup/policy.json`,
   `setup/protection.json`, everything under `archive/`, `audit/`, `host/` and `shelves/`,
@@ -190,7 +190,8 @@ pre_tool_use hook.
   Read/Grep tools, the Write tool for files under `.maestro/`, or delegate the step.
 - Owner-terminal commands are also refused by the CLI itself (it holds however the command
   line was spelled): `maestro -d` (and the `delegate` command with `-d`) when CLI delegation is not
-  already on, `maestro delegation native`, `maestro guard pause`, `maestro guard resume`,
+  already on, `maestro delegation native`, `maestro effort <level>` (and `--global`),
+  `maestro guard pause`, `maestro guard resume`,
   `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`,
   `maestro setup protection on`, `maestro setup protection off`, `maestro --cli`,
   `maestro link`, `maestro unlink`, `maestro update`, `maestro uninstall`,
@@ -226,8 +227,8 @@ pre_tool_use hook.
   - Lifted: product-write guards (`MAIN_AGENT_PRODUCT_WRITE`), `SUBAGENT_WITHOUT_BRIEF`,
     and delegation-mode checks (`CLI_DELEGATION_REQUIRED`, `CLI_DELEGATION_DISABLED`,
     `CLI_DIRECT_LAUNCH`).
-  - Still enforced: `CLI_ONLY_FILE` (including `project/guard-pause.json` and
-    `project/delegation.json`), `SETUP_PROTECTED`, `HARDLINK_TARGET`,
+  - Still enforced: `CLI_ONLY_FILE` (including `project/guard-pause.json`,
+    `project/effort.json`, and `project/delegation.json`), `SETUP_PROTECTED`, `HARDLINK_TARGET`,
     `HOOK_ENTRY_INVOKED`, `HOOK_SELF_REMOVE`, `GIT_TAMPER`, `OWNER_ESCAPE`, and
     `OWNER_TERMINAL_REQUIRED` (so the agent cannot self-resume or tamper with state).
   - Audit: `post_tool_use` records `main` writes during a verified pause with actor
@@ -237,6 +238,15 @@ pre_tool_use hook.
   - Lifecycle gates: `phase close`, `executing -> final_audit`, `maestro audit final`,
     `final_audit -> reporting`, and `reporting -> archived` / `archive --reason final`
     refuse `GUARD_PAUSED` (exit 3) until the owner runs `maestro guard resume`.
+- **Effort tamper fallback (`project/effort.json`).** Only owner-terminal
+  `maestro effort <level>` mutates `.maestro/project/effort.json` (read-only
+  `maestro effort [status]` is allowed in agent sessions). Every write appends a
+  hash-chained `EFFORT_CHANGED` event recording `data.effort_sha256`. When
+  `project/effort.json` is missing, resolution silently falls back to global
+  `config.json` `effort` or `medium` (`ignored: null`). When the file is corrupt,
+  unbacked by `EFFORT_CHANGED`, or has a mismatched `effort_sha256` / level, it is
+  ignored, surfaced via `ignored` in `maestro effort status`, and falls back to
+  global `config.json` `effort` or `medium`.
 - Subagent context (the payload carries a subagent id): product writes are allowed only
   while the mission is `executing` and a phase is `in_progress`; otherwise
   `PLAN_NOT_APPROVED`.

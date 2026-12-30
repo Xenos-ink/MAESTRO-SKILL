@@ -791,6 +791,7 @@ test('gate: heavy delegate before the phase is in_progress is refused', () => {
 test('gate: task accept without independent review is refused', () => {
   inProject((root, env) => {
     walkToExecuting(root, env);
+    runOk(root, env, ['effort', 'max'], 'maestro effort max');
     const contractFile = writeContract(root, 'contract-t1');
     addTask(root, env, contractFile);
     reviewTask(root, env, 't1', { independent: false });

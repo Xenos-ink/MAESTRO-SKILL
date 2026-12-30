@@ -222,6 +222,7 @@ test('A1-04: parallel processes appending history leave a valid chain (no TAMPER
   const root = mkProject();
   await withHome(async (home, env) => {
     runOk(root, env, ['init']);
+    const initialCount = fs.readFileSync(historyPath(root), 'utf8').split('\n').filter((l) => l.trim() !== '').length;
     const N = 6;
     const PER = 5;
     const startAt = Date.now() + 2000;
@@ -233,7 +234,7 @@ test('A1-04: parallel processes appending history leave a valid chain (no TAMPER
     const status = runCli(['status'], { cwd: root, env });
     assert.strictEqual(status.status, 0, `maestro status after the race must exit 0 (got ${status.status}); stderr: ${status.stderr}`);
     const lines = fs.readFileSync(historyPath(root), 'utf8').split('\n').filter((l) => l.trim() !== '');
-    assert.strictEqual(lines.length, 1 + N * PER, 'history must hold the genesis line plus every appended event');
+    assert.strictEqual(lines.length, initialCount + N * PER, 'history must hold the initial lines plus every appended event');
   });
 });
 

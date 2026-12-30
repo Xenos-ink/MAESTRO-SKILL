@@ -420,18 +420,19 @@ function evaluate(payload, root, env = process.env, opts = {}) {
 // HOOK_SELF_REMOVE, not by OWNER_ONLY.
 const GLOBAL_FLAG_GROUP = GLOBAL_FLAGS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const OWNER_ONLY = new RegExp(
-  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|guard\\s+(?:pause|resume)|setup\\s+protection\\s+(?:on|off))\\b`,
+  `(?:^|[\\s;&|("'/\\\\])(?:maestro(?:-skill)?(?:\\.js|\\.cmd|\\.ps1|\\.exe)?)(?:\\s+(?:${GLOBAL_FLAG_GROUP}))*\\s+(?:--cli|update|uninstall|link|unlink|mission\\s+(?:shelve|resume)|guard\\s+(?:pause|resume)|setup\\s+protection\\s+(?:on|off)|effort(?:\\s+--json)*\\s+(?:--global\\b|--note\\b|(?:low|medium|high|max|set)\\b))\\b`,
   'i',
 );
 // The command line read the way a shell reads it: the words of the command,
 // so a quoted word is the word it spells (`maestro mission "shelve" x` is
 // `maestro mission shelve x`) and a quoted text stays one word (data, not a
 // command). The spaces inside a word are folded away, so no word inside a
-// quoted text passes for a command word.
+// quoted text passes for a command word. Commands are joined with ` ; ` so
+// arguments of one command never match the subcommand of the preceding one.
 function ownerOnlyCommand(command) {
   return invocationWords(command)
-    .commands.flatMap((cmd) => cmd.words.map((w) => w.value.replace(/\s+/g, '_')))
-    .join(' ');
+    .commands.map((cmd) => cmd.words.map((w) => w.value.replace(/\s+/g, '_')).join(' '))
+    .join(' ; ');
 }
 
 // True when abs lies under <root>/.maestro/setup/ (the Architectural Source of
@@ -525,7 +526,7 @@ function judge(payload, root, env, actor, opts = {}) {
   if (shell && OWNER_ONLY.test(ownerOnlyCommand(String(shellCommand(payload.tool_input || {}) || '')))) {
     return deny(
       'OWNER_TERMINAL_REQUIRED',
-      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume`, `maestro guard pause|resume` and `maestro setup protection on|off` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
+      '`maestro --cli`, `maestro update`, `maestro uninstall`, `maestro link`, `maestro unlink`, `maestro mission shelve|resume`, `maestro guard pause|resume`, `maestro setup protection on|off` and `maestro effort <level>` are the owner\'s commands: tell the owner the exact command to run from their own terminal.',
       [],
     );
   }

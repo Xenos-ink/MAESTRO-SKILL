@@ -4,7 +4,7 @@ You never accept an executor's claim that it ran the tests, that the build passe
 stayed in scope. You check the real artifacts and run the project gates yourself. Source:
 `lib/core/review.js`, `lib/commands/review.js`, `lib/commands/task.js`, `lib/core/evidence.js`.
 
-## The three records
+## Review records
 
 | Step | Command | What the CLI does itself |
 |---|---|---|
@@ -12,13 +12,41 @@ stayed in scope. You check the real artifacts and run the project gates yourself
 | Verification | `maestro review verify <task-id>` | runs every contract field-7 command with the project root as cwd using `verification_shell` (`"default"` uses the system shell; `"pwsh"` runs `pwsh -NoProfile -NonInteractive -Command`, falling back to `powershell.exe` on Windows when `pwsh` is missing); stores `verify.log` with each command's `exit <code> <command>`, full `stdout:` and `stderr:` output (capped at 1 MiB combined per command, preserving the smaller stream intact when only one overflows), and a final `exit <overall>`; exit 1 and `VERIFY_FAILED` when any command fails |
 | Diff + Verify combined | `maestro review gate <task-id> [--against-head]` | runs `review diff` then `review verify` in one call, recording both artifacts even if verify fails |
 | Independent review | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the reviewer's report as `review.md`; refuses `REVIEWER_NOT_INDEPENDENT` when the reviewer equals the contract's `implementer` |
+| Phase review | `maestro review phase <NN> --reviewer <id> --report <file>` | stores the phase-level independent review as `.maestro/evidence/<NN>/phase-review.md` (`PHASE_REVIEW`); refuses `REVIEWER_NOT_INDEPENDENT` if the reviewer implemented any task in phase `<NN>` |
+| Group review | `maestro review group <name> --reviewer <id> --report <file>` | stores the group-level independent review as `.maestro/evidence/groups/<name>/review.md` (`GROUP_REVIEW`); refuses `REVIEWER_NOT_INDEPENDENT` if the reviewer implemented any task in any phase of group `<name>` |
 
-Every review step, and `maestro task accept`, runs only while the mission is `executing`
-and the task's phase is `in_progress`; otherwise it is refused with `PLAN_NOT_APPROVED`
-before anything is read or written (no review before execution, none after the phase
-evidence is recorded).
+## Effort-scaled review gates
 
-When all three are recorded the task moves to `reviewed`. Then:
+The effective MAESTRO Effort level (`maestro effort [status]`, backed by
+`.maestro/project/effort.json` and `EFFORT_CHANGED`, defaulting to `medium`) sets when
+independent review is required; automated `diff`, `verify`, `PreToolUse` guards, plan
+freeze, and `final_audit` stay enforced at every level:
+
+| Effort | Required task artifacts (`task accept`) | Independent review gate (`phase close`) |
+|---|---|---|
+| `max` | `diff`, `verify`, `independent` | Per-task `maestro review independent` required before `task accept`; `phase close` promotes directly to `accepted` |
+| `high` | `diff`, `verify` (`independent` optional per task) | Requires `maestro review phase <NN>` (or intact per-task `independent` review on every task in the phase) before `accepted` |
+| `medium` (default) | `diff`, `verify` (`independent` optional per task) | Grouped phases hold in `under_review` until the final phase closes with `maestro review group <name>` (or per-task reviews on every task in the group); ungrouped phases act as single-phase groups requiring `maestro review phase <NN>` (D-002) |
+| `low` | `diff`, `verify` (`independent` optional per task) | Phases hold in `under_review` until pre-delivery `maestro audit final` (`openCritical === 0` promotes them atomically to `accepted`) |
+
+Under `high` and `medium`, if every task in a phase or review group already carries an
+intact per-task `independent` review, that satisfies the phase/group gate (strictly
+stronger than a single phase/group review). When a review finds defects in a phase held in
+`under_review`, run `maestro phase rework <NN> --reason "<why>"` to clear its evidence and
+review (and the enclosing group review, if grouped) and move `under_review -> rework`.
+
+Per-task review steps (`review diff`, `review verify`, `review gate`, `review independent`)
+and `maestro task accept` run only while the mission is `executing` and the task's phase is
+`in_progress`; otherwise they are refused with `PLAN_NOT_APPROVED` before anything is read
+or written (no review before execution, none after the phase evidence is recorded).
+`maestro review phase <NN>` runs while `executing` (else `PLAN_NOT_APPROVED`) with phase
+`<NN>` in `in_progress`, `evidence_collected`, or `under_review` (else
+`ILLEGAL_TRANSITION`). `maestro review group <name>` runs while `executing` (else
+`PLAN_NOT_APPROVED`) when at least one phase belongs to `<name>` (else `REVIEW_INCOMPLETE`)
+and not all phases in the group are already `accepted` (else `ILLEGAL_TRANSITION`).
+
+When all required artifacts are recorded (`diff`, `verify`, and `independent` in `max`;
+`diff` and `verify` in `high`/`medium`/`low`), the task moves to `reviewed`. Then:
 
 - `maestro task accept <task-id>`: refused with `REVIEW_INCOMPLETE` (naming the missing
   record), `VERIFY_FAILED` (the stored log does not end with `exit 0`), `NOT_DELEGATED`

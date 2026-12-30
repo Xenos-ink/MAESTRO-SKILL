@@ -17,7 +17,7 @@ PHASE-NN.md. Source: `lib/core/state.js`, `lib/core/gates-*.js`, `lib/core/phase
 | discussing | questions_open, plan_approved | plan_approved only through `maestro plan approve --by owner --note "..."`, with zero open questions (`QUESTIONS_OPEN`) |
 | plan_approved | plan_frozen, planning | plan_frozen only through `maestro plan freeze` |
 | plan_frozen | executing, planning | executing: PLAN.md and every PHASE-NN.md still match the freeze hashes (`PLAN_CHANGED_AFTER_FREEZE`); a registered PHASE-NN.md lists at least one acceptance test (`NO_PHASES`). planning: only through `maestro plan revise` |
-| executing | final_audit, planning | final_audit: every registered phase is `accepted` (`PHASES_NOT_ACCEPTED`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`). planning: only through `maestro plan revise` |
+| executing | final_audit, planning | final_audit: every registered phase is `accepted` (or `under_review` in `low` effort with intact evidence and all tasks accepted; else `PHASES_NOT_ACCEPTED`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`). planning: only through `maestro plan revise` |
 | final_audit | reporting, executing | reporting: an independent final audit recorded by `maestro audit final` since entering final_audit, with 0 open critical findings (`AUDIT_MISSING`, `AUDIT_OPEN_CRITICAL`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`); executing: the freeze hashes still match (`PLAN_CHANGED_AFTER_FREEZE`) |
 | reporting | archived | `.maestro/project/FINAL-REPORT.md` exists and is non-empty (`REPORT_MISSING`), `maestro audit verify` is clean (`AUDIT_NOT_CLEAN`; clean audit), and the guard is not paused (`GUARD_PAUSED`); performed by `maestro archive --reason final` |
 | archived | (none, terminal) | |
@@ -75,12 +75,27 @@ pending -> tests_defined -> in_progress -> evidence_collected -> under_review ->
 
 | Command | Moves | Refused with |
 |---|---|---|
-| `maestro phase new NN --file <f>` | (none) -> pending | `PHASE_INVALID` (a section missing), `PHASE_EXISTS` (registered, or an unregistered PHASE-NN.md with other bytes; the same bytes, left by an interrupted `phase new`, are copied again), `PLAN_FROZEN` |
+| `maestro phase new NN --file <f> [--group <name>]` | (none) -> pending | `PHASE_INVALID` (a section missing), `PHASE_EXISTS` (registered, or an unregistered PHASE-NN.md with other bytes; the same bytes, left by an interrupted `phase new`, are copied again), `PLAN_FROZEN` |
 | `maestro phase start NN` | pending -> tests_defined -> in_progress (or rework -> in_progress); a start interrupted at tests_defined (crash or `CONCURRENT_UPDATE`) is run again and continues from there through every gate | `ILLEGAL_TRANSITION` (state not executing), `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_MISSING`, `TESTS_INVALID` (a test under `.maestro/`) |
 | `maestro phase evidence NN --verify-log <f> --report <f>` | in_progress -> evidence_collected | `PLAN_CHANGED_AFTER_FREEZE`, `EVIDENCE_MISSING` (empty report), `VERIFY_FAILED` (a verification command of the PHASE file, run by the CLI, failed; the caller's log is only an attachment) |
-| `maestro phase close NN` | evidence_collected -> under_review -> accepted; a close interrupted at under_review is run again and continues from there through every gate | `GUARD_PAUSED`, `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_CHANGED` (an acceptance test changed since start), `EVIDENCE_MISSING` (a task not accepted, or no intact CLI-run evidence), `NO_TASKS` (no task at all), `AUDIT_NOT_CLEAN` (a change with no clean `maestro audit verify`) |
+| `maestro phase rework NN --reason "<why>"` | under_review -> rework (clears phase evidence, phase review, and enclosing group review atomically) | `ILLEGAL_TRANSITION` (state not executing or phase not `under_review`) |
+| `maestro phase close NN` | evidence_collected -> under_review (-> accepted in `max`; in `high`, after `review phase` or per-task `independent` review on every task; in `medium`, after `review group` for grouped phases or `review phase` for ungrouped phases — or per-task `independent` review on every task in the group/phase — holding earlier siblings in `under_review`; in `low`, held in `under_review` until `audit final`); a close interrupted at under_review is run again and continues from there through every gate | `GUARD_PAUSED`, `PLAN_CHANGED_AFTER_FREEZE`, `TESTS_CHANGED` (an acceptance test changed since start), `EVIDENCE_MISSING` (a task not accepted, or no intact CLI-run evidence), `NO_TASKS` (no task at all), `REVIEW_INCOMPLETE` (missing phase/group review in `high`/`medium`), `AUDIT_NOT_CLEAN` (a change with no clean `maestro audit verify`) |
 
-Each phase status change appends a `PHASE_STATUS` event to the history chain.
+Each phase status change appends a `PHASE_STATUS` event to the history chain. Phase and
+group independent reviews append `PHASE_REVIEW` (`maestro review phase`) and `GROUP_REVIEW`
+(`maestro review group`) events carrying `phases_sha256`.
+
+## Effort setting (`project/effort.json`)
+
+The effective MAESTRO Effort level (`low`, `medium` default, `high`, `max`) is read from
+verified `.maestro/project/effort.json` > global `config.json` `effort` > `medium`. Only
+owner-terminal `maestro effort <level>` writes `project/effort.json`, after appending a
+hash-chained `EFFORT_CHANGED` event (`data.effort_sha256` matching the file bytes). A
+tampered or unbacked `project/effort.json` is ignored and falls back to global or `medium`.
+In `low` effort, `executing -> final_audit` accepts `under_review` phases with intact
+evidence, and `maestro audit final --open-critical 0` atomically promotes them to
+`accepted` inside the same lock before appending `FINAL_AUDIT_RECORDED` with
+`patch: { final_audit }`.
 
 ## Task states
 

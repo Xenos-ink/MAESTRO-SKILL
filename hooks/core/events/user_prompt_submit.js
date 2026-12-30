@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const effort = require('../../../lib/core/effort.js');
 const { writeJson } = require('../../../lib/core/fsx.js');
 const guardPause = require('../../../lib/core/guard-pause.js');
 const paths = require('../../../lib/core/paths.js');
@@ -63,6 +64,8 @@ function run(ctx) {
     const sessionKey = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : '_default';
     const mode = session.effective(root);
     const delegation = mode.delegation;
+    const eff = effort.status(root);
+    const effortLevel = eff.effort;
     const gp = guardPause.status(root);
     const paused = Boolean(gp.paused);
 
@@ -75,26 +78,28 @@ function run(ctx) {
       prev &&
       prev.delegation === delegation &&
       prevMarker === restoredFrom &&
-      Boolean(prev.paused) === paused
+      Boolean(prev.paused) === paused &&
+      prev.effort === effortLevel
     ) {
       return { decision: 'allow' };
     }
 
-    promptState[sessionKey] = { delegation, restored_from: restoredFrom, paused };
+    promptState[sessionKey] = { delegation, restored_from: restoredFrom, paused, effort: effortLevel };
     writeJson(stateFile, promptState);
 
+    const effortLine = `MAESTRO effort: ${effortLevel} (${eff.source})${eff.ignored ? ` — ${eff.ignored}` : ''}.`;
     if (paused) {
       const note = gp.note ? ` (${gp.note})` : '';
       const at = gp.ts ? ` at ${gp.ts}` : '';
       return {
         decision: 'context',
         event: ctx.event,
-        context: `MAESTRO guard: PAUSED by owner${at}${note}. Product-write and delegation guards are lifted; CLI-only, setup, and owner protections stay enforced. Ask the owner to run \`maestro guard resume\` when done.`,
+        context: `MAESTRO guard: PAUSED by owner${at}${note}. Product-write and delegation guards are lifted; CLI-only, setup, and owner protections stay enforced. Ask the owner to run \`maestro guard resume\` when done.\n${effortLine}`,
       };
     }
 
     const cli = delegation === 'cli';
-    const lines = [cli ? CLI : NATIVE];
+    const lines = [cli ? CLI : NATIVE, effortLine];
     if (ctx.host === 'codex') {
       lines[0] = cli
         ? 'MAESTRO delegation: cli. Coding only via maestro delegate --tier heavy with a contract. Never add -d or run engines directly.'

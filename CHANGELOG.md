@@ -5,6 +5,44 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.5] - 2026-12-30
+
+### Added
+
+- Configurable MAESTRO Effort (`ADR-012`): `low`, `medium` (default), `high`, and `max`
+  effort levels controlling review cadence and analyst depth. Managed through
+  `maestro effort` with global/project precedence, inherited on `maestro init`, preserved
+  across `maestro mission shelve`/`resume`, and protected as owner-terminal-only
+  (`CLI_ONLY_FILE`, `OWNER_TERMINAL_REQUIRED`) backed by hash-chained `EFFORT_CHANGED`
+  events.
+- Phase and group review gates:
+  `maestro review phase <NN> --reviewer <id> --report <file>` and
+  `maestro review group <name> --reviewer <id> --report <file>`, with
+  `## Review group` / `--group` on phases (`max` enforces per-task independent review,
+  `high` requires per-phase review, `medium` requires per-group review or per-phase
+  review when ungrouped, and `low` defers independent review to the pre-delivery final
+  audit).
+- `maestro phase rework <NN> --reason "<why>"` moves an `under_review` phase to
+  `rework` (refusing `accepted` with `ILLEGAL_TRANSITION`) and clears phase evidence,
+  phase review, and enclosing group review.
+- `low`-effort `under_review` transition directly into `final_audit` with locked atomic
+  promotion of reviewed phases.
+
+### Changed
+
+- Synchronized `SKILL.md` (< 420 lines), `templates/PHASE.md`, `references/*.md`,
+  `README.md`, and `README.ar.md` with MAESTRO Effort.
+- Aligned CLI-contract, integrity, review, and e2e tests with default `medium` effort,
+  `init`-appended `EFFORT_CHANGED`, and `maestro effort --help`.
+- Version `0.10.5`; updated release assertions in
+  `tests/acceptance/p06-refs-license.test.js` and
+  `tests/acceptance/p19-release-010.test.js`.
+
+### Fixed
+
+- Cross-session prompt-debounce isolation in `.maestro/session/prompt-state.json`.
+- Fixed `shelve` documentation in `references/cli.md`.
+
 ## [0.10.1] - 2026-12-30
 
 ### Added
