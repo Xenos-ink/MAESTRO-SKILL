@@ -107,7 +107,10 @@ verify AND whose sha256 is named by an `ARCHIVED` record the CLI appended to
 `.maestro/audit/audit.jsonl`. It skips and reports a corrupt archive (`ARCHIVE_CORRUPT`) and
 one without that record (`ARCHIVE_UNRECORDED`: a file someone placed there, even with
 correctly recomputed hashes); with `--from` either one is refused (exit 3). It then rebuilds
-the nine items, rewrites the session notes if they were wiped, and records `restored_from`.
+the nine items and records `restored_from`. Restore tolerates corrupt note lines in
+`.maestro/session/default/notes.jsonl`: it keeps an existing file with valid notes untouched,
+moves a file with only invalid lines to `notes.jsonl.corrupt-<stamp>` before rewriting, and
+reports warnings; session memory commands skip invalid lines with a warning and never drop them.
 Golden rule: after a compaction restore from these files, never from the summary alone.
 The record proves the CLI wrote the archive, not that no process could forge both
 ([integrity-limits.md](integrity-limits.md)).

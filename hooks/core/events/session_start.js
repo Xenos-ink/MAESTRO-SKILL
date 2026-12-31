@@ -166,6 +166,13 @@ function restoreLines(res) {
     `9 next action: ${list(i9.next_transitions)}; blockers: ${list(i9.blockers)}`,
   ].map((l) => clip(String(l), l.startsWith('8 ') ? 4 * MAX_NOTE : MAX_LINE));
   if (res.skipped && res.skipped.length) lines.push(clip(`skipped invalid archive(s): ${res.skipped.map((s) => s.path).join(', ')}`, MAX_LINE));
+  const warnings =
+    Array.isArray(res.warnings) && res.warnings.length
+      ? res.warnings
+      : Array.isArray(i8.warnings)
+        ? i8.warnings
+        : [];
+  if (warnings.length) lines.push(clip(`WARNING: ${warnings.join('; ')}`, MAX_LINE));
   lines.push(`full details: maestro status; archive file: ${res.restored_from}`);
   return lines;
 }
