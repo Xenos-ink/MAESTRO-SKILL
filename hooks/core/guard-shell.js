@@ -920,6 +920,57 @@ function ownerModeInvocation(text) {
   return null;
 }
 
+// Read an additional shell spelling with escapes removed. Keep the original
+// spelling too, since backslashes may be Windows path separators.
+function shellSpellings(text) {
+  let quote = null;
+  let decoded = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === "'" && quote !== '"') quote = quote === "'" ? null : "'";
+    else if (c === '"' && quote !== "'") quote = quote === '"' ? null : '"';
+    if (quote !== "'" && next !== undefined &&
+        ((c === '\\' && (quote === null || /["\\$`\n]/.test(next))) || c === '`' || c === '^')) {
+      decoded += next;
+      i++;
+    } else decoded += c;
+  }
+  // An inner shell may interpret escapes inside its parent's quoted argument.
+  return [text, decoded, text.replace(/\\(?=[A-Za-z0-9_-])/g, '')];
+}
+
+// A changed directory makes relative write targets ambiguous. Deny such
+// writes until the caller supplies a single working directory per tool call.
+function changesDirectory(text) {
+  const names = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'popd', 'push-location', 'pop-location']);
+  // Wrappers can put a second shell command inside a quoted argument. Treat
+  // a directory command there as ambiguous too.
+  const nested = /(?:^|[\s;&|("'`])(?:cd|chdir|set-location|sl|pushd|popd|push-location|pop-location)(?=\s|[;&|)"'`]|$)/i;
+  return shellSpellings(text).some((spelling) => nested.test(spelling) || invocationWords(spelling).commands.some((cmd) => {
+    const raw = programWord(cmd.words);
+    return raw !== null && names.has(commandName(raw.replace(/^[({]+/, '')));
+  }));
+}
+
+// Learning owner actions are never launched by an agent. Inspect both shell
+// spellings so escaped command and option words cannot hide the invocation.
+function learningOwnerCommand(text) {
+  for (const spelling of shellSpellings(text)) {
+  const normalized = spelling.replace(/["'`^]/g, '').replace(/\\(?=[\s-])/g, '');
+  const invocation = /\bmaestro(?:-skill(?:@[^/\s;&|]*)?)?(?:\.(?:js|mjs|cmd|ps1|exe))?\s+(?:(?:--[\w-]+|-\w)\s+)*learning\s+([^\n;&|]*)/gi;
+  for (const match of normalized.matchAll(invocation)) {
+    const args = match[1].trim().split(/\s+/);
+    const sub = (args[0] || '').toLowerCase();
+    if (['approve', 'reject', 'defer', 'edit', 'review', 'exception', 'export', 'import', 'clear', 'merge', 'deprecate', 'restrict'].includes(sub)) return true;
+    if (sub === 'verify' && args.some((a) => /^--owner-approve(?:=|$)/i.test(a))) return true;
+    if (sub === 'recover' && args.some((a) => /^--global(?:=|$)/i.test(a))) return true;
+  }
+  }
+  for (const decoded of encodedPayloads(text)) if (learningOwnerCommand(decoded)) return true;
+  return false;
+}
+
 // True when `text` runs maestro in the owner-only mode anywhere other than as
 // one lone static invocation of the real CLI.
 function ownerModeMaestro(text, cwd = process.cwd(), depth = 0) {
@@ -1074,4 +1125,4 @@ function scanShell(command, { raw = false, cwd = process.cwd() } = {}) {
   return result(ctx);
 }
 
-module.exports = { scanShell, staticMaestro, ownerModeMaestro, ownerModeInvocation, invocationWords };
+module.exports = { scanShell, staticMaestro, ownerModeMaestro, ownerModeInvocation, invocationWords, learningOwnerCommand, changesDirectory };

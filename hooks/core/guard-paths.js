@@ -11,6 +11,9 @@
 //     from patch text (unified-diff headers and the Codex patch envelope).
 
 const { projectRelative } = require('../../lib/core/audit.js');
+const { canonical } = require('../../lib/core/audit.js');
+const path = require('node:path');
+const os = require('node:os');
 
 // .maestro/-relative files and directories only the CLI and the hooks write.
 const CLI_ONLY_FILES = [
@@ -47,6 +50,19 @@ const EVIDENCE_ANCESTOR = /^evidence(?:\/[^/]+){0,2}$/;
 const PATH_KEYS = new Set(['file_path', 'filePath', 'notebook_path', 'path', 'Path', 'TargetFile', 'source', 'destination', 'target', 'files']);
 
 const DRIVE = /^[A-Za-z]:$/;
+
+// Protect the store and its ancestors against rename, removal and replacement.
+// Check both spellings so links into or out of a store cannot hide its path.
+function learningTarget(root, abs, env = process.env) {
+  if (!abs) return false;
+  const home = env.MAESTRO_HOME ? path.resolve(env.MAESTRO_HOME) : path.join(os.homedir(), '.maestro');
+  const stores = [path.join(root, '.maestro', 'learning'), path.join(home, 'learning')];
+  const fold = (p) => p.replace(/\\/g, '/').toLowerCase().replace(/\/$/, '');
+  const variants = (p) => pathForms(path.resolve(p)).flatMap((f) => [fold(f), fold(canonical(f))]);
+  const targets = variants(abs);
+  return stores.some((store) => variants(store).some((s) => targets.some((t) =>
+    t === s || t.startsWith(`${s}/`) || s.startsWith(`${t}/`))));
+}
 
 // One spelling of `p` with every segment stripped of an NTFS stream suffix
 // (from the first ':') and of trailing dots and spaces ('.' and '..' kept).
@@ -140,4 +156,4 @@ function patchPaths(text) {
   return found.filter((p) => p !== '' && p !== '/dev/null');
 }
 
-module.exports = { normalizePathForm, pathForms, classify, inputPaths, patchPaths };
+module.exports = { normalizePathForm, pathForms, classify, inputPaths, patchPaths, learningTarget };

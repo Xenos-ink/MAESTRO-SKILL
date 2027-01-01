@@ -16,6 +16,11 @@ and this evidence record. -->
 - Verify log: .maestro/evidence/<NN>/verify.log (ends with `exit 0`)
 - <diff.patch / review.md / summary.md paths>
 
+## Learning
+Reference relevant lessons and evidence digests. Use English only for stored
+learning prose. The shared mechanism is `maestro learning` /
+`maestro_memory_search`. Record application only when observed.
+
 ## Deviations
 - <deviation from PHASE-NN.md and why, or "none">
 

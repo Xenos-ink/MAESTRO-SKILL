@@ -9,6 +9,49 @@ whose `.maestro/` holds `project/state.json` or `project/history.jsonl` (what `m
 creates), else the git toplevel, else the current directory. The hooks use the same rule
 for the session directory. A bare or partial `.maestro/` directory never makes a root.
 
+## Learning
+
+See the [bilingual operating guide](learning.md#operating-the-two-stores) for
+owner review, local MCP permissions, retention, offline verification and recovery.
+Examples use placeholders.
+
+Use `maestro learning --help` for the available commands. Add `--json` before
+the command for a single JSON result, for example `maestro --json learning list --project`.
+
+| Command | Behavior |
+| --- | --- |
+| `learning search <query> [--stage <stage>] [--files <json-array>] [--limit <n>]` | Search applicable learning with the same selector as MCP. |
+| `learning suggest --architecture` | Preview pending setup decisions from at least three distinct currently verified project tasks. Reads only. Use the explicit `setup adr new` and owner `setup adr approve` flow for changes. |
+| `learning record --file <json>` | Capture a validated observation as a project candidate. |
+| `learning verify <PL-id> --file <json> --preview` | Preview the current independently attributed review binding. |
+| `learning verify <PL-id> --file <json>` | Checks the current named independent review and passing verification. Reviewer names are self-declared. |
+| `learning outcome <PL-id> <action>` | Record a project outcome using retrieved, included, applicable, applied, ignored or violated. |
+| `learning exception <GL-id> --project` | The owner records a project-local exception that withholds the selected global lesson. |
+| `learning exceptions --project` | List project-local exceptions. |
+| `learning promote <PL-id> --global [--file <json>]` | Draft a project-local proposal from a confirmed lesson. |
+| `learning proposals [--limit <n>] [--cursor <token>]` | Page through active proposals with exact content and revision digests. |
+| `learning review --file <json>` | Owner-terminal batch review of explicitly selected proposals. |
+| `learning edit <id> [--digest <sha256>] --file <json>` | Owner-terminal revision of proposal wording. |
+| `learning approve <id> --digest <sha256>` | Owner-terminal publication of the exact reviewed revision. |
+| `learning reject\|defer <id> [--digest <sha256>]` | Owner-terminal decision on the current proposal. |
+| `learning list [--project\|--global]` | List the selected scope, defaulting to project. |
+| `learning show <id>` | Show a lesson using its PL- or GL- prefix. |
+| `learning check\|recover [--project\|--global]` | Check or recover the selected store. Global recovery requires the owner terminal. |
+| `learning export [--project\|--global] --file <directory>` | Owner-terminal backup of the selected scope. Returns its digest. |
+| `learning import [--project\|--global] --file <directory> --digest <sha256>` | Owner-terminal restore into an empty matching scope using the retained digest. |
+| `learning clear [--project\|--global] --confirm` | Owner-terminal clear of the selected scope. Moves active data into a retained recovery archive. |
+
+`--stage verification` includes general lessons and lessons tagged
+`stage-verification`. Without `--stage`, only general lessons are eligible.
+See [learning](learning.md) for stage tags.
+
+Global reads work outside a project. Global outcomes are currently refused
+until project-local recording of global references is available. See
+[learning](learning.md) for input and proof requirements.
+
+`maestro mcp` serves the read-only `maestro_memory_search` tool over stdio
+for the initialized project at launch. See [learning](learning.md) for details.
+
 ## Flags
 
 | Flag | Meaning |
@@ -47,20 +90,15 @@ are refused, `maestro -d delegate ...` is not).
 |---|---|
 | `maestro [-d] [-h]` (bare) | runs the wizard while incomplete; records `.maestro/session/current.json` (`delegation: cli or native`, `hooks`) when `.maestro/` exists; with `-d` from the owner's terminal it first writes the persistent setting `.maestro/project/delegation.json` (`set_by: "owner-terminal"`). An agent's bare `maestro` never resets an active owner setting; an owner's bare `maestro` records the session record as `native` while the persistent `delegation.json` setting still applies. With `-h` installs hooks for the explicit shortcut, `MAESTRO_HOST` or claude-code; prints at most 20 status lines |
 | `maestro delegation native` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Turns the persistent CLI-delegation setting off (`.maestro/project/delegation.json` becomes native), resets the session record to native, and appends a hash-chained `DELEGATION_DISABLED` history event (setter and time) |
-| `maestro effort [status] [--json]` | read-only, allowed inside agent sessions and outside a project. Reports effective effort (`low`, `medium`, `high`, or `max`), `source` (`project`, `global`, or `default`), `global`, `project`, `set_by`, `ts`, `note`, `event_seq`, and `ignored` when `.maestro/project/effort.json` lacks a matching `EFFORT_CHANGED` event |
-| `maestro effort <low\|medium\|high\|max> [--note <text>] [--json]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session). Appends a hash-chained `EFFORT_CHANGED` event with `effort_sha256` and atomically writes `.maestro/project/effort.json` under the project lock; controls independent-review cadence (`max` per-task, `high` per-phase, `medium` per-group with ungrouped fallback, `low` pre-delivery final audit) while keeping automated `diff`/`verify`, `PreToolUse` guards, plan freeze, and `final_audit` strict |
-| `maestro effort <low\|medium\|high\|max> --global [--json]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session). Saves the global default `effort` in `<MAESTRO_HOME>/config.json` (preserved by wizard save/reset; `--note` cannot be combined with `--global`) |
-| `maestro guard pause [--note <text>] [--json]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session, `RUN_IN_FLIGHT` while a CLI run is alive). Saves a pre-pause working-tree snapshot (`.maestro/audit/guard-pause-snapshot.json`), appends a hash-chained `GUARD_PAUSED` history event with the sha256 of `.maestro/project/guard-pause.json`, and writes the pause file. While paused, product-write and delegation guards are lifted (CLI-only, setup, hardlink, hook, git-tamper, and owner protections remain enforced) and `main` writes are audited as `owner-bypass`. Phase close, `final_audit`, `audit final`, `reporting`, and `archive --reason final` refuse `GUARD_PAUSED` until resumed |
-| `maestro guard resume [--note <text>] [--json]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session). When resuming a verified pause, diffs `.maestro/audit/guard-pause-snapshot.json` against the working tree, attributes those changes to actor `owner` in `changes.jsonl`, appends a hash-chained `GUARD_RESUMED` event, and removes `guard-pause.json` and the snapshot |
-| `maestro guard status [--json]` | read-only, allowed inside agent sessions. Reports whether the guard is `paused` or `active`, plus `set_by`, `ts`, `note`, `event_seq`, and `ignored` when a `guard-pause.json` lacks a matching `GUARD_PAUSED` event |
-| `maestro run cleanup [--json]` | removes stale entries (dead parent `pid` or expired `expires_at`) from `.maestro/session/active-runs.json` under the project lock; live runs are never removed |
-| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time), the genesis history line, and `.maestro/project/effort.json` inheriting global effort (default `medium`); adds `.maestro/{evidence,session,archive,host,shelves,review,test,project,audit}/` to `.git/info/exclude` (every private folder; `.maestro/setup/` stays the only shareable one); idempotent; refused in the home directory or a filesystem root; takes no arguments, so an extra one (a path, a trailing `--help`) is a usage error (exit 2) and nothing is initialized |
+| `maestro init` | creates `.maestro/{project,session,evidence,archive,audit,host}`, the initial state (with the audit baseline: git HEAD and time) and the genesis history line; adds `.maestro/{evidence,session,archive,host,shelves,review,test,project,audit,learning}/` to `.git/info/exclude` (every private folder; `.maestro/setup/` stays the only shareable one); idempotent; refused in the home directory or a filesystem root; takes no arguments, so an extra one (a path, a trailing `--help`) is a usage error (exit 2) and nothing is initialized |
 | `maestro status` | root, delegation mode and (when cli) how and when it was turned on (`set by owner-terminal at <ts>` from the hash-chained event), effective effort level and source, guard pause state when paused, state (and "from" when suspended), plan, last transition, next allowed transitions; the architecture line carries the setup version state (`outdated`, `newer` or `invalid`) when it is not `current` |
 | `maestro plan revise --by owner --note "<owner words>"` | reopens a frozen plan (state `plan_frozen` or `executing`): archives it under `.maestro/archive/plans/rev-<n>/`, state `planning`, plan `draft`, every non-accepted phase back to `pending`. `RUN_IN_FLIGHT`, `ILLEGAL_TRANSITION`. Never start over with a new `.maestro/` |
 | `maestro phase revise <NN> --file <PHASE.md>` | replaces a pending phase's file while the plan is draft (after `plan revise`); `PLAN_FROZEN` otherwise |
 | `maestro session` | prints the effective record: `delegation` (`cli` from the owner's `project/delegation.json` setting, else `native`), `set_by` (`owner-terminal` when cli) and `set_at` (the matching chained event's time), plus the session record `.maestro/session/current.json` (`hooks`, `session_id`, `started_at`). Only a setting backed by its `DELEGATION_ENABLED` event (sha256 match) counts; otherwise `delegation` is `native` and `ignored` names the unrecorded file. The owner terminal setting applies to every session and survives new conversations until `maestro delegation native` |
 | `maestro state show` | prints `state.json` |
 | `maestro state transition <to> --reason <text>` | one lifecycle transition (see [state-machine.md](state-machine.md)) |
+| `maestro guard status [--json]` | read-only, allowed inside agent sessions. Reports whether the guard is `paused` or `active`, plus `set_by`, `ts`, `note`, `event_seq`, and `ignored` when a `guard-pause.json` lacks a matching `GUARD_PAUSED` event |
+| `maestro run cleanup [--json]` | removes stale entries (dead parent `pid` or expired `expires_at`) from `.maestro/session/active-runs.json` under the project lock; live runs are never removed |
 
 #### Terminal-only delegation setting
 
@@ -85,7 +123,7 @@ file.
 | `maestro monitor --json` | prints one JSON object without ANSI and exits (`version: "maestro-monitor.v1"`, `root` absolute, `state`, `plan` with `path`/`status`/`revision`/`source`/`text`, `host` or `null`, `hostSource`, `delegation`, `phases`, `tasks`, `agents`, `activity`, `files`, `warnings`, plus `session`, `runs`, `latestTransition`). Takes precedence over `--once` and the interactive view |
 | `maestro monitor --interval <ms>` | refresh interval in milliseconds, integer 250..10000 (default 1000) |
 | `maestro monitor --no-mouse` | do not enable SGR mouse tracking (`?1000h`/`?1006h` stay off) |
-| `maestro monitor -web` / `--web` | starts the read-only web monitor bound strictly to `127.0.0.1`: serves `/` (HTML shell), `/app.css`, `/app.js` and `/api/snapshot` (`readSnapshot` JSON, `Cache-Control: no-store`), prints the bound `http://127.0.0.1:<port>/` URL and opens the browser unless `--no-open`. Every response sets a strict `Content-Security-Policy` (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; a non-loopback `Host` gets `403`, non-`GET`/`HEAD` gets `405` (`Allow: GET, HEAD`), unknown paths `404` and `/favicon.ico` `204`. Cannot be combined with `--once` or `--json` (exit 2); SIGINT/SIGTERM shut down cleanly and nothing is written |
+| `maestro monitor -web` / `--web` | starts the read-only web monitor bound strictly to `127.0.0.1`: serves `/` (HTML shell), `/app.css`, `/app.js` and `/api/snapshot` (legacy v1 JSON, `Cache-Control: no-store`; `?learning=1` opts into v2 with bounded, read-only learning counts and no lesson prose), prints the bound `http://127.0.0.1:<port>/` URL and opens the browser unless `--no-open`. Every response sets a strict `Content-Security-Policy` (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; a non-loopback `Host` gets `403`, non-`GET`/`HEAD` gets `405` (`Allow: GET, HEAD`), unknown paths `404` and `/favicon.ico` `204`. Cannot be combined with `--once` or `--json` (exit 2); SIGINT/SIGTERM shut down cleanly and nothing is written |
 | `maestro monitor --port <n>` | web monitor port, integer 0..65535 (default 0: a free loopback port); an invalid value is a usage error (exit 2) |
 | `maestro monitor --no-open` | with `-web`/`--web`, do not open the default browser |
 | `maestro monitor --help` | prints usage, keys, sources and limitations (exit 0) |
@@ -94,7 +132,7 @@ An unknown option or an invalid `--interval` is a usage error (exit 2). `NO_COLO
 (non-empty) or `TERM=dumb` disables color; `FORCE_COLOR` (non-empty) enables it.
 
 Views: `Overview` (`1`), `Agents` (`2`), `Activity` (`3`), `Files` (`4`), `Plan` (`5`),
-`Tasks` (`6`) and `Help` (`?`). `Tab` and `Shift-Tab` cycle the views. `Up`/`Down` select
+`Tasks` (`6`), `Help` (`7` or `?`) and `Learning` (`8`). `Tab` and `Shift-Tab` cycle the views. `Up`/`Down` select
 a row or scroll a document, `Left`/`Right` focus the list or detail pane for the arrows
 and the wheel (no on-screen marker), `PageUp`/`PageDown` scroll a page, `Home`/`End` jump
 to the first or last row or line, `Enter`
@@ -116,6 +154,10 @@ Sources: `.maestro/project/` (`state.json`, `phases.json`, `history.jsonl`,
 instrumentation), and the run records (`dispatch.json`, `result.json`, `events.jsonl`)
 under `.maestro/evidence/<phase>/<task>/run/`.
 
+The interactive Learning view shows project and global lesson counts, recent project
+lesson IDs and current-mission outcomes. Refresh with `r` to read the latest records.
+Unavailable stores are reported separately. Lesson and proposal prose is omitted.
+
 Limitations: the monitor reports what the project records say, never what a process is
 doing right now. A host without hooks writes no native event, so a missing agent is
 `unknown`, not idle. Only allowlisted metadata is read: no message, reasoning, raw tool
@@ -133,15 +175,21 @@ the git HEAD and the sha256 of every file) plus `mission/`, the mission's `.maes
 contents. Only the CLI writes there: the guard denies every write under
 `.maestro/shelves/`.
 
-`.maestro/setup/`, `.maestro/review/` and `.maestro/test/` are project-level: they belong
-to the project, never to a mission, so a shelf never holds them and every `shelve` or
-`resume` leaves them in place. Every other folder under `.maestro/` (`project`, `session`,
-`evidence`, `archive`, `audit`, `host` and unknown entries) is mission state and moves with
-the mission; `shelves/` never moves.
+`.maestro/setup/`, `.maestro/review/`, `.maestro/test/` and `.maestro/learning/` are
+project-level: they belong to the project, never to a mission, so a shelf never holds them
+and every `shelve` or `resume` leaves them in place. Every other folder under `.maestro/`
+(`project`, `session`, `evidence`, `archive`, `audit`, `host` and unknown entries) is
+mission state and moves with the mission; `shelves/` never moves.
+
+An old or hostile shelf is refused before anything moves: a shelf whose `mission/` holds a
+project-level folder (`learning` or a case alias such as `Learning`) or a symlink, junction
+or special entry fails `resume` with `TAMPER_DETECTED` and stays intact for deliberate
+recovery; `shelve` refuses a symlink, junction or special entry that would enter the shelf
+before any rename. Both learning stores stay where they are, byte-identical.
 
 | Command | Does |
 |---|---|
-| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` and the project-level `setup/`, `review/`, `test/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, the current delegation mode is preserved (`cli` stays `cli` when owner-terminal `-d` is on; `native` stays `native`), and everything else starts new. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
+| `maestro mission shelve <name> --by owner --note "<owner words>"` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Moves every entry of `.maestro/` except `shelves/` and the project-level `setup/`, `review/`, `test/`, `learning/` into `.maestro/shelves/<name>/mission/`, writes the manifest, and starts a fresh mission exactly like `maestro init` (new state, new audit baseline, genesis history line); the owner's `.maestro/project/audit-ignore` comes back, everything else is new and the session record starts as `native`. History event `MISSION_SHELVED` in the new mission. Refused `RUN_IN_FLIGHT` (a CLI run is alive) and `SHELF_EXISTS` (the shelf exists); `TAMPER_DETECTED` on a broken chain. `<name>` is letters, digits, dot, dash and underscore, 1 to 64 characters (else exit 2) |
 | `maestro mission resume <name> --by owner --note "<owner words>" [--shelve-as <other>]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Verifies every file of the shelf against the manifest first (`TAMPER_DETECTED`, nothing changes), then shelves the mission that is active now (under `--shelve-as`, else `auto-<UTC yyyymmddThhmmss>`; a fresh mission nobody touched is discarded instead) and moves the shelved mission back to `.maestro/`, state, plan, phases, evidence, history, memory and audit lines exactly as they were. What the outgoing mission attributed is carried over into the restored mission (one `mission-resume` audit line, actor `mission:<outgoing-name>`); the rest stays unattributed for `maestro audit attribute`. History event `MISSION_RESUMED`. Refused `RUN_IN_FLIGHT` and `SHELF_NOT_FOUND` (no such shelf) |
 | `maestro mission list` | one line per shelf: name, state, ts, the first line of the goal and the note. `no shelved missions` when there is none. Allowed anywhere, also inside an agent session |
 
@@ -157,10 +205,10 @@ engineering standards, architectural constraints and `09-release-management.md`)
 `policy.json` and `protection.json`, which only `maestro setup` writes.
 The folder is project-level (never moved by `shelve` or `resume`) and the only shareable
 folder of `.maestro/`: every other `.maestro/` folder — `project`, `session`, `evidence`,
-`archive`, `audit`, `host`, `shelves` and the project-level `review` and `test` — is
-private and listed in `.git/info/exclude` by `maestro init`. When an exclude rule covers
-`.maestro/setup/`, `maestro setup init` rewrites a bare `.maestro/` rule to `.maestro/*`
-and appends the exceptions (`!.maestro/setup/`, `!.maestro/setup/**`).
+`archive`, `audit`, `host`, `shelves` and the project-level `review`, `test` and
+`learning` — is private and listed in `.git/info/exclude` by `maestro init`. When an
+exclude rule covers `.maestro/setup/`, `maestro setup init` rewrites a bare `.maestro/` rule
+to `.maestro/*` and appends the exceptions (`!.maestro/setup/`, `!.maestro/setup/**`).
 `/maestro-setup` is the bundled companion skill that fills the folder in.
 
 The folder carries its own document-set version, separate from `manifest.json` `version`
@@ -215,6 +263,16 @@ ones. A second run never asks.
 | `maestro memory get <key> [--scope ...]` | prints the value; exit 1 if unset |
 | `maestro memory promote <key> --from <scope> --to <scope>` | moves the key, logs a decision |
 
+Learning is separate from these memory scopes: Project Learning is the project-level,
+Git-excluded `.maestro/learning/` store and Global Learning is `$MAESTRO_HOME/learning/`;
+neither moves with a mission or enters an archive ([memory.md](memory.md#learning)).
+Before the first project learning write, core reuses init's exclusion helper, verifies
+with `git check-ignore --no-index -- .maestro/learning/` that the store directory itself
+is effectively ignored (a rule that ignores only one child path does not pass), refuses a
+repository whose exclude file cannot be located despite a `.git` marker, and refuses when
+learning files are already Git-tracked; `maestro init` itself still succeeds with a tracked
+learning file and never changes the index.
+
 ### Plan and questions
 
 | Command | Does |
@@ -253,21 +311,22 @@ ones. A second run never asks.
 | Command | Does |
 |---|---|
 | `maestro [-d] delegate --contract <file> --tier light or specialized or heavy [--mode write or read-only] [--cli <key>] [--model <m>] [--variant <v>] [--timeout <duration\|seconds>] [--retry-note <text> \| --retry-note-file <path>] [--resume] [--accept-limitation]` | checks `--cli <key>` against the five supported engines on both routes (exit 2 `UNSUPPORTED_ENGINE`, nothing written, even without `-d`); validates, applies the plan gate, writes `brief.md` and `contract.json`, captures `baseline_tree` on the task record, task delegated; native: prints the launch instruction and the report path for `maestro task returned`; CLI (heavy with `-d` enabled from the owner's terminal): resolves `--model` / `--variant` (from flags or `config.json` `models`, required for `opencode`), checks the relay root and the relay's sha256 against `UPSTREAM.json` before writing anything, then runs the relay; on completion the task is returned; an honored `MAESTRO_RELAY_ROOT` is printed as `RELAY ROOT OVERRIDE: <path>`; touched paths outside contract field 4 `scope`, or any path touched by a `--mode read-only` run, are recorded as `out_of_scope` in `run/dispatch.json` and printed as `OUT_OF_SCOPE: <paths>` (owner-attributed paths and `.maestro/` are never flagged); the same paths are recorded on the task record (`phases.json` `out_of_scope`); `--timeout <duration\|seconds>` accepts durations like `30m`, `1h`, `1800s` or bare positive seconds like `1800` (normalized to `1800s`; default `3600s`); `--retry-note <text>` or `--retry-note-file <path>` appends the retry note and previous run context to `brief.md`; `--resume` resumes the prior session (`sessionId`, or `threadId` for codex) from the latest previous `result.json` via `--session <id>`; under the opt-in `strict` setup policy the architecture is verified against the contract's `scope` and optional `domain` tags (never `task_id`) before anything is written |
-| `maestro review diff <task-id> [--against-head]` | when the task has a captured `baseline_tree` and `--against-head` is not passed, diffs `baseline_tree` against a temporary `git write-tree` snapshot (excluding `.maestro/` and out-of-scope untracked files) to isolate this task's changes; with `--against-head` (or no `baseline_tree`), stores `git diff` against `HEAD` (or index) plus new-file hunks for in-scope untracked files; lists the paths the delegated runs touched outside the scope (`out_of_scope`) and unexplained out-of-scope untracked paths in `diff.patch` with sha256; never touches the index or working tree. Every `review` subcommand needs state executing and the task's phase in_progress |
-| `maestro review verify <task-id>` | runs the contract's verification commands using `verification_shell` (`"default"` uses the system shell; `"pwsh"` runs `pwsh`, falling back to `powershell.exe` on Windows); stores `verify.log` with full stdout/stderr (capped at 1 MiB combined per command, preserving the smaller stream when only one overflows) |
-| `maestro review gate <task-id> [--against-head]` | runs `review diff` then `review verify` in one call, recording both artifacts even if verify fails |
+| `maestro review diff <task-id>` | stores `git diff` plus a new-file hunk for every untracked file inside the contract scope (outside the scope and `.maestro/` left out of the hunks), lists the paths the delegated runs touched outside the scope (the task record's `out_of_scope` set) by name and the untracked paths outside the scope that a run touched and that no owner attribution or accepted task explains, in `diff.patch` with sha256; never touches the index or the working tree. Every `review` subcommand needs state executing and the task's phase in_progress |
+| `maestro review verify <task-id>` | runs the contract's verification commands; stores `verify.log` |
+| `maestro review request <task-id>` | Create an optional review brief after diff and verification. |
 | `maestro review independent <task-id> --reviewer <id> --report <file>` | stores the report as `review.md`; the reviewer must differ from the implementer |
 | `maestro review phase <NN> --reviewer <id> --report <file>` | stores the phase-level independent review as `.maestro/evidence/<NN>/phase-review.md` (`PHASE_REVIEW`); refuses `REVIEWER_NOT_INDEPENDENT` if the reviewer implemented any task in phase `<NN>` |
 | `maestro review group <name> --reviewer <id> --report <file>` | stores the group-level independent review as `.maestro/evidence/groups/<name>/review.md` (`GROUP_REVIEW`); refuses `REVIEWER_NOT_INDEPENDENT` if the reviewer implemented any task in any phase of group `<name>` |
 | `maestro evidence record <task-id> --file <f> --as <name>` | copies a file into the task's evidence dir as `<name><ext>` (names contract, brief, run, diff, verify, review are reserved) |
 | `maestro evidence show <task-id> [--full]` | header, file paths and `summary.md`, at most 20 lines; `--full` every file, at most 200 lines |
+| `maestro review gate <task-id> [--against-head]` | runs `review diff` then `review verify` in one call, recording both artifacts even if verify fails |
 
 ### Archive, audit and hooks
 
 | Command | Does |
 |---|---|
-| `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint); prints the path and sha256; `final` runs only in state reporting: it checks reporting -> archived (`.maestro/project/FINAL-REPORT.md` must exist and be non-empty, else `REPORT_MISSING`), writes and verifies the archive under `archive/missions/<id>/`, and only then performs the move (on `ARCHIVE_FAILED` the mission stays in reporting) |
-| `maestro restore [--from <file>] [--json]` | restores from the newest archive that verifies and has an `ARCHIVED` record in `.maestro/audit/audit.jsonl` (or the given one); at most 20 lines |
+| `maestro archive [--reason compact or checkpoint or final]` | writes and verifies the 9-item archive (default checkpoint) with no learning-store payload; prints the path and sha256; an archive, compact-trail or session-notes path that is a symlink, junction, hard link or outside the project is refused (`ARCHIVE_FAILED`); `final` runs only in state reporting: it checks reporting -> archived (`.maestro/project/FINAL-REPORT.md` must exist and be non-empty, else `REPORT_MISSING`), writes and verifies the archive under `archive/missions/<id>/`, and only then performs the move (on `ARCHIVE_FAILED` the mission stays in reporting) |
+| `maestro restore [--from <file>] [--json]` | restores from the newest archive that verifies and has an `ARCHIVED` record in `.maestro/audit/audit.jsonl` (or the given one); keeps the nine-item shape, drops learning-store references from item 7 evidence paths and item 8 notes and warnings, never writes either learning store or rolls back newer lesson bytes, and refuses a linked, junctioned or hard-linked restore destination (`RESTORE_FAILED`); at most 20 lines |
 | `maestro audit` | the last 20 attribution lines |
 | `maestro audit verify` | lists `UNATTRIBUTED <path>` for every change (committed since the `maestro init` baseline, working tree, git-ignored files modified since then; `.maestro/` and `.git/` excluded) whose current content sha256 no audit line records, `MAIN_WRITE <path>` when only an actor `main` line records it, and `HIDDEN_FROM_GIT <path>` for every tracked file flagged skip-worktree or assume-unchanged (`git ls-files -v`); a change is found first against the content snapshot `maestro init` wrote to `.maestro/audit/snapshot.json` (without asking git; `.maestro/project/audit-ignore` entries, default `node_modules/`, skipped; `SNAPSHOT_INVALID` when it is missing or altered), then through git run hardened (no replace refs, fsmonitor, hooks or system config); exit 1 if any. The same check gates `maestro phase close`, `executing -> final_audit`, `maestro audit final`, `final_audit -> reporting` and `reporting -> archived` (`AUDIT_NOT_CLEAN`) |
 | `maestro audit attribute <path>... [--run <run-id>] --by owner --note "<owner words>"` | records the current content (sha256) of project files (outside `.maestro/`) as written by past CLI run `<run-id>` (found by its `dispatch.json`), or without `--run` by the owner (actor `owner`); a later change to the file is reported again; `RUN_NOT_FOUND`, `INVALID_PATH`, `MAIN_WRITE` (a path with an actor `main` line is never reassigned); history event `AUDIT_ATTRIBUTED` |
@@ -300,8 +359,8 @@ spawned without `shell: true`: on Windows npm and npx run as node plus npm's own
 | `maestro version` | prints `maestro <VERSION>` (the skill folder's `VERSION`); not gated |
 | `maestro link` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Runs `npm link` inside the skill folder (a global symlink, so the command always points at the folder), checks that the global package resolves to it and prints the npm bin directory that received the `maestro` shim (`<prefix>` on Windows, `<prefix>/bin` elsewhere); then reads the generated shims back and fails with `link failed: the generated shim does not call node` if one calls `maestro.js` directly. Also links every bundled `skills/<name>/SKILL.md` (`maestro-review`, `maestro-test`, `maestro-setup`) into each host skills folder that already carries `maestro` for this folder (its parent only when that parent is named `skills`, plus `~/.claude/skills`, `~/.agents/skills`, ...), as a directory junction on Windows, a directory symlink elsewhere, or a copy with a `.maestro-managed` marker where links are refused; the bundled skills are linked even when npm redacts the prefix so the command cannot be verified; an existing folder MAESTRO did not create is left alone with a warning, and a marked copy that holds files MAESTRO did not create is refused rather than replaced (no user file is lost). The `.maestro-managed` marker records the sha256 of every file copied, so an untouched copy is still recognised after `maestro update` changed the source and is refreshed on the next link; `maestro doctor` shows it as `copied (stale)` until then. Exit 1 if npm fails, the link points elsewhere or a shim is stale. Updating the folder never rewrites the shims: rerunning `node <skill folder>/bin/maestro.js link` repairs a stale one (`maestro doctor` shows `command: STALE`) |
 | `maestro unlink` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). Runs `npm unlink -g maestro-skill`: removes the global `maestro` command and the bundled-skill links/copies `maestro link` made (only entries recognisable as MAESTRO's; a user's own folder is kept). A marked copy loses only the files its manifest lists that are still unchanged; a user-added or user-changed file and the folder holding it are kept and reported. Links a project's `.claude/skills` received are removed only when `maestro unlink` runs from that project. The bundled-skill links are removed before npm runs, so a failing npm still reports every link that is already gone (`maestro: <name> unlinked (<path>)`) next to the failure |
-| `maestro update [--dry-run]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing runs). Five steps, one line each, `step N: <name>: ok, skipped or failed (<detail>)`: 1 update the skill (`git pull --ff-only` in a git checkout; else `npx -y skills update maestro -g -y` when `~/.agents/.skill-lock.json` lists maestro; else failed with the reinstall command); 2 link (as `maestro link`); 3 verify (`bin/maestro.js --help` and `scripts/verify-delegates.js` exit 0); 4 refresh hooks (only when the current project has `.maestro/`: re-runs the updated skill's `hooks install` for each host whose config already has MAESTRO entries, else skipped); 5 report `maestro <old> -> <new>`. A failed step stops the run with exit 1. `--dry-run` prints the steps with `would` and changes nothing |
-| `maestro uninstall [--dry-run] [--yes] [--keep-config] [--project-data]` | removes the skill and everything related to it; owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). It checks every deletion first (refused `NOT_A_MAESTRO_FOLDER` before any change), then prints the plan, one line per project whose hooks it removes and per path it deletes. Without `--yes` it asks on a terminal; with no terminal it is refused `CONFIRMATION_REQUIRED` and nothing changes. Five steps, one line each, `step N: <name>: ok, skipped or failed (<detail>)`: 1 hooks (our entries only, through the installer's remove, for every project in `<MAESTRO_HOME>/projects.json` still on disk plus the current project); 2 unlink (as `maestro unlink`, including the bundled-skill links/copies: only unchanged manifest-listed files are removed, and user-added or user-changed files are kept and reported); 3 skill (`npx -y skills remove maestro -g -y` when the skills lock file lists maestro; else deletes the folder of the running `bin/maestro.js`, which must hold `SKILL.md` with `name: maestro` and `bin/maestro.js` and is never the home directory or a filesystem root); 4 config (deletes `MAESTRO_HOME`; skipped with `--keep-config`); 5 project data (deletes the current project's `.maestro/` only with `--project-data`; otherwise skipped, the data kept). A failed step stops the run with exit 1 and the last line `maestro: uninstall stopped at step N`; a full run ends with `maestro: uninstalled`. `--dry-run` prints the plan and the steps with `would` and changes nothing (exit 0). Every deleted directory is resolved with its real path first |
+| `maestro update [--dry-run]` | owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing runs). Five steps, one line each, `step N: <name>: ok, skipped or failed (<detail>)`: 1 update the skill (`git pull --ff-only` in a git checkout; else `npx -y skills update maestro -g -y` when `~/.agents/.skill-lock.json` lists maestro; else failed with the reinstall command); 2 link (as `maestro link`); 3 verify (`bin/maestro.js --help` and `scripts/verify-delegates.js` exit 0); 4 refresh hooks (only when the current project has `.maestro/`: re-runs the updated skill's `hooks install` for each host whose config already has MAESTRO entries, else skipped); 5 report `maestro <old> -> <new>`. A failed step stops the run with exit 1. `--dry-run` prints the steps with `would` and changes nothing. Neither learning store (`$MAESTRO_HOME/learning/`, `.maestro/learning/`) is read, moved or deleted: lessons and project-local proposals stay in place |
+| `maestro uninstall [--dry-run] [--yes] [--keep-config] [--project-data]` | removes the skill and everything related to it; owner's terminal only (refused `OWNER_TERMINAL_REQUIRED` inside an agent session; nothing changes). It checks every deletion first (refused `NOT_A_MAESTRO_FOLDER` before any change), then prints the plan, one line per project whose hooks it removes and per path it deletes. Without `--yes` it asks on a terminal; with no terminal it is refused `CONFIRMATION_REQUIRED` and nothing changes. Five steps, one line each, `step N: <name>: ok, skipped or failed (<detail>)`: 1 hooks (our entries only, through the installer's remove, for every project in `<MAESTRO_HOME>/projects.json` still on disk plus the current project); 2 unlink (as `maestro unlink`, including the bundled-skill links/copies: only unchanged manifest-listed files are removed, and user-added or user-changed files are kept and reported); 3 skill (`npx -y skills remove maestro -g -y` when the skills lock file lists maestro; else deletes the folder of the running `bin/maestro.js`, which must hold `SKILL.md` with `name: maestro` and `bin/maestro.js` and is never the home directory or a filesystem root); 4 config (deletes `MAESTRO_HOME`; skipped with `--keep-config`); 5 project data (deletes the current project's `.maestro/` only with `--project-data`; otherwise skipped, the data kept). The plan always names both learning stores and what happens to them: the Global Learning store `$MAESTRO_HOME/learning/` is deleted with `MAESTRO_HOME` (step 4) and kept with `--keep-config` or when an unreadable or malformed project registry keeps `MAESTRO_HOME` for recovery; the Project Learning store `.maestro/learning/` is kept with the project data unless `--project-data` deletes the current project's `.maestro/` (step 5), so other projects' stores and project-local proposals stay. Before anything changes the plan is refused (`OVERLAPPING_PATHS`) when a deletion tree (the skill folder, `MAESTRO_HOME` or the project data) would remove or lie inside a path the plan promises kept (the kept `MAESTRO_HOME`, the kept project data or either learning store), compared lexically, by case and by real path, so the disclosure can never promise retention while a deletion destroys it; `--dry-run` reports the same refusal. A failed step stops the run with exit 1 and the last line `maestro: uninstall stopped at step N`; a full run ends with `maestro: uninstalled`. `--dry-run` prints the plan and the steps with `would` and changes nothing (exit 0). Every deleted directory is resolved with its real path first |
 
 ## Code words
 

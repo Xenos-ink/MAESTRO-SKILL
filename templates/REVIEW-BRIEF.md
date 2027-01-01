@@ -19,6 +19,12 @@ record its report with `maestro review independent <task-id> --reviewer <id>
 3. Every claim in the report matches `verify.log`; a claim with no log line is unverified.
 4. No speculative code, unrelated refactoring or new dependency.
 
+## Learning
+Check relevant brief guidance or use `maestro_memory_search` /
+`maestro learning search` when needed. Stored learning prose is English only.
+Contribute distinct review findings as structured evidence with digests.
+Independent review confirms only a verified fix. Global approval belongs to the owner.
+
 ## Report format (task review)
 The first line is the verdict:
 

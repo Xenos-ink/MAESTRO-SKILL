@@ -3,6 +3,17 @@
 The owner's lifecycle, step by step, with the gate that guards each step and the exact
 command. You never skip a gate and never run "understand, plan, execute".
 
+## Learning during the lifecycle
+
+Preparation commands retrieve bounded, advisory guidance for the current stage.
+Use the brief's included lessons first, or `maestro_memory_search` when enabled
+and `maestro learning search` as the CLI fallback. Stored learning prose is
+English only. Retrieval and brief inclusion are separate events. Record application
+only after observing it. Verification failures and independent review can supply
+evidence through the shared workflow. An independent reviewer checks the fix.
+Owner decisions govern global publication and ADR approval. Learning never
+changes a lifecycle gate or the nine contract fields.
+
 ```
 User Request -> Initialize/Restore Session -> Define Goal & Constraints -> Analyze Repository
 -> Create Implementation Plan -> Create QUESTIONS.md -> Discuss with User -> Plan Approved?

@@ -62,3 +62,14 @@ and nothing else.
   instead of a whole file.
 - After a phase closes, drop its details: the phase report path is enough.
 - Before reading anything, name the decision it serves. If none, do not read it.
+
+## Engineering lessons
+
+Use `maestro_memory_search` when the MCP tool is enabled. Otherwise use one
+`maestro learning search "<task summary>" --stage <stage>` call, with
+`--files '<json-array>'` when file hints are available. Choose goal, planning, phase or verification for
+the corresponding preparation step. The CLI lifecycle commands also show
+matching guidance without hooks. Delegation briefs already include fresh
+lessons, so use their guidance without repeating the search. Retrieval and
+brief inclusion are recorded separately. Application requires an explicit
+outcome.

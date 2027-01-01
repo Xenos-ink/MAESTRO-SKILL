@@ -123,6 +123,16 @@ Every subagent follows core MAESTRO's tier model; the full rules are in
 - Evidence may quote a log line, a screenshot or a terminal transcript only after the
   same redaction.
 
+## Shared learning
+
+Use the brief's relevant lessons or `maestro_memory_search` /
+`maestro learning search` when guidance is missing. Stored learning prose is
+English only. Report distinct `acceptance-failure` evidence and digests to the
+controlling agent when the workflow has not captured it. An authorized write
+task may use `maestro learning record --file <json>` to record the evidence.
+Use a safe English summary and digest evidence. Never store raw test output or
+transcripts. Leave confirmation to independent review and publication to the owner.
+
 ## Architecture compliance
 
 `.maestro/setup/` is the project's Architectural Source of Truth. Before designing or

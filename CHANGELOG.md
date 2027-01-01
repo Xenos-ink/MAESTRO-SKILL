@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.11.0] - 2027-01-01
+
+### Added
+
+- Local project and global learning stores with evidence capture, owner-reviewed
+  promotion, project exceptions and bounded search.
+- Read-only `maestro_memory_search` over stdio MCP. Launch `maestro mcp` from
+  an initialized project and grant the host access to the local process and stores.
+- Learning store checks, recovery, export and import, plus offline backup verification.
+
+### Changed
+
+- Documented bilingual learning operations, owner review, local MCP search and
+  offline backup verification. Stored learning prose is English only.
+
 ## [0.10.5] - 2026-12-30
 
 ### Added

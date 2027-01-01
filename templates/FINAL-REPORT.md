@@ -24,6 +24,11 @@ reporting, after the final independent audit. Then run
 - History: .maestro/project/history.jsonl (head <sha>)
 - Audit: `maestro audit verify` output: <all attributed / list>
 
+## Learning
+Reference relevant lessons and evidence digests. Stored learning prose is
+English only. Use `maestro learning` / `maestro_memory_search` for guidance.
+Leave pending global proposals to owner review.
+
 ## Deviations
 - <deviation from the frozen plan, why, and who decided; or "none">
 

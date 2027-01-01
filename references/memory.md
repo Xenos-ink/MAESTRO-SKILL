@@ -14,6 +14,60 @@ scope the user can change. Source: `lib/core/memory.js`, `lib/commands/memory.js
 Beside them the CLI keeps the lifecycle record: `state.json`, `history.jsonl` (every state
 transition), `decisions.jsonl` (every decision), `phases.json`, `session/current.json`.
 
+## Learning
+
+Learning is not a memory scope and not mission state. Two independent stores keep verified
+lessons (`lib/core/paths.js` owns both paths):
+
+| Store | Location | Applies to |
+| --- | --- | --- |
+| Project Learning | `.maestro/learning/` | the current repository, across missions and sessions |
+| Global Learning | `$MAESTRO_HOME/learning/` (default `~/.maestro/learning/`) | the owner's machine, across projects |
+
+The project store is project-level like `.maestro/setup/`, `.maestro/review/` and
+`.maestro/test/`: `maestro mission shelve` and `maestro mission resume` leave it in place,
+and neither store is part of the 9-item archive or restore. A shelf whose `mission/` holds
+`learning` (or a case alias such as `Learning`) or a symlink, junction or special entry is
+refused before any move and stays intact for deliberate recovery, so the live stores stay
+byte-identical. Restore keeps the nine-item shape but drops learning-store references from
+the restorable fields (item 7 evidence paths, item 8 notes and warnings), never writes to a
+store or overwrites newer lesson bytes, and refuses a linked, junctioned or hard-linked
+destination (`RESTORE_FAILED`). `maestro init` lists
+`.maestro/learning/` in `.git/info/exclude`, and an older project gets the line when init
+runs again (the same idempotent check is reused before the first project learning write);
+it never writes `.gitignore` and never rewrites the Git index, so a learning file the owner
+already tracks stays tracked. `.maestro/setup/` remains the only shareable `.maestro/`
+folder. Reading a store never creates it.
+
+Lifecycle retention: `maestro update`, `maestro link` and `maestro unlink` never read,
+move or delete either store, so lessons and project-local pending or deferred proposals
+stay byte-identical. `maestro uninstall` discloses both stores in its plan, dry run
+included, before any confirmation or deletion: the Global Learning store
+`$MAESTRO_HOME/learning/` is deleted with `MAESTRO_HOME` (step 4) and kept with
+`--keep-config` or when an unreadable or malformed project registry keeps `MAESTRO_HOME`
+for recovery; the Project Learning store `.maestro/learning/` is kept with the project
+data unless `--project-data` deletes the current project's `.maestro/` (step 5), so
+other projects' stores and project-local proposals stay. Before anything changes the
+plan is refused (`OVERLAPPING_PATHS`) when a deletion tree (the skill folder,
+`MAESTRO_HOME` or the project data) would remove or lie inside a path the plan
+promises kept (the kept `MAESTRO_HOME`, the kept project data or either
+learning store), compared lexically and by real-path aliases, and `--dry-run`
+reports the same refusal, so the disclosure can never promise retention while
+a deletion destroys it.
+
+Before a project learning write, core calls `assertProjectLearningWritable(root)` from
+`lib/core/paths.js`. It reuses `ensureGitExcludes(root)` so an older initialized project
+gets `.maestro/learning/` added, then verifies with `git check-ignore --no-index --
+.maestro/learning/` that the store directory itself is effectively ignored (a
+higher-priority `.gitignore` rule, a later negation in `.git/info/exclude`, or a rule that
+ignores only one child path can defeat the line), and refuses when any `.maestro/learning/`
+path is already Git-tracked. Outside a Git repository (no `.git` marker at the project root
+or an ancestor) the check passes; a `.git` marker whose repository state cannot be read
+(missing Git, ownership refusal) is refused. Ordinary `maestro init` runs only the additive
+helper, so it still succeeds with an already tracked learning file and never changes the
+index. The helper refuses a symlinked or junctioned `.git`, `.git/info` or exclude path and
+a hard-linked exclude file (`nlink > 1`).
+
 ## Commands
 
 ```

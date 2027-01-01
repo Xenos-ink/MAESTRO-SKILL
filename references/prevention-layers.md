@@ -503,3 +503,13 @@ make; until then only the behavioral layer and `maestro audit verify` apply.
 Hook prevention is not a sandbox. Hooks cannot stop every write: shell, MCP and
 unmonitored tools can still change files. Real prevention needs a sandbox or OS
 permissions, which MAESTRO does not provide.
+
+Both learning stores are protected from direct tool writes, including by
+executors and subagents. The guard checks project and configured global paths,
+existing symlink aliases and ancestor operations. Use the learning CLI for
+validated capture and management. The guard also refuses recognizable owner
+learning commands in session shells, and the CLI checks the owner terminal
+for owner-only actions. Shell scanning is heuristic. Arbitrary scripts,
+unobserved tools, disabled hooks and processes running as the same OS user can
+still modify files or alter their environment. Use OS permissions or a sandbox
+when a stronger boundary is needed.

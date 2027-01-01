@@ -139,3 +139,9 @@ enclosing group review atomically and moves `under_review -> rework`, ready for
 
 A closed checklist proves nothing, and neither does a log you wrote; only the verification
 the CLI re-ran does.
+
+Phase preparation and delegation use the shared bounded learning search. Consult
+included brief guidance before searching again. Capture distinct failures with
+safe English summaries and evidence digests. Independent review confirms fixes
+through the existing review gate. Record application only when observed. Global
+promotion and architectural acceptance remain owner decisions.

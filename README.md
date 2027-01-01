@@ -99,6 +99,22 @@ Setup keeps nine architecture documents in `.maestro/setup/`, including `09-rele
 
 If `maestro setup discover` reports `outdated`, run `/maestro-setup` in chat to add missing documents and update the index and version while keeping your existing documents.
 
+## Learning
+
+Project and global learning keep separate local histories. Stored prose is
+English only. Search with `maestro learning search "<query>"` or configure your
+MCP host to launch `maestro mcp` in the initialized project directory over stdio.
+Allow the host to start the process and read the local stores. The read-only
+`maestro_memory_search` tool accepts `query` (up to 1,024 UTF-8 bytes) and optional
+`stage`, `files` (up to 32 hints) and `limit`. Results default to three, with a
+maximum of five and 2,048 UTF-8 bytes of text. File hints do not open files, and queries are not persisted. Use CLI
+search when MCP is unavailable.
+
+Global promotion requires the owner's terminal and approval of the exact
+proposal digest. Review sanitized English text before approving. Search can
+withhold conflicting or uncertain guidance. See the
+[operating guide](references/learning.md) for permissions, backups and recovery.
+
 ## Reference
 
 [All commands](references/cli.md) · [Task contracts](references/contract.md) · [Review process](references/review-gate.md) · [Host hooks](references/hooks.md) · [Release notes](CHANGELOG.md)

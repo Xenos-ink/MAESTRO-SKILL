@@ -421,6 +421,14 @@ with `ARCHITECTURE_MISSING`, `ARCHITECTURE_INVALID`, `ARCHITECTURE_PENDING_ADR` 
 `ARCHITECTURE_CONSTRAINT_BLOCKED`. Setting the policy is a project decision, not a
 workaround to pass a gate.
 
+**Shared learning.** Use `maestro_memory_search` or `maestro learning search`
+for relevant guidance. Stored learning prose is English only. Contribute distinct
+`setup-violation` evidence through `maestro learning record --file <json>` with
+safe summaries and digests. Review recurring confirmed lessons with the
+read-only `maestro learning suggest --architecture` preview. A suggestion
+requires an explicit proposed ADR and owner approval through the ADR flow below.
+Do not edit protected setup documents directly or store raw transcripts.
+
 **ADR governance.** Significant decisions live in `adrs/ADR-NNN-<slug>.md` with a
 status of `proposed` or `accepted`. Create a proposed ADR with
 `maestro setup adr new "<title>" --domain <domain>`; a proposed ADR remains pending

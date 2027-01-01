@@ -148,7 +148,7 @@ in the project during that window (an editor, a watcher, another agent) is attri
 the run's actor. Run delegations one at a time and keep other writers quiet while a run is
 in flight.
 
-**Reviewer ids are self-declared.** The only rule the CLI enforces is that the reviewer id
+**Ordinary reviewer ids are self-declared.** The ordinary review gate checks that the reviewer id
 differs from the implementer id (the task's, or any accepted task's for the final audit).
 It cannot prove who wrote a report. So never write the review yourself: obtain the
 independent review through a delegation, a review task whose contract asks a read-only
@@ -178,3 +178,15 @@ trusted code: whatever it writes is attributed to the CLI run, and no gate refus
 Treat any printed override or `relay_root_override` in real evidence as a finding.
 
 The tool-policy limits of the guard are in [prevention-layers.md](prevention-layers.md).
+
+## Learning review attribution
+
+Ordinary learning review compares the declared reviewer name with the
+contract implementer name. Names are self-declared and can be forged. The
+gate cannot authenticate reviewer identity or prove that a separate person or
+agent performed the review. The task record binds the report to the contract,
+attempt, raw scope snapshot and verification run.
+
+The hook payload and local audit files have no cryptographic host
+authentication. A same-user process can invoke the hook with fabricated
+payloads, edit local files, change the executable, or disable hooks.

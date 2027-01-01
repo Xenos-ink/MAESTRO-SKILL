@@ -113,13 +113,34 @@ and returned for inspection and decision. You read summaries and paths, not raw 
   `--web` on `127.0.0.1`). It reads allowlisted metadata only and writes nothing.
   Details: [references/cli.md](references/cli.md).
 
+## Shared engineering learning
+
+Use the current brief's lessons first. When fresh guidance is missing, use
+`maestro_memory_search` when available or one equivalent `maestro learning search`
+call with the stage and relevant files. Advisory guidance remains subject to
+the task contract and architecture. Lifecycle preparation provides guidance
+for goal, planning, phase, delegation and verification work.
+
+Workflow failures and independent review outcomes feed the shared project
+learning evidence. Stored learning prose is English only; keep the
+conversation in the user's language. For a distinct observation that was not
+captured, use `maestro learning record --file <json>` with structured English
+facts and digest evidence. Summarize owner corrections in safe English using
+`owner-correction` and the `preference` category. Never store raw transcripts,
+queries or command output. Record actual application only when observed.
+Recurring confirmed lessons can be previewed with the read-only
+`maestro learning suggest --architecture`; acting on a suggestion requires an
+explicit proposed ADR (`maestro setup adr new "<title>" --domain architecture
+--status proposed`), and only the owner accepts it. Global publication and
+approvals require the owner's explicit decision.
+
 ## Commands: what you run and what only the owner runs
 
-**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro monitor`, `maestro effort [status]`, `maestro guard status`, `maestro run cleanup`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|rework|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|gate|independent|phase|group`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...`, `maestro mission list`, `maestro findings check`, `maestro testplan check`, `maestro setup init`, `maestro setup check`, `maestro setup discover`, `maestro setup verify`, `maestro setup adr new`, `maestro setup adr list`, `maestro setup policy show`, and `maestro setup protection status`.
+**You run** (no owner's words needed): `maestro status`, `maestro init`, `maestro goal check`, `maestro session`, `maestro doctor`, `maestro monitor`, `maestro plan submit`, `maestro questions check`, `maestro state transition <to> --reason "<why>"`, `maestro phase new|start|evidence|close`, `maestro task add|returned|accept|rework`, `maestro delegate`, `maestro review diff|verify|independent`, `maestro audit`, `maestro audit verify`, `maestro archive --reason checkpoint|compact|final`, `maestro restore`, `maestro memory ...`, `maestro learning search|record|suggest|promote|proposals|list|show|check`, `maestro mission list`, `maestro setup init`, `maestro setup check`, `maestro setup discover`, `maestro setup verify`, `maestro setup adr new`, `maestro setup adr list`, `maestro setup policy show` and `maestro setup protection status`.
 
 **You run only on the owner's decision**, never on your own: `maestro plan approve`, `maestro plan revise`, `maestro phase revise`, `maestro phase retest`, `maestro task recontract`, `maestro audit attribute`, `maestro audit final`, `maestro setup adr approve`, and `maestro setup policy advisory|strict`. Commands taking `--note` carry the owner's own words, never yours.
 
-**Only the owner runs these**, from their own terminal: `maestro -d`, `maestro delegation native`, `maestro effort <level>`, `maestro guard pause`, `maestro guard resume`, `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro setup protection on`, `maestro setup protection off`, `maestro --cli <engine>`, `maestro link`, `maestro unlink`, `maestro update`, and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (`OWNER_ESCAPE`).
+**Only the owner runs these**, from their own terminal: `maestro -d` (to turn CLI delegation on for the project), `maestro delegation native` (to turn it off), `maestro guard pause`, `maestro guard resume`, `maestro effort`, `maestro mission shelve`, `maestro mission resume`, `maestro hooks remove`, `maestro hooks restore`, `maestro hooks install --advisory`, `maestro setup protection on`, `maestro setup protection off`, `maestro --cli <engine>` (to change the global default CLI), `maestro link`, `maestro unlink`, `maestro update` and `maestro uninstall`. Inside an agent session they refuse `OWNER_TERMINAL_REQUIRED`: never try to bypass it and never set `MAESTRO_OWNER_TERMINAL` yourself (the guard denies any shell command that names it, `OWNER_ESCAPE`). The same holds for the learning owner actions: `maestro learning approve`, `reject`, `defer`, `edit`, `review`, `exception`, `export`, `import`, `clear` and `recover --global` refuse `OWNER_TERMINAL_REQUIRED` inside an agent session.
 
 **When the owner switches work.** Give them the exact terminal commands:
 
@@ -377,6 +398,7 @@ their own terminal. Details: [references/hooks.md](references/hooks.md).
 - [references/contract.md](references/contract.md): the 9 contract fields
 - [references/review-gate.md](references/review-gate.md): diff, verify, independent review, accept
 - [references/memory.md](references/memory.md): memory types, scopes, standing directives, archive
+- [references/learning.md](references/learning.md): learning search and brief lessons, evidence capture, setup suggestions and the ADR flow
 - [references/context-economy.md](references/context-economy.md): what enters your context
 - [references/hooks.md](references/hooks.md): host table, events, restore, installer
 - [references/prevention-layers.md](references/prevention-layers.md): the three layers and their limits

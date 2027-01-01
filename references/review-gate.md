@@ -150,3 +150,24 @@ during it. Pass `--against-head` to diff against `HEAD` (or the index) instead. 
 task before the next task changes the tree; if a task's diff mixes other changes, say so in
 the review. When `git diff` fails (no git, not a repository) `maestro review diff` exits 1
 with the reason, and the task cannot be accepted.
+
+## Learning review
+
+For automatic project-lesson confirmation, record an ordinary named review
+after diff and passing verification. The reviewer name must differ from the
+contract implementer. Names are self-declared and can be forged. The gate
+cannot authenticate reviewer identity. An optional `review request` provides
+a brief and structured disposition for the requested report.
+
+A failed verification captures an English project candidate with the verify
+log digest. Rework correlates the next attempt with the same candidate.
+Passing verification alone leaves it unconfirmed. A current, distinct named
+review with a passing verdict can confirm it. Raw logs, reports and rework
+reasons are never copied into the learning journal. Learning failures do not
+change review gate results.
+
+Diff and verification record raw scope hashes. Learning confirmation checks
+the current task, return, report, review sequence, scope and exact diff and
+verification runs. Rework, recontracting and reruns require fresh review
+evidence. Git redirection and configured conversion or filter drivers are
+refused. See learning.md and integrity-limits.md for limits.

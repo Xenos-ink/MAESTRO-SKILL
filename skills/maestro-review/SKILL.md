@@ -153,6 +153,18 @@ Use the category name exactly as it appears in the first column, in the finding'
 `## Category` and in its `INDEX.md` row; do not vary the case. A style opinion with no
 scenario and no impact is not a finding. Say what breaks, when, and how you know.
 
+## Shared learning
+
+Use the brief's relevant lessons or `maestro_memory_search` /
+`maestro learning search` when guidance is missing. Stored learning prose is
+English only. Check applicable lessons against the actual diff and independent
+verification. Report distinct `review-finding` evidence and digests to the
+controlling agent. The controlling workflow may use `maestro learning record
+--file <json>` within an authorized write scope.
+Use English summaries and evidence digests, never raw reports or transcripts.
+Only a distinct passing independent review confirms the correlated fix.
+The reviewer never approves global lessons or owner decisions.
+
 ## Architecture compliance
 
 `.maestro/setup/` is the project's Architectural Source of Truth. Run

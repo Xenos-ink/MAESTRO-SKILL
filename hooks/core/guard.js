@@ -68,9 +68,9 @@ const paths = require('../../lib/core/paths.js');
 const state = require('../../lib/core/state.js');
 const os = require('node:os');
 const { readActiveRuns, canonical, projectRelative } = require('../../lib/core/audit.js');
-const { classify, pathForms, inputPaths, patchPaths } = require('./guard-paths.js');
-const { scanShell, ownerModeMaestro, ownerModeInvocation, invocationWords } = require('./guard-shell.js');
-const { delegationEnabled, settingEnabled } = require('../../lib/commands/session.js');
+const { classify, pathForms, inputPaths, patchPaths, learningTarget } = require('./guard-paths.js');
+const { scanShell, ownerModeMaestro, ownerModeInvocation, invocationWords, learningOwnerCommand, changesDirectory } = require('./guard-shell.js');
+const { delegationEnabled, effective, settingEnabled } = require('../../lib/commands/session.js');
 const { isTestPath } = require('../../lib/core/testpaths.js');
 const { GLOBAL_FLAGS } = require('../../lib/cli/args.js');
 
@@ -480,6 +480,13 @@ function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
   const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : root;
   const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
+  // A self-removal denial takes precedence over an ambiguous directory diagnostic.
+  if (!selfRemove && shell && targets.length && changesDirectory(shellCommand(payload.tool_input) || '')) {
+    return deny('AMBIGUOUS_SHELL_DIRECTORY', 'Shell directory changes make write targets ambiguous. Use a separate tool call with the intended working directory.', []);
+  }
+  if (targets.length && env.MAESTRO_HOME && !path.isAbsolute(env.MAESTRO_HOME)) {
+    return deny('AMBIGUOUS_LEARNING_HOME', 'MAESTRO_HOME must be an absolute path before writing.', []);
+  }
   // MAESTRO_OWNER_TERMINAL=1 is the owner's escape from the owner-terminal
   // rule (hooks remove|restore, update, uninstall, mission shelve|resume). A
   // shell command in a session that names it at all would let an agent claim
@@ -530,17 +537,20 @@ function judge(payload, root, env, actor, opts = {}) {
       [],
     );
   }
-  if (main && hookEntry) {
-    return deny(
-      'HOOK_ENTRY_INVOKED',
-      'the main agent must not run hooks/core/maestro-hook.js itself; the host runs the hook entry (a hand-fed payload would forge an audit attribution).',
-      [],
-    );
+  if (shell && learningOwnerCommand(shellCommand(payload.tool_input) || '')) {
+    return deny('OWNER_TERMINAL_REQUIRED', 'Learning review, publication, transfer and destructive operations require the owner to run the command from their own terminal.', []);
   }
   if (selfRemove) {
     return deny(
       'HOOK_SELF_REMOVE',
       'only `maestro hooks status` and `maestro hooks install` (without --advisory) may run in a session; any other hook management (remove, restore, --advisory, escaped or indirect forms) and any maestro invocation with a dynamic argument (glob, $, backticks, $( ), concatenation, piped input, xargs) is run by the owner from their own terminal.',
+      [],
+    );
+  }
+  if (main && hookEntry) {
+    return deny(
+      'HOOK_ENTRY_INVOKED',
+      'the main agent must not run hooks/core/maestro-hook.js itself; the host runs the hook entry (a hand-fed payload would forge an audit attribution).',
       [],
     );
   }
@@ -566,6 +576,10 @@ function judge(payload, root, env, actor, opts = {}) {
       `${engineRun} launches an external engine CLI, but CLI delegation is off in this session (no -d). Run the task through a native subagent (\`maestro delegate\` without -d). Only the owner turns CLI delegation on with \`maestro -d\` in their own terminal (the project setting); a saved preference such as coding_cli does not.`,
       [],
     );
+  }
+  const learning = targets.filter((t) => learningTarget(root, t.abs, env)).map((t) => t.label);
+  if (learning.length) {
+    return deny('LEARNING_PROTECTED', `${learning.join(', ')} belongs to a learning store. Use the maestro learning CLI for validated writes.`, learning);
   }
   const kinds = targets.map((t) => {
     const kind = classify(root, t.abs);
