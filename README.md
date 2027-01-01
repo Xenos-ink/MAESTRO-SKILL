@@ -101,19 +101,67 @@ If `maestro setup discover` reports `outdated`, run `/maestro-setup` in chat to 
 
 ## Learning
 
-Project and global learning keep separate local histories. Stored prose is
-English only. Search with `maestro learning search "<query>"` or configure your
-MCP host to launch `maestro mcp` in the initialized project directory over stdio.
-Allow the host to start the process and read the local stores. The read-only
-`maestro_memory_search` tool accepts `query` (up to 1,024 UTF-8 bytes) and optional
-`stage`, `files` (up to 32 hints) and `limit`. Results default to three, with a
-maximum of five and 2,048 UTF-8 bytes of text. File hints do not open files, and queries are not persisted. Use CLI
-search when MCP is unavailable.
+MAESTRO remembers failures it has verified and the fixes that worked, then brings the relevant lessons back before later tasks so the same mistake is less likely to repeat. It does not store conversations or raw logs: each lesson is a short, reviewed English entry with evidence digests. Project and global learning keep separate local histories. Stored prose is English only, while search accepts Arabic and English queries.
 
-Global promotion requires the owner's terminal and approval of the exact
-proposal digest. Review sanitized English text before approving. Search can
-withhold conflicting or uncertain guidance. See the
-[operating guide](references/learning.md) for permissions, backups and recovery.
+### Two stores
+
+- **Project learning** lives inside the project at `.maestro/learning/`.
+- **Global learning** lives in your home directory at `~/.maestro/learning/` (or `$MAESTRO_HOME/learning/` when that variable is set). A project lesson reaches the global store only after you explicitly approve a proposal from your terminal.
+
+Both stores stay in place when a mission is shelved, archived, restored, updated or relinked.
+
+### Search from the terminal
+
+To query lessons directly, run this inside an initialized project:
+
+```bash
+maestro learning search "retry failed rename"
+maestro learning search "فشل إعادة تسمية الملف بسبب القفل" --stage verification --limit 3
+```
+
+Search returns at most three lessons by default (five maximum), with the source, conditions and limits of each. Results are rendered as bounded data; no suggestion is executed automatically. Add `--json` before `learning` for machine-readable output.
+
+### Enable MCP in your host
+
+Add a local stdio server named `maestro` that runs `maestro mcp`, then restart the host or start a new session.
+
+**Claude Code** — from the project root:
+
+```bash
+claude mcp add --scope project maestro -- maestro mcp
+```
+
+**Codex** — add to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.maestro]
+command = "maestro"
+args = ["mcp"]
+```
+
+**Kimi Code** — add to `~/.kimi-code/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "maestro": { "command": "maestro", "args": ["mcp"] }
+  }
+}
+```
+
+**OpenCode** — add to `opencode.json` (project or global config):
+
+```json
+{
+  "mcp": {
+    "maestro": { "type": "local", "command": ["maestro", "mcp"], "enabled": true }
+  }
+}
+```
+
+On Windows, if the host cannot start the `maestro` command directly, use `cmd /c maestro mcp` instead (for example `command = "cmd"` and `args = ["/c", "maestro", "mcp"]` in Codex), or set `command` to `node` and pass the full path of the installed skill's `bin/maestro.js` followed by `mcp`.
+
+Other MCP-capable hosts follow the same pattern: a local stdio server whose command is `maestro` and whose argument is `mcp`. See the [operating guide](references/learning.md) for permissions, owner review, backups and recovery.
 
 ## Reference
 
