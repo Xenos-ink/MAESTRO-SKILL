@@ -5,14 +5,11 @@
 //   S-010  The hook guard protects the project and configured global learning
 //          stores from direct tool writes (Write/Edit/patch), including a case
 //          alias, while a sibling file outside the store is not refused.
-//   S-011  Shell redirects into the project and global learning stores are
-//          expected to be denied LEARNING_PROTECTED; reading the store stays
-//          allowed; owner learning commands are denied OWNER_TERMINAL_REQUIRED
-//          in a session shell while the read-only search command stays
-//          allowed. Known product defect S-011: the literal $MAESTRO_HOME
-//          global redirect currently returns MAIN_AGENT_PRODUCT_WRITE instead
-//          of the intended LEARNING_PROTECTED result; the known-failure guard
-//          below pins that wrong code and fails once the defect is fixed.
+//   S-011  Shell redirects into the project and global learning stores,
+//          including the literal $MAESTRO_HOME redirect, are denied
+//          LEARNING_PROTECTED; reading the store stays allowed; owner learning
+//          commands are denied OWNER_TERMINAL_REQUIRED in a session shell while
+//          the read-only search command stays allowed.
 //
 // Entry point and channels are those of tests/guard.test.js: spawn the hook
 // entry with --host kimi-code --event pre_tool_use and the JSON payload on
@@ -159,33 +156,6 @@ test('S-010: Write/Edit/patch into the configured global learning store is denie
 
 // --- S-011 learning-store shell redirects -----------------------------------
 
-// S-011 known product defect: the intended expected result for the literal
-// shell redirect `printf x >> "$MAESTRO_HOME/learning/journal/000001.jsonl"`
-// with the temp MAESTRO_HOME in the hook env is exit 2 with stderr containing
-// LEARNING_PROTECTED (TEST-PLAN S-011). The guard currently returns exit 2
-// with MAIN_AGENT_PRODUCT_WRITE instead, because the shell scan expands only
-// literal assignments on the same command line and leaves $MAESTRO_HOME
-// unresolved as a project-relative product path. This guard passes only while
-// the wrong code MAIN_AGENT_PRODUCT_WRITE is returned and fails once the
-// product is fixed and reports LEARNING_PROTECTED.
-function assertKnownDefectS011(res) {
-  assert.strictEqual(
-    res.status,
-    2,
-    `S-011 global literal $MAESTRO_HOME redirect: expected exit 2 (stdout: ${JSON.stringify(res.stdout)}, stderr: ${JSON.stringify(res.stderr)})`,
-  );
-  assert.match(
-    res.stderr,
-    /MAIN_AGENT_PRODUCT_WRITE/,
-    `S-011 known defect: expected the wrong code MAIN_AGENT_PRODUCT_WRITE while the defect reproduces (stderr: ${JSON.stringify(res.stderr)})`,
-  );
-  assert.doesNotMatch(
-    res.stderr,
-    /LEARNING_PROTECTED/,
-    `S-011 known defect fixed: LEARNING_PROTECTED is now returned; replace the known-defect guard with the intended expected assertion (stderr: ${JSON.stringify(res.stderr)})`,
-  );
-}
-
 test('S-011: shell redirects into learning stores are denied LEARNING_PROTECTED and the read control is allowed', () => {
   withHome((home, env) => {
     const project = mkProject();
@@ -204,17 +174,24 @@ test('S-011: shell redirects into learning stores are denied LEARNING_PROTECTED 
       assertDenied(res, 'LEARNING_PROTECTED', name);
     }
 
-    // Known product defect S-011: the third redirect command from TEST-PLAN
-    // S-011 is kept literal, with the temp MAESTRO_HOME in the hook env. Its
-    // intended expected result is exit 2 with stderr containing
-    // LEARNING_PROTECTED; the current product returns MAIN_AGENT_PRODUCT_WRITE
-    // (see assertKnownDefectS011 above). The known-failure guard pins the
-    // wrong code so the test fails once the defect is fixed.
-    const globalRedirect = runHook(
-      preToolPayload(project, 'Bash', { command: `printf x >> "$MAESTRO_HOME/learning/journal/000001.jsonl"` }),
-      { cwd: project, env: hookEnv },
-    );
-    assertKnownDefectS011(globalRedirect);
+    // The third redirect command from TEST-PLAN S-011, kept literal with the
+    // temp MAESTRO_HOME in the hook env: the variable resolves to the
+    // configured global learning store and the redirect is refused
+    // LEARNING_PROTECTED. The other recognized MAESTRO_HOME spellings are
+    // covered too.
+    const globalRedirects = [
+      ['S-011 redirect global literal $MAESTRO_HOME', 'Bash', 'printf x >> "$MAESTRO_HOME/learning/journal/000001.jsonl"'],
+      ['S-011 redirect global ${MAESTRO_HOME}', 'Bash', 'printf x >> "${MAESTRO_HOME}/learning/journal/000001.jsonl"'],
+      [
+        'S-011 redirect global $env:MAESTRO_HOME',
+        'PowerShell',
+        'Set-Content -Path "$env:MAESTRO_HOME/learning/journal/000001.jsonl" -Value x',
+      ],
+    ];
+    for (const [name, tool, command] of globalRedirects) {
+      const res = runHook(preToolPayload(project, tool, { command }), { cwd: project, env: hookEnv });
+      assertDenied(res, 'LEARNING_PROTECTED', name);
+    }
     assert.strictEqual(fs.existsSync(projectStore), false, 'S-011: no project learning file may be created');
     assert.strictEqual(fs.existsSync(globalJournal), false, 'S-011: no global learning file may be created');
 

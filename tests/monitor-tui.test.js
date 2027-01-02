@@ -229,6 +229,15 @@ const settle = async () => {
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
+// Waits until a condition holds, on a short ref'd timer: the monitor's
+// refresh timer is unref'd, so a pending promise alone would let the event
+// loop empty before that refresh runs.
+const waitUntil = async (condition) => {
+  for (let i = 0; i < 300 && !condition(); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
 function start(options = {}) {
   const columns = options.columns || 100;
   const rows = options.rows || 30;
@@ -461,13 +470,18 @@ test('enter opens the details of the selection and esc goes back', async () => {
 });
 
 test('an automatic refresh keeps the selection on the same item', async () => {
-  let tick = 0;
+  // The automatic refresh that adds the agent is awaited on the read itself,
+  // so the frame that is checked is the one that refresh drew.
+  let addAgent = false;
+  let refreshedWithAgent = false;
   const tui = start({
     interval: 60,
     read: () => {
-      tick += 1;
       const agents = [agent('agent-one'), agent('agent-two', { status: 'finished', active: false })];
-      if (tick > 1) agents.push(agent('agent-three'));
+      if (addAgent) {
+        agents.push(agent('agent-three'));
+        refreshedWithAgent = true;
+      }
       return snapshot({ agents });
     },
   });
@@ -482,7 +496,8 @@ test('an automatic refresh keeps the selection on the same item', async () => {
   assert.ok(tui.text().includes('AGENT  agent-two'), 'the second agent is selected');
 
   // The next tick adds an agent: the selection stays on the same one.
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  addAgent = true;
+  await waitUntil(() => refreshedWithAgent);
   tui.sync();
   assert.ok(tui.text().includes('agent-three'), 'the new agent is on the screen');
   assert.ok(tui.text().includes('AGENT  agent-two'), 'the selection stayed on the same agent');
@@ -804,7 +819,6 @@ test('the wheel over the right pane scrolls that pane', async () => {
 });
 
 test('the selection of the activity stays on the same entry when a new one is put in front', async () => {
-  let tick = 0;
   const entry = (ts, actor, path) => ({
     ts,
     actor,
@@ -817,15 +831,19 @@ test('the selection of the activity stays on the same entry when a new one is pu
     stage: null,
     host: null,
   });
+  let addEntry = false;
+  let refreshedWithEntry = false;
   const tui = start({
     interval: 60,
     read: () => {
-      tick += 1;
       const activity = [
         entry('2026-12-01T00:00:10.000Z', 'agent-one', 'src/alpha.js'),
         entry('2026-12-01T00:00:05.000Z', 'agent-two', 'src/beta.js'),
       ];
-      if (tick > 1) activity.unshift(entry('2026-12-01T00:00:20.000Z', 'agent-three', 'src/gamma.js'));
+      if (addEntry) {
+        activity.unshift(entry('2026-12-01T00:00:20.000Z', 'agent-three', 'src/gamma.js'));
+        refreshedWithEntry = true;
+      }
       return snapshot({ activity });
     },
   });
@@ -839,7 +857,8 @@ test('the selection of the activity stays on the same entry when a new one is pu
   tui.sync();
   assert.ok(tui.text().includes('src/beta.js'), 'the second entry is selected');
 
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  addEntry = true;
+  await waitUntil(() => refreshedWithEntry);
   tui.sync();
   const text = tui.text();
   assert.ok(text.includes('src/gamma.js'), 'the new entry is on the screen');
@@ -985,11 +1004,11 @@ test('duplicate events get distinct ids and a click opens the clicked row', asyn
 });
 
 test('the selection of a duplicate event stays on the same row across a refresh', async () => {
-  let tick = 0;
+  let addEntry = false;
+  let refreshedWithEntry = false;
   const tui = start({
     interval: 60,
     read: () => {
-      tick += 1;
       const activity = [
         activityEntry({
           ts: '2026-12-01T00:00:10.000Z',
@@ -1006,7 +1025,7 @@ test('the selection of a duplicate event stays on the same row across a refresh'
           paths: ['src/dup.js'],
         }),
       ];
-      if (tick > 1) {
+      if (addEntry) {
         activity.unshift({
           ts: '2026-12-01T00:00:20.000Z',
           actor: 'new-agent',
@@ -1020,6 +1039,7 @@ test('the selection of a duplicate event stays on the same row across a refresh'
           stage: null,
           host: null,
         });
+        refreshedWithEntry = true;
       }
       return snapshot({ activity });
     },
@@ -1033,7 +1053,8 @@ test('the selection of a duplicate event stays on the same row across a refresh'
   tui.sync();
   assert.ok(tui.text().includes('two-host'), 'the second duplicate is selected');
 
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  addEntry = true;
+  await waitUntil(() => refreshedWithEntry);
   tui.sync();
   const text = tui.text();
   assert.ok(text.includes('src/new.js'), 'the new entry is on the screen');

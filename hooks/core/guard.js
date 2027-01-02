@@ -182,6 +182,21 @@ function expandVars(t, vars) {
   });
 }
 
+// Recognizable spellings of the configured global learning store variable in
+// a shell target: $MAESTRO_HOME, ${MAESTRO_HOME}, $env:MAESTRO_HOME,
+// ${env:MAESTRO_HOME}, and the cmd %MAESTRO_HOME%.
+const MAESTRO_HOME_VAR = /\$(?:\{(?:env:)?MAESTRO_HOME\}|(?:env:)?MAESTRO_HOME(?!\w))|%MAESTRO_HOME%/gi;
+
+// A shell target's MAESTRO_HOME reference resolves to the configured global
+// learning store base (the default home when MAESTRO_HOME is unset), so the
+// store path is classified as such instead of as a project-relative product
+// write. A relative MAESTRO_HOME is left unresolved: judge() refuses the call
+// as AMBIGUOUS_LEARNING_HOME before classification (fail closed).
+function expandMaestroHome(t, env) {
+  const home = env.MAESTRO_HOME ? env.MAESTRO_HOME : path.join(os.homedir(), '.maestro');
+  return path.isAbsolute(home) ? t.replace(MAESTRO_HOME_VAR, () => home) : t;
+}
+
 // Git Bash / MSYS spelling of a drive path (/c/Users/x) as a Windows path.
 function msysPath(p) {
   if (process.platform !== 'win32') return p;
@@ -204,8 +219,10 @@ function scratchPath(root, abs) {
 
 // Heuristic write targets of a shell command (guard-shell.js); `raw` adds
 // the raw-text pass (main agent). A $NAME from a literal assignment in the
-// same command line is expanded; any other variable stays as written.
-function shellTargets(command, cwd, raw) {
+// same command line is expanded, and a MAESTRO_HOME variable spelling resolves
+// to the configured global learning store base; any other variable stays as
+// written.
+function shellTargets(command, cwd, raw, env = process.env) {
   const { selfRemove, hookEntry, gitTamper, engineRun, targets } = scanShell(command, { raw, cwd });
   const vars = literalAssignments(command);
   const out = [];
@@ -216,7 +233,8 @@ function shellTargets(command, cwd, raw) {
     seen.add(label);
     if (typeof t !== 'string') out.push(t);
     else if (t !== '' && !NULL_SINKS.has(t.toLowerCase()) && !PROVIDER_PATH.test(t)) {
-      out.push({ abs: path.resolve(cwd, msysPath(expandVars(t, vars))), label: t });
+      const expanded = expandMaestroHome(expandVars(t, vars), env);
+      out.push({ abs: path.resolve(cwd, msysPath(expanded)), label: t });
     }
   }
   return { selfRemove, hookEntry, gitTamper, engineRun, targets: out };
@@ -243,7 +261,7 @@ function shellCommand(input) {
 
 // {selfRemove, targets: [{abs|null, label}]}; throws on a malformed payload.
 // `raw` (main agent) adds the raw-text pass of the shell scan.
-function collectTargets(payload, root, { raw = false } = {}) {
+function collectTargets(payload, root, { raw = false, env = process.env } = {}) {
   const tool = payload.tool_name;
   const input = payload.tool_input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -253,7 +271,7 @@ function collectTargets(payload, root, { raw = false } = {}) {
   if (toolClass(tool, input) === 'shell') {
     const command = shellCommand(input);
     if (command === null) throw new Error(`${tool}: tool_input has no command`);
-    return { shell: true, ...shellTargets(command, cwd, raw) };
+    return { shell: true, ...shellTargets(command, cwd, raw, env) };
   }
   return { shell: false, selfRemove: false, hookEntry: false, gitTamper: null, engineRun: null, targets: writeTargets(tool, input, cwd) };
 }
@@ -479,7 +497,7 @@ function setupProtectionVerdict(root, actor, labels) {
 function judge(payload, root, env, actor, opts = {}) {
   const main = actor.kind === 'main';
   const cwd = typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : root;
-  const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main });
+  const { shell, selfRemove, hookEntry, gitTamper, engineRun, targets } = collectTargets(payload, root, { raw: main, env });
   // A self-removal denial takes precedence over an ambiguous directory diagnostic.
   if (!selfRemove && shell && targets.length && changesDirectory(shellCommand(payload.tool_input) || '')) {
     return deny('AMBIGUOUS_SHELL_DIRECTORY', 'Shell directory changes make write targets ambiguous. Use a separate tool call with the intended working directory.', []);
